@@ -7,6 +7,7 @@ export async function testUi(load) {
   const { mouth } = await load('jaw');
   const { species } = await load('species');
   const { goalPixels, GOAL_SIZE, markPixels, MARK_SIZE, bestRun, record } = await load('goal');
+  const { celebrationPixels, clearBox } = await load('win');
   const { P } = await load('palette');
   const { SHARK_LENGTH } = await load('shark');
 
@@ -119,5 +120,23 @@ export async function testUi(load) {
     else delete globalThis.localStorage;
   }
 
-  console.log('Passed stamina bubbles, the closing jaw, lettering, goal picture and best-run storage.');
+  // Win backdrop: sunlit gold and bubbles around a clear central box, no shark gums, static under reduced motion.
+  for (const [w, h] of [[440, 248], [234, 507], [507, 234], [190, 340], [340, 190], [620, 180], [330, 330]]) {
+    const a = celebrationPixels(w, h, .4, false), b = celebrationPixels(w, h, 1.2, false);
+    const r0 = celebrationPixels(w, h, 0, true), r1 = celebrationPixels(w, h, 1.2, true);
+    assert.ok(a.includes(P.gold[4]) || a.includes(P.gold[5]), `no gold celebration pixels on ${w}x${h}`);
+    assert.ok(a.includes(P.foam[2]), `no bubbles on ${w}x${h}`);
+    for (const gum of P.pink) assert.ok(!a.includes(gum) && !r0.includes(gum), `shark gum colour on win screen ${w}x${h}`);
+    assert.ok(a.some((c, i) => c !== b[i]), `win backdrop did not animate on ${w}x${h}`);
+    assert.deepEqual(r0, r1, `win backdrop moved under reduced motion on ${w}x${h}`);
+    const { hw, hh } = clearBox(w, h), cx = w / 2, cy = h / 2;
+    for (let y = Math.ceil(cy - hh + 1); y <= Math.floor(cy + hh - 1); y++) {
+      for (let x = Math.ceil(cx - hw + 1); x <= Math.floor(cx + hw - 1); x++) {
+        assert.equal(a[y * w + x], 0, `celebration pixel inside clear box at (${x},${y}) on ${w}x${h}`);
+        assert.equal(r0[y * w + x], 0, `reduced celebration pixel inside clear box at (${x},${y}) on ${w}x${h}`);
+      }
+    }
+  }
+
+  console.log('Passed stamina bubbles, the closing jaw, lettering, goal picture, win celebration and best-run storage.');
 }

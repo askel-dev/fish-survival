@@ -60,7 +60,7 @@ export async function openBrowser() {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
       return r.result.value;
     };
-    return { run, errors, close: () => { line.close(); return fetch(`http://127.0.0.1:${port}/json/close/${webSocketDebuggerUrl.split('/').pop()}`); } };
+    return { run, say, errors, close: () => { line.close(); return fetch(`http://127.0.0.1:${port}/json/close/${webSocketDebuggerUrl.split('/').pop()}`); } };
   };
   return { page, close };
 }
