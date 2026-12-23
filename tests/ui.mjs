@@ -6,7 +6,7 @@ export async function testUi(load) {
   const { Player, DASH_COST, START_LENGTH } = await load('player');
   const { mouth } = await load('jaw');
   const { species } = await load('species');
-  const { goalPixels, GOAL_SIZE, bestRun, record } = await load('goal');
+  const { goalPixels, GOAL_SIZE, markPixels, MARK_SIZE, bestRun, record } = await load('goal');
   const { P } = await load('palette');
   const { SHARK_LENGTH } = await load('shark');
 
@@ -57,6 +57,12 @@ export async function testUi(load) {
     if (pxStart[y * gw + col] === P.foam[2]) dashesAtStart++;
   }
   assert.ok(dashes > 8 && dashesAtStart === 0, 'best-length dashed line missing');
+
+  // The small one in the corner fills as the fish grows, marks the best run until that is passed, and is all gold from 59 cm.
+  const count = (length, best, c) => { const at = markPixels(length, best); let n = 0; for (let y = 0; y < MARK_SIZE[1]; y++) for (let x = 0; x < MARK_SIZE[0]; x++) if (at(x, y) === c) n++; return n; };
+  assert.ok(count(START_LENGTH, 0, P.sea[4]) > count(40, 0, P.sea[4]) && count(40, 0, P.sea[4]) > count(56, 0, P.sea[4]), 'the mark should fill');
+  assert.ok(count(30, 47, P.foam[2]) > 0 && !count(30, 0, P.foam[2]) && !count(48, 47, P.foam[2]), 'the best run is marked only while it is ahead');
+  assert.ok(!count(SHARK_LENGTH, 0, P.gold[4]) && count(SHARK_LENGTH + 1, 0, P.gold[4]) > 100 && !count(SHARK_LENGTH + 1, 0, P.sea[4]), 'gold from 59 cm');
 
   // Best run saved in localStorage: longest length until first win, then fastest win; resilient when storage is blocked.
   const savedDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');

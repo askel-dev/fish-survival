@@ -1,6 +1,6 @@
 import { orangeFish } from './cast';
 import { drawAbove } from './fish-above';
-import type { Color } from './kit';
+import { ink, type Color } from './kit';
 import { P } from './palette';
 import { START_LENGTH } from './player';
 import { picture } from './prompts';
@@ -11,6 +11,7 @@ import { SHARK, hammerhead } from './shark-above';
  * What it is all for, in one picture: the fish as long as it is now, in the outline of the hammerhead it has to outgrow.
  * A line of foam stands where the best run got to. Everything is as long as it is in the sea, a pixel to a centimetre.
  */
+const ORANGE = ink('#f4702c');
 const TAIL = 14, W = TAIL + SHARK_LENGTH + 4, H = 37, MID = H >> 1;
 const inShark = (x: number, y: number): boolean => hammerhead(x - TAIL - SHARK_LENGTH / 2, (y - MID) / SHARK.squash, -1) !== 0;
 
@@ -35,6 +36,39 @@ export function goalPicture(length: number, best: number, eaten = false): HTMLCa
 }
 
 export const GOAL_SIZE = [W, H] as const;
+
+/**
+ * The same goal while swimming, small enough to forget: a hammerhead that fills from the tail as the fish grows. Drawn by
+ * hand, for the real one loses its head at this size.
+ */
+const MARK = [
+  '......................##..',
+  '..........##..........###.',
+  '...........###........###.',
+  '#...........####......###.',
+  '##.......############.###.',
+  '.##..####################.',
+  '..########################',
+  '.##..####################.',
+  '##.......############.###.',
+  '#...........####......###.',
+  '...........###........###.',
+  '..........##..........###.',
+  '......................##..',
+];
+const inMark = (x: number, y: number): boolean => MARK[y - 1]?.[x - 1] === '#';
+export const MARK_SIZE = [MARK[0].length + 2, MARK.length + 2] as const;
+export function markPixels(length: number, best: number): (x: number, y: number) => Color {
+  const long = MARK[0].length, at = (cm: number) => 1 + Math.round(long * Math.min(1, cm / SHARK_LENGTH));
+  const full = length > SHARK_LENGTH, to = at(length), mark = best > START_LENGTH && best > length ? at(best) - 1 : -1;
+  return (x, y) => {
+    if (inMark(x, y)) return full ? P.gold[4] : x < to ? ORANGE : x === mark ? P.foam[2] : P.sea[4];
+    return inMark(x - 1, y) || inMark(x + 1, y) || inMark(x, y - 1) || inMark(x, y + 1) ? full ? P.gold[0] : P.sea[8] : 0;
+  };
+}
+export function goalMark(length: number, best: number): HTMLCanvasElement {
+  return picture(...MARK_SIZE, `${length} of ${SHARK_LENGTH} cm${best > START_LENGTH ? `, best ${best}` : ''}`, markPixels(length, best));
+}
 
 /** The best run: how long the fish got, and once it has eaten the hammerhead, the seconds that took. */
 export interface Best { length: number; time: number }

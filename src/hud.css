@@ -53,10 +53,9 @@ aside {
   pointer-events: none;
 }
 #grew { position: fixed; top: 0; left: 0; color: #fde084; white-space: nowrap; opacity: 0; pointer-events: none; }
-/* What it is for (goal.ts): large over the fish until it has got going, then up in the corner. */
-#goal { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); left: var(--edge); transform-origin: 0 0; pointer-events: none; }
-#goal:not(.big) { transition: transform .6s steps(12); }
-#goal.big { transform: translate(calc(50vw - var(--edge) - 76 * var(--u)), max(calc(-6 * var(--u)), calc(50vh - 134 * var(--u)))) scale(2); }
+/* What it is for (goal.ts): faint, but for a moment after each centimetre. */
+#goal { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); left: var(--edge); opacity: .5; transition: opacity .8s steps(6); pointer-events: none; }
+#goal.lit { opacity: 1; transition: none; }
 button {
   display: inline-flex;
   align-items: center;
@@ -138,6 +137,6 @@ p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
 #end section { animation: come .2s .6s backwards; }
 @keyframes come { from { opacity: 0; } }
 @keyframes darken { from { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } #goal:not(.big) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } #goal { transition: none; } }
 /* Prompts for whatever the player last used; main.ts keeps data-device up to date. */
 body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }

@@ -2,11 +2,12 @@ import { Game } from './game';
 import { warmTerrain } from './ground';
 import { Input } from './input';
 import { Jaw } from './jaw';
-import { bestRun, goalPicture, record } from './goal';
+import { bestRun, goalMark, goalPicture, record } from './goal';
 import { lettering } from './lettering';
 import { START_LENGTH } from './player';
 import { speaker } from './prompts';
 import { Screen } from './screen';
+import { SHARK_LENGTH } from './shark';
 import { Sound } from './sound';
 import { Thumbs } from './thumbs';
 import { Tips } from './tips';
@@ -52,7 +53,7 @@ const thumbs = new Thumbs(document.querySelector('#stick')!, dash);
 /** Where in the sea the player last grew. */
 const grewAt = { x: 0, y: 0 };
 /** How long the fish in the corner is. */
-let shown = 0;
+let shown = 0, grewWhen = 0;
 const input = new Input(canvas, dash, matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys');
 
 document.querySelector('#pause-title')!.append(lettering('Paused'));
@@ -122,11 +123,12 @@ function updateHud() {
   const { player, killedBy, elapsed, camera } = game;
   document.documentElement.classList.toggle('night', game.night > .5);
   backs[0].classList.toggle('gone', elapsed > 0);
-  goal.classList.toggle('big', elapsed < 1.5 && !game.over);
+  goal.classList.toggle('lit', !elapsed || elapsed - grewWhen < .8 || player.length > SHARK_LENGTH);
   if (shown !== player.length) {
     if (shown && player.length > START_LENGTH) showGrowth(player.length - shown);
     shown = player.length;
-    goal.replaceChildren(goalPicture(shown, bestRun().length));
+    grewWhen = elapsed;
+    goal.replaceChildren(goalMark(shown, bestRun().length));
   }
   tips.update(Math.round(player.x - camera.x) / ratio, Math.round(player.y - camera.y) / ratio, input.brand, elapsed, player.dashing, game.over);
   const left = Math.round(grewAt.x - camera.x) - 16, top = Math.round(grewAt.y - camera.y) - 11;

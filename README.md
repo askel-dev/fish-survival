@@ -21,7 +21,7 @@ M turns the sound off and on. If a controller comes loose, the game waits until 
 
 ## Alone
 
-You start at 22 cm. Eat enough smaller fish and you can turn the tables on most of the reef. The hammerhead will always be bigger. This is also what opens on a phone.
+You start at 22 cm. Eat enough smaller fish and you can turn the tables on most of the reef. Outgrow even the hammerhead and you can eat that too, which wins the run. This is also what opens on a phone.
 
 You’re the orange fish. Your first movement starts the clock. Aim your nose at smaller fish to eat them automatically.
 
