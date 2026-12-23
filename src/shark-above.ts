@@ -6,6 +6,8 @@ export const SHARK = { long: 29, reach: 43, squash: .86 } as const;
 const HALF = SHARK.long;
 /** Its back from the shaded flank to the light one, then the pale edge of its fins. Dark: over the coral it is a shape first, and down in the navy the water between makes it paler than what is under it. */
 export const BACK = [ink('#0c1424'), ink('#1c2a3a'), ink('#30434e'), ink('#5c7478')], EDGE: Color = ink('#b4cbbd'), EYE: Color = ink('#e8f2d8');
+/** The same hammerhead in gold, once the solo fish has outgrown it. */
+export const GOLD_BACK = [ink('#9a4e16'), ink('#d98824'), ink('#f8be3a'), ink('#ffe878')], GOLD_EDGE: Color = ink('#fff8cc'), GOLD_EYE: Color = ink('#1c2434');
 /** Half its width `u` along it: broad behind the head, and thin to nothing at the tail. */
 const girth = (u: number): number => (u > .34 ? 7.4 - (u - .34) * 5.4 : 7.4 - 5.6 * smooth(clamp((.34 - u) / 1.2)));
 

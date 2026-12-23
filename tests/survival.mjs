@@ -47,6 +47,8 @@ export async function testSurvival(load) {
   assert.equal(shoals.bite(p), undefined, 'ate a larger fish or ate twice');
   p.eat(prey.above.len);
   assert.equal(p.eaten, 1);
+  assert.equal(p.length, START_LENGTH, 'small fish should give little growth');
+  p.eat(16);
   assert.equal(p.length, START_LENGTH + 1);
   assert.equal(shoals.bite(p), undefined, 'ate an equal-sized fish');
   p.eat(18);

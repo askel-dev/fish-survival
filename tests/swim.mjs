@@ -5,6 +5,7 @@ import { testDuel } from './duel.mjs';
 import { testGround } from './ground.mjs';
 import { testInput } from './input.mjs';
 import { testLobby } from './lobby.mjs';
+import { testMouthful } from './mouthful.mjs';
 import { testPicture } from './picture.mjs';
 import { testScreen } from './screen.mjs';
 import { testSeats } from './seats.mjs';
@@ -26,6 +27,7 @@ try {
   await testInput(load);
   await testScreen(load);
   await testSurvival(load);
+  await testMouthful(load);
   await testAttacks(load);
   await testCoral(load);
   await testUi(load);

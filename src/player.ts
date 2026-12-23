@@ -2,6 +2,7 @@ import { drawOrange, orangeFish } from './cast';
 import { clamp, lerp } from './grid';
 import { depthOf } from './ground';
 import { WORLD } from './map';
+import { BIG } from './mouthful';
 import type { Painter } from './painter';
 import { reefs } from './scene';
 import { coralAt, STARTS } from './seen';
@@ -37,6 +38,8 @@ export class Player {
   vx = 0;
   vy = 0;
   eaten = 0;
+  /** The share of its pace it keeps, and below 1 it can't sprint: something is in its jaws. */
+  laden = 1;
   stamina = 100;
   private art = orangeFish(START_LENGTH);
   private growth = .5;
@@ -61,8 +64,11 @@ export class Player {
 
   eat(size: number): void {
     this.eaten++;
-    // Larger meals matter more as the fish grows. Keep fractional gains.
-    this.growth += 1.8 * size / this.length * (START_LENGTH / this.length) ** 2;
+    // Mouthfuls (70–99% of our length) grow the fish fastest; smaller fish give little. Keep fractional gains.
+    const ratio = size / this.length;
+    this.growth += ratio >= BIG
+      ? 2 * ratio * ratio * (START_LENGTH / this.length) ** .7
+      : .4 * ratio * ratio * (START_LENGTH / this.length);
     const length = Math.min(MAX_LENGTH, START_LENGTH + Math.floor(this.growth));
     if (length !== this.length) this.art = orangeFish(length);
   }
@@ -75,7 +81,8 @@ export class Player {
       this.sprinting = true;
     }
     this.held = pressed;
-    if (!pressed) this.sprinting = false;
+    if (!pressed || this.laden < 1) this.sprinting = false;
+    if (this.laden < 1) this.burst = 0;
     if (this.sprinting && !this.dashing) {
       this.stamina = Math.max(0, this.stamina - dt * 25);
       if (!this.stamina) this.sprinting = false;
@@ -101,7 +108,7 @@ export class Player {
     // A few strokes at cruising pace, then a short glide. A sprint keeps stroking.
     const stroke = .5 + .5 * Math.cos(this.phase * .5);
     const pace = this.dashing ? 210 : fast ? 122 : 78 * (.72 + .28 * stroke);
-    const target = strength * pace * Math.max(.1, Math.cos(turn));
+    const target = strength * pace * this.laden * Math.max(.1, Math.cos(turn));
     const effort = strength * (fast ? 1.25 : .35 + .7 * stroke) + .35 * Math.abs(this.bend);
     this.effort = lerp(this.effort, effort, 1 - Math.exp(-dt * 8));
     this.phase += dt * (2.6 + this.effort * 11);

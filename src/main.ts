@@ -190,6 +190,8 @@ function play(dt: number) {
     game.tick(step, steering);
     for (const { what, pan, size } of game.heard) {
       if (what === 'eat') sound.eat(size, game.player.length, pan);
+      else if (what === 'gulp') sound.gulp(game.player.length, pan);
+      else if (what === 'spit') sound.spit(game.player.length, pan);
       else sound[what](pan);
     }
     dt -= step;

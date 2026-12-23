@@ -14,7 +14,7 @@ import { clamp, lerp } from './grid';
  * edge off everything, so that recordings made in different places share a sea. Times are in seconds.
  */
 
-export type Heard = 'sea' | 'eat' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready';
+export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready';
 /** One recording to choose, or a few of the same thing to take turns. `from` is who made it and its licence. `gain` is only for one that still seems loud or quiet. */
 export interface Take { readonly name: string; readonly files: readonly string[]; readonly from: string; readonly gain?: number }
 
@@ -40,6 +40,16 @@ export const TAKES: Readonly<Record<Heard, readonly Take[]>> = {
     { name: 'bloop', files: ['nibblet-eat-bloop-1.mp3', 'nibblet-eat-bloop-2.mp3', 'nibblet-eat-bloop-3.mp3', 'nibblet-eat-bloop-4.mp3'], from: NIBBLET },
     { name: 'bubble', files: ['nibblet-eat-bubble-1.mp3', 'nibblet-eat-bubble-2.mp3', 'nibblet-eat-bubble-3.mp3', 'nibblet-eat-bubble-4.mp3'], from: NIBBLET },
     { name: 'glub', files: ['nibblet-eat-glub-1.mp3', 'nibblet-eat-glub-2.mp3', 'nibblet-eat-glub-3.mp3', 'nibblet-eat-glub-4.mp3'], from: NIBBLET },
+  ],
+  gulp: [
+    { name: 'gulp', files: ['eat-gulp-1.mp3', 'eat-gulp-2.mp3', 'eat-gulp-3.mp3', 'eat-gulp-4.mp3'], from: 'unfa, calebrankin, CC0' },
+    { name: 'glub', files: ['nibblet-eat-glub-1.mp3', 'nibblet-eat-glub-2.mp3', 'nibblet-eat-glub-3.mp3', 'nibblet-eat-glub-4.mp3'], from: NIBBLET },
+  ],
+  spit: [
+    { name: 'cork', files: ['join-cork.mp3'], from: USC },
+    { name: 'snort', files: ['tired-horse.mp3'], from: USC },
+    { name: 'puff', files: ['tired-air.mp3'], from: USC },
+    { name: 'aww', files: ['nibblet-miss-aww.mp3'], from: PELUDO },
   ],
   dash: [
     { name: 'jet', files: ['nibblet-dash-jet-1.mp3', 'nibblet-dash-jet-2.mp3', 'nibblet-dash-jet-3.mp3'], from: NIBBLET },
@@ -123,7 +133,7 @@ const DEEP = { loud: .5, clear: 450 }, CLEAR = 12000;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
 const LEVEL: Readonly<Record<Heard, number>> = {
-  sea: .042, eat: .42, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4,
+  sea: .042, eat: .42, gulp: .52, spit: .48, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4,
 };
 
 /** `even` brings it to the loudness all of them share. */
@@ -240,6 +250,16 @@ export class Sound {
     const big = clamp((size - 6) / 34), rate = biteRate(length) * lerp(.94, 1.06, Math.random()), loud = lerp(.85, 1.1, Math.random());
     this.play('eat', { pan, rate, loud, most: lerp(.26, .36, big) });
     if (big > .4) this.play('eat', { pan, rate: rate * .9, loud: loud * .8, after: .11, most: .3 });
+  }
+
+  /** A mouthful finally going down: fuller and deeper than a quick nibble. */
+  gulp(length: number, pan: number): void {
+    this.play('gulp', { pan, rate: biteRate(length) * lerp(.88, .96, Math.random()), loud: lerp(.95, 1.1, Math.random()), most: .45 });
+  }
+
+  /** Spitting a mouthful back out to dash clear. */
+  spit(length: number, pan: number): void {
+    this.play('spit', { pan, rate: biteRate(length) * lerp(.95, 1.08, Math.random()), loud: lerp(.95, 1.08, Math.random()), most: .3 });
   }
 
   dash(length: number, pan: number): void {

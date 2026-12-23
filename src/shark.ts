@@ -7,6 +7,7 @@ import { WORLD } from './map';
 import { SHALLOW, type Player } from './player';
 import type { Shoals } from './shoal';
 import type { Glow, Painter } from './painter';
+import { GOLD_HALO } from './mouthful';
 import { SHARK } from './shark-above';
 const { long: HALF, squash: SQUASH } = SHARK, SPEED = 25, TURN = CURVE;
 /** Who is longer than this eats it, as with every other fish here. */
@@ -142,9 +143,10 @@ export class Shark {
     return !this.outgrown(p) && level(this.deep, p.deep, SHARK_LENGTH) && this.hunt.caught(this.x, this.y, this.h, p);
   }
   warning(v: Painter, p: Player, calm = false): void { this.hunt.warn(v, calm, p); }
-  under(v: Painter): void {
-    const { x, y, h, beat } = this;
-    drawHammerhead(v, { x, y, h, beat, bend: clamp(this.turn, -TURN, TURN), deep: Math.round(this.deep) });
+  under(v: Painter, eater = 0): void {
+    const { x, y, h, beat } = this, gold = eater > SHARK_LENGTH;
+    drawHammerhead(v, { x, y, h, beat, bend: clamp(this.turn, -TURN, TURN), deep: gold ? Math.min(12, Math.round(this.deep)) : Math.round(this.deep), gold });
+    if (gold) v.halo(x, y, { ...GOLD_HALO, r: 34 }, 1);
   }
   glows(out: Glow[]): void { hammerheadGlows(out, { x: this.x, y: this.y, h: this.h, beat: this.beat, deep: this.deep }); }
 }

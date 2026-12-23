@@ -1,6 +1,6 @@
 import { MAT } from './fish-above-plans';
 import { BLUES, FORE, LIGHT, TONES } from './fish-above';
-import { SHARK, BACK, EDGE, EYE } from './shark-above';
+import { SHARK, BACK, EDGE, EYE, GOLD_BACK, GOLD_EDGE, GOLD_EYE } from './shark-above';
 import { COMMON, FINELY, VERTEX, f } from './shaders';
 import { WET_OUT, SHADE_OUT, colour } from './shaders-scene';
 import type { Color } from './kit';
@@ -141,37 +141,40 @@ export const sharkVertex = COMMON + VERTEX + `
 layout(location = 0) in vec4 a0; layout(location = 1) in vec4 a1; layout(location = 2) in vec4 a2;
 flat out vec4 b0; flat out vec4 b1; flat out vec4 b2;
 void main() { b0 = a0; b1 = a1; b2 = a2; gl_Position = boxed(ivec2(a0.xy) - ${SHARK.reach}, ivec2(a0.xy) + ${SHARK.reach + 1}); }`;
-/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank and its turn. */
+/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank, its turn, and gold/shine flag. */
 export const sharkFragment = COMMON + WET_OUT + `
 flat in vec4 b0; flat in vec4 b1; flat in vec4 b2;
 uniform sampler2D low;
 const float HALF = ${f(SHARK.long)};
 const vec4 BACK[4] = vec4[4](${BACK.map(tint).join(',')}), EDGE = ${tint(EDGE)}, EYE = ${tint(EYE)};
+const vec4 GBACK[4] = vec4[4](${GOLD_BACK.map(tint).join(',')}), GEDGE = ${tint(GOLD_EDGE)}, GEYE = ${tint(GOLD_EYE)};
 float girth(float u) { return u > .34 ? 7.4 - (u - .34) * 5.4 : 7.4 - 5.6 * smoothly((.34 - u) / 1.2); }
-vec4 hammerhead(float a, float c, float sun) {
+vec4 hammerhead(float a, float c, float sun, bool gold) {
+  vec4 b0_ = gold ? GBACK[0] : BACK[0], b1_ = gold ? GBACK[1] : BACK[1], b2_ = gold ? GBACK[2] : BACK[2], b3_ = gold ? GBACK[3] : BACK[3];
+  vec4 edge = gold ? GEDGE : EDGE, eye = gold ? GEYE : EYE;
   float u = a / HALF, side = abs(c), lit = c * sun, back = side * .2, front = HALF - side * .3 + sin(side * .95) * .7;
   if (side < 13.4 && a < front && a > HALF - 7.6 - back * .5) {
-    if (side > 10.6 && side < 12.4 && a > front - 3.4 && a < front - 1.2) return EYE;
-    return a > front - 1.5 ? BACK[3] : lit > 1. ? BACK[2] : BACK[1];
+    if (side > 10.6 && side < 12.4 && a > front - 3.4 && a < front - 1.2) return eye;
+    return a > front - 1.5 ? b3_ : lit > 1. ? b2_ : b1_;
   }
   float g = girth(u);
   if (u > -.98 && u < .84 && side <= g) {
     bool fin = (u < .26 && u > -.06) || (u < -.5 && u > -.62);
-    if (fin && lit > -.6 && lit <= .8) return EDGE;
-    if (fin && lit <= -.6 && lit > -2.2) return BACK[0];
+    if (fin && lit > -.6 && lit <= .8) return edge;
+    if (fin && lit <= -.6 && lit > -2.2) return b0_;
     float k = lit / max(2., g);
-    if (u > .42 && u < .6 && side > g - 2.6 && side < g - .6 && (int(floor(a)) & 1) == 0) return BACK[0];
-    return k > .45 ? BACK[2] : k < -.5 ? BACK[0] : BACK[1];
+    if (u > .42 && u < .6 && side > g - 2.6 && side < g - .6 && (int(floor(a)) & 1) == 0) return b0_;
+    return k > .45 ? b2_ : k < -.5 ? b0_ : b1_;
   }
   for (int n = 0; n < 2; n++) {
     vec3 s = n == 0 ? vec3(.3 * HALF, 14., 6.4) : vec3(-.44 * HALF, 5.5, 3.4);
     float far = side - girth(s.x / HALF) * .8;
     if (far <= 0. || far >= s.y) continue;
     float w = far / s.y, off = a - (s.x - far * .66), wide = s.z * (1. - w * .82) / 2.;
-    if (abs(off) < wide) return w > .82 ? EDGE : off > wide - 1.3 ? BACK[3] : lit > 0. ? BACK[2] : BACK[1];
+    if (abs(off) < wide) return w > .82 ? edge : off > wide - 1.3 ? b3_ : lit > 0. ? b2_ : b1_;
   }
   float last = (-.98 * HALF - a) / 12.;
-  if (last >= 0. && last < 1. && side < 1.7 + sin(last * 3.1) * 1.3 - last) return lit > .4 ? BACK[3] : BACK[1];
+  if (last >= 0. && last < 1. && side < 1.7 + sin(last * 3.1) * 1.3 - last) return lit > .4 ? b3_ : b1_;
   return vec4(0.);
 }
 void main() {
@@ -183,7 +186,8 @@ void main() {
   float py = d.y / ${f(SHARK.squash)}, cs = b1.x, sn = b1.y, a = d.x * cs + py * sn;
   if (a > HALF + 1. || a < -HALF - 12.) discard;
   float u = a / HALF, w = clamp((.55 - u) / 1.9, 0., 1.), c = -d.x * sn + py * cs - sin(b1.z + u * 2.5) * w * w * 9. + b1.w * (u - .3) * (u - .3) * 7.;
-  vec4 o = hammerhead(a, c, sn * .55 - cs * .83 > 0. ? 1. : -1.);
+  vec4 o = hammerhead(a, c, sn * .55 - cs * .83 > 0. ? 1. : -1., b2.w > 0.);
   if (o.a == 0.) discard;
+  if (b2.w > 1.) o.a = b2.w / 255.;
   wet(o, int(b2.x), int(b2.y), ivec2(b0.zw), 0, int(b2.z));
 }`;
