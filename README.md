@@ -19,6 +19,10 @@ Press your dash to join, pick a side and press it again when you’re ready. Nob
 
 M turns the sound off and on. If a controller comes loose, the game waits until you plug it in or pick up something else.
 
+As the hammerhead, squeeze the analog right trigger lightly to aim. Squeeze through the pulse to attack, or ease off to cancel. What you feel depends on the controller and browser: plain rumble on most, the triggers too on an Xbox controller, and on a DualSense in Chrome or Edge a waveform in each grip and a trigger that pushes back. That trigger gets stiffer with every bubble you spend. The hammerhead’s has a wall to break through only while the fish is in the outline. For that, click the shaking controller on the joining screen once and pick yours; the browser remembers it. Its light then has your colour, and beats red with the fish’s heart. To turn what you feel down or off, pause and press Y / △.
+
+With a button or key, hold to aim and release to attack. Press Back, the left trigger or the left bumper while aiming to cancel and keep your bubble. Both players can see the outline. When the ripples start, dash sideways to escape the pull.
+
 ## Alone
 
 You start at 22 cm. Eat enough smaller fish and you can turn the tables on most of the reef. The hammerhead will always be bigger. This is also what opens on a phone.
@@ -64,6 +68,7 @@ For two (`index.html`):
 - `src/duel.ts` has the rules of a turn and a match, and `src/swimmer.ts` moves both animals.
 - `src/lane.ts` shows where a lunge will go before it does, and the white water it leaves.
 - `src/round.ts` shows the players everything during a match. `src/cast.ts` draws the fish and the hammerhead for both games.
+- `src/rumble.ts` has everything a controller lets its player feel, and plays it on any that rumbles. `src/dualsense.ts` speaks to a DualSense directly (WebHID), for its triggers, its light and, wireless, its grips. `src/phone.ts` plays the same on an Android phone, and `src/knock.ts` tells of running into the reef and scraping along it. `src/touch.ts` keeps how strong it all is. No two of them may feel alike to one player, which the tests measure. Tune them at `/mockups/feel.html`, and let the browser speak to a DualSense there or on the joining screen.
 - `src/sound.ts` plays the sounds and the music. [Who made them and where they are from](public/sounds/CREDITS.md).
 
 For one (`one.html`), and what both share:

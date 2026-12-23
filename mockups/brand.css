@@ -1,0 +1,20 @@
+/* Live branding gallery over the real WebGL reef. */
+#logo { position: fixed; inset: 0; pointer-events: none; }
+nav {
+  position: fixed; z-index: 2; left: 50%; bottom: 12px; translate: -50% 0;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+  width: max-content; max-width: calc(100vw - 16px); gap: 8px;
+}
+.group {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+  padding: 5px; border-radius: 8px; background: rgba(16, 54, 82, .72);
+  backdrop-filter: blur(4px);
+}
+nav button {
+  min-height: 0; padding: 6px 10px; border: 0; border-radius: 6px;
+  background: #23869f; color: #fbfff4; opacity: .82;
+  font: inherit; font-size: 13px; letter-spacing: 0; cursor: pointer;
+}
+nav button:hover, nav button.on { opacity: 1; }
+nav button.on { box-shadow: 0 0 0 2px #fde084; background: #1e6a8c; }
+nav button:focus-visible { outline: 2px solid #fbfff4; outline-offset: 1px; }

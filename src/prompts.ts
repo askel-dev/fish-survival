@@ -1,12 +1,13 @@
 import { ink, type Color } from './kit';
 import { P } from './palette';
+import type { Strength } from './touch';
 
 /*
  * What to press, drawn as the thing itself: a controller's button as it looks on that make of controller, its stick,
  * a mouse, and the arrow back to the start. Keycaps are plain `kbd` elements (hud.css), since they hold text.
  */
 export type Brand = 'xbox' | 'playstation' | 'nintendo';
-export type Prompt = 'south' | 'east' | 'start' | 'stick' | 'mouse' | 'back';
+export type Prompt = 'south' | 'east' | 'north' | 'start' | 'stick' | 'mouse' | 'back';
 
 /** The make of a controller by the name the browser gives it. Those of other makers mostly copy the Xbox one. */
 export const brandOf = (id: string): Brand =>
@@ -15,22 +16,26 @@ export const brandOf = (id: string): Brand =>
 const MARKS = {
   A: ['..###..', '.##.##.', '##...##', '##...##', '#######', '##...##', '##...##'],
   B: ['######.', '##...##', '##...##', '######.', '##...##', '##...##', '######.'],
+  X: ['##...##', '##...##', '.##.##.', '..###..', '.##.##.', '##...##', '##...##'],
+  Y: ['##...##', '##...##', '.##.##.', '..###..', '..###..', '..###..', '..###..'],
+  triangle: ['...#...', '...#...', '..###..', '..#.#..', '.##.##.', '.#...#.', '#######'],
   cross: ['##...##', '###.###', '.#####.', '..###..', '.#####.', '###.###', '##...##'],
   circle: ['..###..', '.#####.', '##...##', '##...##', '##...##', '.#####.', '..###..'],
   menu: ['.......', '#######', '.......', '#######', '.......', '#######', '.......'],
   plus: ['.......', '...#...', '...#...', '.#####.', '...#...', '...#...', '.......'],
 } as const;
 
+const BUTTONS = ['south', 'east', 'north', 'start'] as const;
 interface Look { face: Color; mark: Color; on: keyof typeof MARKS }
 const LINE = P.sea[8], DARK = P.rock[1], PALE = P.birch[4];
-const LOOKS: Readonly<Record<Brand, Readonly<Record<'south' | 'east' | 'start', Look>>>> = {
-  xbox: { south: { face: ink('#58a84c'), mark: PALE, on: 'A' }, east: { face: P.red[2], mark: PALE, on: 'B' }, start: { face: DARK, mark: PALE, on: 'menu' } },
-  playstation: { south: { face: DARK, mark: ink('#8fc0ff'), on: 'cross' }, east: { face: DARK, mark: ink('#ff8f86'), on: 'circle' }, start: { face: DARK, mark: PALE, on: 'menu' } },
-  nintendo: { south: { face: DARK, mark: PALE, on: 'B' }, east: { face: DARK, mark: PALE, on: 'A' }, start: { face: DARK, mark: PALE, on: 'plus' } },
+const LOOKS: Readonly<Record<Brand, Readonly<Record<typeof BUTTONS[number], Look>>>> = {
+  xbox: { south: { face: ink('#58a84c'), mark: PALE, on: 'A' }, east: { face: P.red[2], mark: PALE, on: 'B' }, north: { face: P.gold[2], mark: PALE, on: 'Y' }, start: { face: DARK, mark: PALE, on: 'menu' } },
+  playstation: { south: { face: DARK, mark: ink('#8fc0ff'), on: 'cross' }, east: { face: DARK, mark: ink('#ff8f86'), on: 'circle' }, north: { face: DARK, mark: ink('#7fdcc0'), on: 'triangle' }, start: { face: DARK, mark: PALE, on: 'menu' } },
+  nintendo: { south: { face: DARK, mark: PALE, on: 'B' }, east: { face: DARK, mark: PALE, on: 'A' }, north: { face: DARK, mark: PALE, on: 'X' }, start: { face: DARK, mark: PALE, on: 'plus' } },
 };
 /** What to call each when it can't be seen. */
-const NAMES: Readonly<Record<Brand, readonly [south: string, east: string, start: string]>> = {
-  xbox: ['A', 'B', 'Menu'], playstation: ['Cross', 'Circle', 'Options'], nintendo: ['B', 'A', 'Plus'],
+const NAMES: Readonly<Record<Brand, readonly [south: string, east: string, north: string, start: string]>> = {
+  xbox: ['A', 'B', 'Y', 'Menu'], playstation: ['Cross', 'Circle', 'Triangle', 'Options'], nintendo: ['B', 'A', 'X', 'Plus'],
 };
 
 /** A picture `w` by `h` art pixels, each shown at `--u` (hud.css). `at` gives a pixel's colour, or 0 where it is clear. */
@@ -87,11 +92,26 @@ function back(): HTMLCanvasElement {
   return picture(17, 10, '', (x, y) => (on(x - 1, y - 1) ? P.foam[2] : near.some(j => near.some(i => on(x - 1 + i, y - 1 + j))) ? LINE : 0));
 }
 
+const PAD = ['..#########..', '.###########.', '###.#####.###', '#############', '####.....####', '###.......###', '.#.........#.'];
+const PHONE = ['.###########.', '##.........##', '##.........##', '##.........##', '##.........##', '##.........##', '.###########.'];
+/** A controller, or a phone, that shakes as strongly as it is set to: two waves on either side, one, or none and gone dim. */
+export function shaking(k: Strength, phone = false): HTMLCanvasElement {
+  const art = phone ? PHONE : PAD, waves = [0, .5, 1].indexOf(k), on = (x: number, y: number) => {
+    if (art[y - 1]?.[x - 5] === '#') return true;
+    const out = Math.max(4 - x, x - 18), n = out / 2;
+    return (n === 1 || n === 2) && n <= waves && Math.abs(y - 4) <= n + 1;
+  };
+  const near = [-1, 0, 1], face = k ? P.foam[2] : P.rock[4];
+  return picture(25, 11, '', (x, y) => (on(x - 1, y - 1) ? face : near.some(j => near.some(i => on(x - 1 + i, y - 1 + j))) ? LINE : 0));
+}
+/** What a button with that on it is called. */
+export const shakingName = (k: Strength): string => `Vibration ${k === 1 ? 'strong' : k ? 'light' : 'off'}`;
+
 export function prompt(what: Prompt, brand: Brand = 'xbox'): HTMLCanvasElement {
   if (what === 'stick') return stick();
   if (what === 'mouse') return mouse();
   if (what === 'back') return back();
-  return button(LOOKS[brand][what], NAMES[brand][(['south', 'east', 'start'] as const).indexOf(what)]);
+  return button(LOOKS[brand][what], NAMES[brand][BUTTONS.indexOf(what)]);
 }
 
 /** Draws every `data-prompt` inside `root` as it looks on this make of controller. */

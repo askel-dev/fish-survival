@@ -1,6 +1,7 @@
 import { drawOrange, orangeFish } from './cast';
 import { clamp, lerp } from './grid';
 import { depthOf } from './ground';
+import { Knock } from './knock';
 import { WORLD } from './map';
 import type { Painter } from './painter';
 import { reefs } from './scene';
@@ -33,6 +34,15 @@ export class Player {
   vy = 0;
   eaten = 0;
   stamina = 100;
+  /** Dash was pressed this step, with nothing left for it. */
+  tired = false;
+  /** How big the last meal was next to the fish, 0 to 1. */
+  ate = 0;
+  readonly knock = new Knock();
+  /** How far through its tail's beat, how hard it curves (-1 to 1), and how hard it swims. */
+  phase = 0;
+  bend = 0;
+  effort = 0;
   private art = orangeFish(START_LENGTH);
   private growth = .5;
   private burst = 0;
@@ -40,9 +50,6 @@ export class Player {
   private held = false;
   private sprinting = false;
   private turnRate = 0;
-  private phase = 0;
-  private bend = 0;
-  private effort = 0;
 
   get speed(): number { return Math.hypot(this.vx, this.vy); }
   get length(): number { return this.art.len; }
@@ -50,6 +57,7 @@ export class Player {
 
   eat(size: number): void {
     this.eaten++;
+    this.ate = clamp(size / this.length);
     // Larger meals matter more as the fish grows. Keep fractional gains.
     this.growth += 1.8 * size / this.length * (START_LENGTH / this.length) ** 2;
     const length = Math.min(MAX_LENGTH, START_LENGTH + Math.floor(this.growth));
@@ -58,6 +66,7 @@ export class Player {
 
   private dash(dt: number, pressed: boolean): void {
     this.burst = Math.max(0, this.burst - dt);
+    this.tired = pressed && !this.held && !this.dashing && this.stamina < DASH_COST;
     if (pressed && !this.held && !this.dashing && this.stamina >= DASH_COST) {
       this.stamina -= DASH_COST;
       this.burst = .23;
@@ -106,7 +115,7 @@ export class Player {
     this.vy = sin * forward + cos * sideways;
     if (!strength && this.speed < .4) { this.vx = 0; this.vy = 0; }
 
-    const dx = this.vx * dt, dy = this.vy * dt;
+    const { vx, vy } = this, dx = vx * dt, dy = vy * dt;
     if (navigable(this.x + dx, this.y + dy)) {
       this.x += dx; this.y += dy;
     } else {
@@ -114,6 +123,7 @@ export class Player {
       if (navigable(this.x + dx, this.y)) this.x += dx; else this.vx = 0;
       if (navigable(this.x, this.y + dy)) this.y += dy; else this.vy = 0;
     }
+    this.knock.tick(dt, vx - this.vx, vy - this.vy, this.speed);
   }
 
   /** Eases down to the fish it is about to eat, or back up, and never into the bed. */

@@ -34,6 +34,15 @@ export class Game {
   /** How dark it is, 0 at noon to 1 at midnight. */
   get night(): number { return this.env.night; }
 
+  /** Whoever is after the player most, 0 to 1, and which way it is, from the left (-1) to the right (1). */
+  get threat(): { k: number; side: number } {
+    const { player: p } = this;
+    return [this.shark.threat, ...this.shoals.threats].reduce((most, { x, y, k }) => {
+      const near = k * (.5 + .5 * clamp(1 - Math.hypot(x - p.x, y - p.y) / 160));
+      return near > most.k ? { k: near, side: clamp((x - p.x) / 90, -1, 1) * .8 } : most;
+    }, { k: 0, side: 0 });
+  }
+
   resize(w: number, h: number): void {
     this.camera.w = w;
     this.camera.h = h;

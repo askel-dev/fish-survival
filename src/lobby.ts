@@ -1,6 +1,6 @@
 import './lobby.css';
 import { orangeFish } from './cast';
-import { arrow, controller, keyboard, push, tick } from './devices';
+import { arrow, controller, keyboard, push, tick, waves } from './devices';
 import { aboveOf, drawAbove } from './fish-above';
 import { clamp, lerp } from './grid';
 import pill from './pill-on.svg?raw';
@@ -184,7 +184,9 @@ export class Lobby {
   private readonly waiting = document.createElement('ul');
   /** Down below, for whoever plays alone: the way there, or once they went, their controls. */
   private readonly alone = group('Alone', box('alone'));
-  private readonly middle = group('Joining', box('middle', this.lanes, this.waiting, this.alone));
+  /** A DualSense that only rumbles: a click has the browser ask whether the page may do more with it. */
+  private readonly link = press('link', 'Connect the DualSense', () => this.seats.link(), box('quake', waves(), controller('playstation')), box('nudge', prompt('mouse')));
+  private readonly middle = group('Joining', box('middle', this.lanes, this.waiting, this.link, this.alone));
   private readonly news = box('unseen');
   private readonly tokens = new Map<1 | 2, Token>();
   private readonly told = new Map<1 | 2, string>();
@@ -267,7 +269,7 @@ export class Lobby {
 
   /** Puts every player where they belong, if anything changed. Those that were elsewhere swim over. */
   private lay(): void {
-    const { players } = this, all = this.seats.all, now = JSON.stringify([players, all]);
+    const { players } = this, all = this.seats.all, now = JSON.stringify([players, all, this.seats.unlinked]);
     if (now === this.shown) return;
     this.shown = now;
     const before = new Map([...this.tokens.values()].map(({ el }) => [el, el.getBoundingClientRect()]));
@@ -293,6 +295,7 @@ export class Lobby {
     this.alone.hidden = !seat;
     if (seat && one.alone) this.alone.replaceChildren(hunt(), this.tokens.get(one.n)!.el);
     else if (seat) this.alone.replaceChildren(press('', `P${one.n}: alone`, () => this.click(seat.id, 'down'), hunt(), box('nudge', wayOn(seat, 'down'))));
+    this.link.hidden = !this.seats.unlinked;
     this.list();
     this.tell();
     if (still()) return;
@@ -321,7 +324,7 @@ export class Lobby {
     const rows = [...this.waiting.children] as HTMLElement[];
     for (const li of rows) li.hidden = false;
     // P1 stands a little above what is measured here, so some room is kept.
-    const last = this.alone.hidden ? this.waiting : this.alone;
+    const last = !this.alone.hidden ? this.alone : !this.link.hidden ? this.link : this.waiting;
     const over = () => last.getBoundingClientRect().bottom > this.middle.getBoundingClientRect().bottom - 7 * unit();
     for (let i = rows.length - 1; i > 1 && over(); i--) rows[i].hidden = true;
   }

@@ -48,10 +48,10 @@ function resize(): void {
 /* ------------------------------------------------------------------ two animals on strings */
 
 interface Beast extends Body { v: number; turn: number; phase: number; bend: number }
-const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most, most, v: 0, turn: 0, phase: 0, bend: 0 });
+const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most, most, ripe: 1, v: 0, turn: 0, phase: 0, bend: 0 });
 /** Where a turn opens (duel.ts). The hunter waits for its first bubble. */
 const opening = () => ({ fish: beast(arena.x1 - 110, arena.y0 + 95, Math.PI, 22, 4), hunter: { ...beast(arena.x0 + 45, arena.y1 - 45, 0, 58, 2), air: -.6 } });
-const now = { ...opening(), jaws: 0, left: TURN, eaten: 0 };
+const now = { ...opening(), jaws: 0, left: TURN, eaten: 0, food: [] };
 const fry = aboveOf(species.find(s => s.id === 'reef-0')!, 13), orange = orangeFish(22);
 /** A small fish that meets the orange one's mouth when `at` comes. */
 let meals: number[] = [];

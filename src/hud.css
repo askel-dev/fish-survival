@@ -148,4 +148,6 @@ dd { margin: 0; }
 /* Prompts for whatever the player last used; main.ts keeps data-device up to date. */
 body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }
 /* A drawn thumb says it there (thumbs.ts). */
+/* How strongly it is felt, for what can be: a controller, or a phone that buzzes. */
+[data-device=keys] #feel, body:not(.buzzes)[data-device=touch] #feel { display: none; }
 [data-device=touch] #hint { display: none; }

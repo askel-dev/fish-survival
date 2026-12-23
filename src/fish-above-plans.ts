@@ -133,10 +133,16 @@ function ordinary(g: FishGenome, len: number): Plan {
   if (betta) Object.assign(b, { wide: .19, pec: .34, sweep: .7 });
   if (v === 'parrotfish') Object.assign(b, { wide: .2, nose: .4 });
   if (v === 'glowbelly') Object.assign(b, { wide: .23 });
+  const { full = 0 } = g;
+  if (full) {
+    // It rounds out, back over the tail as well. The stalk stays as thin as it was, which is what makes the rest look fat.
+    const wide = b.wide + .25 * full;
+    Object.assign(b, { wide, taper: b.taper - .25 * full, stalk: b.stalk * b.wide / wide });
+  }
 
   const bill = g.bill ? len * .16 : 0;
   const long = g.family === 'long' || g.family === 'ribbon';
-  const tailLen = (betta ? .36 : v === 'guppy' ? .38 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill);
+  const tailLen = (betta ? .36 : v === 'guppy' ? .38 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill) * (1 - .3 * full);
   const body = len - bill - tailLen, tb = bill + body;
   const [spread, cut] = TAILS[g.tail];
   const fan = Math.max(long ? 1.1 : 1.9, spread * len * Math.sqrt(clamp(g.tailSpread, .6, 1.5)) * (betta ? 1.75 : v === 'guppy' ? 1.2 : 1));

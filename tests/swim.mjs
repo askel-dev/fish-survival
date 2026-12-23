@@ -4,6 +4,7 @@ import { testGround } from './ground.mjs';
 import { testInput } from './input.mjs';
 import { testLobby } from './lobby.mjs';
 import { testPicture } from './picture.mjs';
+import { testRumble } from './rumble.mjs';
 import { testScreen } from './screen.mjs';
 import { testSeats } from './seats.mjs';
 import { testSound } from './sound.mjs';
@@ -26,6 +27,7 @@ try {
   await testSurvival(load);
   await testUi(load);
   await testSeats(load);
+  await testRumble(load);
   await testLobby(load);
   await testDuel(load);
   await testSound(load);

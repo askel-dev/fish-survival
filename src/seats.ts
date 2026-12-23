@@ -1,11 +1,13 @@
-import { DASH_BUTTONS, EAST, START, readPad, type PadRead } from './input';
+import { DualSenses, Finger, Lamp, isDualSense, type Grip, type Light } from './dualsense';
+import { DASH_BUTTONS, EAST, NORTH, START, readPad, type PadRead } from './input';
 import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
+import { Rumble, type Feel, type Level } from './rumble';
 
 /** Who holds what: half a keyboard each, or a controller. */
 export type SeatId = 'left' | 'right' | `pad${number}`;
-/** `start` is a controller's own: in a menu it does what `go` does, in the sea it pauses. */
-export type SeatPress = 'left' | 'right' | 'up' | 'down' | 'go' | 'back' | 'start';
+/** `start` and `north` are a controller's own: in a menu `start` does what `go` does, in the sea it pauses; `north` sets how strongly it is felt. */
+export type SeatPress = 'left' | 'right' | 'up' | 'down' | 'go' | 'back' | 'start' | 'north';
 export interface Seat { readonly id: SeatId; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
 
 const WAYS = ['left', 'right', 'up', 'down'] as const;
@@ -20,8 +22,17 @@ const PAUSE = ['KeyP', 'Escape'];
 /** How far a stick goes over before it counts as a press in a menu, and how far back before it can be one again. */
 const OVER = .5, BACK = .3;
 
-interface Held { readonly seat: Seat; readonly down: Set<SeatPress>; readonly fresh: Set<SeatPress>; stick: PadRead | null; stale: boolean }
-const holder = (seat: Seat): Held => ({ seat, down: new Set(), fresh: new Set(), stick: null, stale: false });
+/** A light pull lines up the jaws, a firm one commits. Leave a dead band when easing off. */
+const AIM = .2, RELEASE = .1, EDGE = .62, FIRE = .85;
+interface Trigger { fired: boolean; edge: boolean }
+interface Held {
+  readonly seat: Seat; readonly down: Set<SeatPress>; readonly fresh: Set<SeatPress>;
+  stick: PadRead | null; stale: boolean;
+  /** What its player feels. A keyboard has none. */
+  readonly rumble: Rumble; readonly finger: Finger; readonly lamp: Lamp;
+  pad?: Gamepad; trigger?: Trigger; cancel?: boolean; shoulder?: boolean;
+}
+const holder = (seat: Seat): Held => ({ seat, down: new Set(), fresh: new Set(), stick: null, stale: false, rumble: new Rumble(), finger: new Finger(), lamp: new Lamp() });
 
 /**
  * The controls of two players on one computer, each their own. `Input` is for one, and takes whatever is touched last.
@@ -30,6 +41,8 @@ const holder = (seat: Seat): Held => ({ seat, down: new Set(), fresh: new Set(),
 export class Seats {
   private readonly halves = { left: holder({ id: 'left', kind: 'left', brand: 'xbox' }), right: holder({ id: 'right', kind: 'right', brand: 'xbox' }) };
   private readonly pads = new Map<SeatId, Held>();
+  /** Controllers that can do more than the browser's own rumble. */
+  readonly fine = new DualSenses();
   private gone: SeatId[] = [];
   private pausing = false;
 
@@ -71,8 +84,13 @@ export class Seats {
       const id: SeatId = `pad${p.index}`, on = (i: number) => p.buttons[i]?.pressed ?? false;
       here.add(id);
       // One held down as it is plugged in, or through a `clear`, does nothing until it is let go.
-      const h = this.pads.get(id) ?? { ...holder({ id, kind: 'pad', brand: brandOf(p.id) }), stale: true };
+      const h: Held = this.pads.get(id) ?? { ...holder({ id, kind: 'pad', brand: brandOf(p.id) }), stale: true };
       this.pads.set(id, h);
+      h.pad = p;
+      const pressure = p.buttons[7]?.value ?? 0;
+      const cancel = on(4) || on(6);
+      h.cancel = cancel && !h.stale && !h.shoulder;
+      h.shoulder = cancel;
       const now = new Set<SeatPress>(), far = (way: Way) => (h.down.has(way) ? BACK : OVER);
       if (stick.x < -far('left')) now.add('left');
       if (stick.x > far('right')) now.add('right');
@@ -81,9 +99,10 @@ export class Seats {
       if (DASH_BUTTONS.some(on)) now.add('go');
       if (on(EAST)) now.add('back');
       if (on(START)) now.add('start');
-      const buttons = (['go', 'back', 'start'] as const).filter(what => now.has(what));
+      if (on(NORTH)) now.add('north');
+      const buttons = (['go', 'back', 'start', 'north'] as const).filter(what => now.has(what));
       if (h.stale) for (const what of buttons) now.delete(what);
-      if (!buttons.length) h.stale = false;
+      if (!buttons.length && pressure < RELEASE && !cancel) h.stale = false;
       for (const what of now) if (!h.down.has(what)) h.fresh.add(what);
       if (h.fresh.has('start')) this.pausing = true;
       h.down.clear();
@@ -102,6 +121,60 @@ export class Seats {
     return { x: Number(h.down.has('right')) - Number(h.down.has('left')), y: Number(h.down.has('down')) - Number(h.down.has('up')), fast };
   }
 
+  /** Read once per play frame, only for the hunter. A face button or bumper still attacks on release. */
+  hunt(id: SeatId, aiming: boolean): Steering & { cancel: boolean } {
+    const h = this.held(id), input = this.steering(id);
+    const cancel = this.pressed(id, 'back') || !!h?.cancel;
+    if (!h?.pad || h.stale || h.seat.brand === 'nintendo') return { ...input, cancel };
+    const value = h.pad.buttons[7]?.value ?? 0;
+    if (!h.trigger && value >= AIM && !aiming) h.trigger = { fired: false, edge: false };
+    const trigger = h.trigger;
+    if (!trigger) return { ...input, cancel };
+    if (value < RELEASE) {
+      h.trigger = undefined;
+      return { ...input, fast: false, cancel: cancel || !trigger.fired };
+    }
+    if (cancel) trigger.fired = true;
+    // A squeeze straight to the stop still needs one press before its release.
+    const fast = !trigger.fired && (value < FIRE || !aiming);
+    if (value >= FIRE) trigger.fired = true;
+    if (aiming && !trigger.fired && !trigger.edge && value >= EDGE) {
+      trigger.edge = true;
+      // A trigger that pushes back gives way there by itself.
+      if (!this.fine.of(h.pad)) h.rumble.play('edge');
+    }
+    return { ...input, fast, cancel };
+  }
+
+  /** Something happened that this player feels: how hard, 0 to 1, from the left (-1) to the right (1), and how heavy, 0 to 1. */
+  feel(id: SeatId, what: Feel, k = 1, side = 0, heft = .5): void {
+    const h = this.pads.get(id);
+    h?.rumble.play(what, k, side, heft); h?.finger.feel(what); h?.lamp.feel(what, k);
+  }
+  /** Something goes on that this player feels. Said again each frame it does. */
+  hum(id: SeatId, level: Partial<Level>, side = 0): void { this.pads.get(id)?.rumble.hum(level, side); }
+  /** How this player's right trigger pushes back, this frame. */
+  resist(id: SeatId, grip: Grip): void { this.pads.get(id)?.finger.resist(grip); }
+  /** The light on this player's controller, this frame: whose it is, and how frightened their fish (`Lamp`). */
+  own(id: SeatId, light: Light): void { this.pads.get(id)?.lamp.own(light); }
+  dread(id: SeatId, fear: number, solid = false): void { this.pads.get(id)?.lamp.dread(fear, solid); }
+  /** There is a DualSense the page may not speak to yet, so it only rumbles. The browser asks the player for that, on a click (`link`). */
+  get unlinked(): boolean { return this.fine.can && [...this.pads.values()].filter(h => h.pad && isDualSense(h.pad.id)).length > this.fine.count; }
+  link(): void { void this.fine.ask(); }
+  /** Sends what is felt. Once each animation frame, after everything in it has happened. */
+  shake(dt: number): void {
+    const all = [...this.pads.values()];
+    this.fine.match(all.flatMap(h => h.pad ?? []));
+    for (const h of all) {
+      const fine = this.fine.of(h.pad);
+      h.rumble.tick(dt, h.pad, fine);
+      h.finger.tick(dt, fine);
+      h.lamp.tick(dt, fine);
+    }
+  }
+  /** Nobody feels anything any more. */
+  still(): void { for (const h of this.pads.values()) { h.rumble.stop(); h.finger.stop(); h.lamp.stop(); } }
+
   /** Whether it was pressed since the last frame. */
   pressed(id: SeatId, what: SeatPress): boolean { return this.held(id)?.fresh.has(what) ?? false; }
 
@@ -116,13 +189,15 @@ export class Seats {
   settle(): void {
     this.drop();
     for (const h of [this.halves.left, this.halves.right]) for (const what of ['go', 'back'] as const) h.down.delete(what);
-    for (const h of this.pads.values()) h.stale = true;
+    for (const h of this.pads.values()) { h.stale = true; h.trigger = undefined; }
   }
 
   /** Lets go of everything. */
   clear(): void {
     this.drop();
+    this.still();
+    this.fine.rest();
     for (const h of [this.halves.left, this.halves.right]) h.down.clear();
-    for (const h of this.pads.values()) { h.stale = true; h.stick = null; }
+    for (const h of this.pads.values()) { h.stale = true; h.stick = null; h.trigger = undefined; }
   }
 }

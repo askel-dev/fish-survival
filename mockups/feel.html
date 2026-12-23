@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: feel</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    :root { --u: 2px; }
+    body { overflow: auto; min-height: 100vh; display: grid; align-content: safe center; justify-content: safe center; justify-items: center; gap: calc(10 * var(--u)); padding: calc(8 * var(--u)); box-sizing: border-box; }
+    nav { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(4 * var(--u)); max-width: calc(330 * var(--u)); }
+    button { min-height: calc(20 * var(--u)); padding: 0 calc(8 * var(--u)) calc(2 * var(--u)); }
+    button.on { border-image-source: url(/src/pill-on.svg); }
+    canvas { position: static; }
+    #wave { width: calc(330 * var(--u)); height: calc(60 * var(--u)); background: var(--deep); }
+    input { width: calc(200 * var(--u)); accent-color: var(--key); }
+    small { font: 13px/16px system-ui, sans-serif; text-shadow: none; color: var(--pale); }
+  </style>
+</head>
+<body>
+  <nav><button id="pair">Connect DualSense</button></nav>
+  <small id="how" role="status"></small>
+  <canvas id="wave" width="660" height="120" aria-label="The waveform in the left grip, above, and the right"></canvas>
+  <nav><button id="strength"><span></span></button></nav>
+  <nav id="feels" aria-label="What happens"></nav>
+  <nav id="hums" aria-label="What goes on, while held"></nav>
+  <input id="side" type="range" min="-1" max="1" step=".1" value="0" aria-label="From the left to the right">
+  <input id="heft" type="range" min="0" max="1" step=".1" value=".5" aria-label="From light to heavy">
+  <nav id="grips" aria-label="How the right trigger pushes back"></nav>
+  <nav id="lights" aria-label="The light"></nav>
+  <script type="module" src="./feel.ts"></script>
+</body>
+</html>

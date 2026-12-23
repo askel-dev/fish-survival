@@ -4,13 +4,14 @@ import { P } from './palette';
 import type { Swimmer } from './swimmer';
 
 /*
- * The water a lunge is about to go through, shown before it does: ripples run back along it into the open jaws. The lane
- * is as wide as the bite (hunt.ts) and goes where the lunge will (`Swimmer.foresee`), so what looks safe is.
+ * The lane follows the nose (`Swimmer.foresee`) and is as wide as the bite (hunt.ts).
+ * While aiming, only its edges show. On release the water stirs a little beyond them.
  */
 
 /** A straight piece of it: from (x, y) along `h`, `long`, and how far along the lane it begins. */
 interface Reach { x: number; y: number; h: number; long: number; from: number }
 export interface Lane {
+  preview: boolean;
   /** From the nose on. One piece, unless a bank turns the lunge aside. */
   reaches: readonly Reach[];
   /** To the middle of its round end, and to either side. */
@@ -23,7 +24,7 @@ export interface Lane {
 
 /** How far off its own way, in pixels, a lunge is before that counts as another piece. */
 const STRAIGHT = 1.5;
-/** The lane of one whose jaws are open. `prey` is how long what it hunts is. */
+/** The lane of a hunter aiming or attacking. `prey` is how long what it hunts is. */
 export function laneOf(s: Swimmer, prey: number): Lane {
   const path = s.foresee(), age = s.opened, reaches: Reach[] = [];
   let from = 0;
@@ -41,13 +42,41 @@ export function laneOf(s: Swimmer, prey: number): Lane {
     i = j;
   }
   if (!reaches.length) reaches.push({ ...path[0], h: s.heading, long: 0, from: 0 });
-  return { reaches, long: from, wide: 2 + prey * .18 + s.length * .12, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1 };
+  return { preview: s.stage === 'aim', reaches, long: from, wide: 2 + prey * .18 + s.length * .12, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1 };
 }
 /** The place `along` the lane and `across` it, to the right or (below 0) the left. */
 export function placeIn({ reaches }: Lane, along: number, across = 0): { x: number; y: number } {
   const r = reaches.filter(r => along >= r.from).at(-1) ?? reaches[0], a = along - r.from, c = Math.cos(r.h), s = Math.sin(r.h);
   return { x: r.x + c * a - s * across, y: r.y + s * a + c * across };
 }
+
+/** Peak current in pixels a second. Most of the pull comes just before launch. */
+const SUCTION = 72;
+/** Extra pixels on either side that feel the current, and peak speed toward the centre at the bite's edge. */
+const FRINGE = 9, INWARD = 12;
+
+/** The current carries the fish without changing its own momentum. A dash cuts straight through it. Returns how strong it is where the fish is, 0 to 1. */
+export function pull(dt: number, lane: Lane, fish: Swimmer): number {
+  if (lane.preview || lane.off >= 0 || fish.bursting) return 0;
+  for (const r of lane.reaches) {
+    const c = Math.cos(r.h), s = Math.sin(r.h), dx = fish.x - r.x, dy = fish.y - r.y;
+    const a = dx * c + dy * s, side = dy * c - dx * s, across = Math.abs(side);
+    if (a < 0 || a > r.long || across >= lane.wide + FRINGE) continue;
+    const along = r.from + a, fade = Math.min(1, along / lane.wide, (lane.long - along) / lane.wide);
+    const strength = dt * lane.k * (.5 + .5 * lane.k) * fade;
+    const back = strength * SUCTION * Math.max(0, 1 - (across / lane.wide) ** 2);
+    const inward = strength * INWARD * Math.sign(side) * Math.min(across / lane.wide, 1 - (across - lane.wide) / FRINGE);
+    const x = fish.x - c * back + s * inward, y = fish.y - s * back - c * inward;
+    if (fish.fits(x, y)) { fish.x = x; fish.y = y; }
+    return strength / dt * (1 - Math.max(0, across - lane.wide) / FRINGE);
+  }
+  return 0;
+}
+/** Whether a lunge down the lane would go through a spot. */
+export const covers = (lane: Lane, { x, y }: { x: number; y: number }): boolean => lane.reaches.some(r => {
+  const c = Math.cos(r.h), s = Math.sin(r.h), dx = x - r.x, dy = y - r.y, a = dx * c + dy * s;
+  return a >= 0 && a <= r.long && Math.abs(dy * c - dx * s) < lane.wide;
+});
 
 /** Every pixel of the lane: how far along it is, how far across, and how far in from its edge. */
 export function eachOf({ reaches, wide }: Lane, more: number, f: (px: number, py: number, along: number, across: number, inside: number) => void): void {
@@ -69,6 +98,13 @@ const GAP = 15;
 /** The ripples, on the water's skin. `calm` holds them still for whoever asked for less motion. */
 export function ripples(v: Painter, l: Lane, calm = false): void {
   if (l.off >= 0) return;
+  if (l.preview) {
+    // A broken line of still foam, with a dark rim so it shows over pale sand too.
+    eachOf(l, 0, (x, y, along, _across, inside) => {
+      if (inside < 2.5 && (along >= l.long || along % 9 < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
+    });
+    return;
+  }
   // Faster, whiter and closer to whole as it is about to go.
   const slid = calm ? 0 : l.age * 46 + l.k * l.k * 46;
   eachOf(l, 0, (x, y, along, across, inside) => {
@@ -77,9 +113,10 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
     v.foam(x, y, P.foam[l.k > .66 ? 2 : l.k > .25 ? 1 : 0]);
   });
   if (calm) return;
-  // Whatever floats beside the lane is drawn in with them.
+  // Flecks beside the lane rush into the jaws as the pull peaks.
+  const swept = l.age * 1.7 + .25 * l.k ** 3;
   for (let i = 0; i < 34; i++) {
-    const from = hash(i, 5) * (l.long + 6), side = (hash(i, 9) - .5) * 2 * (l.wide + 22), u = (l.age * 1.7 + hash(i, 3)) % 1, near = 1 - u * u;
+    const from = hash(i, 5) * (l.long + 6), side = (hash(i, 9) - .5) * 2 * (l.wide + 22), u = (swept + hash(i, 3)) % 1, near = 1 - u * u;
     for (let k = 0; k < 2 + u * 5; k++) {
       const { x, y } = placeIn(l, from * near + k, side * near * (1 + k * .02));
       v.foam(x, y, P.foam[u > .5 ? 2 : 1]);

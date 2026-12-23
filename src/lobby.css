@@ -20,8 +20,15 @@
 
 /* What could still join: the thing itself, and the button on it to press. */
 .lobby ul { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(9 * var(--u)); }
-.lobby li .press, .lobby .alone > .press { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; gap: calc(6 * var(--u)); }
-.lobby li .nudge, .lobby .alone > .press .nudge { justify-self: start; }
+.lobby li .press, .lobby .link:not([hidden]), .lobby .alone > .press { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; gap: calc(6 * var(--u)); }
+.lobby li .nudge, .lobby .link .nudge, .lobby .alone > .press .nudge { justify-self: start; }
+.lobby .link[hidden] { display: none; }
+
+/* A controller that shakes, for one that could. */
+.lobby .quake { display: grid; place-items: center; }
+.lobby .quake > * { grid-area: 1 / 1; }
+.lobby .quake > :last-child { animation: lobby-quake 1.4s steps(1) infinite; }
+@keyframes lobby-quake { 0%, 60%, 100% { translate: 0 0; } 64%, 72%, 80% { translate: calc(-1 * var(--u)) 0; } 68%, 76%, 84% { translate: var(--u) 0; } 88% { translate: 0 0; } }
 
 /* The game for one, under what could still join. */
 .lobby .alone:not([hidden]) { display: grid; justify-items: center; gap: calc(12 * var(--u)); }
@@ -50,7 +57,7 @@
 @keyframes lobby-nudge { 0%, 62% { translate: 0 0; } 63%, 82% { translate: 0 calc(2 * var(--u)); } 83%, 100% { translate: 0 0; } }
 .lobby li:nth-child(2) .nudge { animation-delay: -.45s; }
 .lobby li:nth-child(3) .nudge { animation-delay: -.9s; }
-@media (prefers-reduced-motion: reduce) { .lobby .nudge { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lobby .nudge, .lobby .quake > :last-child { animation: none; } }
 
 /* Less room: beside an animal, the way back goes down next to the button. */
 .lobby:not([data-fit=wide]) .dock .token { grid-template-columns: calc(17 * var(--u)) calc(35 * var(--u)) calc(17 * var(--u)); }

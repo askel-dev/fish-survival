@@ -4,7 +4,7 @@ import { ARENA, TURN } from '../src/duel';
 import { clamp, lerp } from '../src/grid';
 import { bites } from '../src/hunt';
 import { ink, type Color } from '../src/kit';
-import { Tear, laneOf, placeIn, type Lane } from '../src/lane';
+import { Tear, laneOf, placeIn, pull, type Lane } from '../src/lane';
 import { envAt } from '../src/light';
 import type { Glow, Painter } from '../src/painter';
 import { P } from '../src/palette';
@@ -12,7 +12,7 @@ import type { Steering } from '../src/player';
 import { picture, pressPrompts } from '../src/prompts';
 import { RoundUi, hammerheadRim, type Holder, type Now } from '../src/round';
 import { Screen } from '../src/screen';
-import { Seats } from '../src/seats';
+import { Seats, type SeatId } from '../src/seats';
 import { Shoals } from '../src/shoal';
 import { Sound } from '../src/sound';
 import { KINDS, Swimmer, type Bounds, type Kind } from '../src/swimmer';
@@ -42,6 +42,8 @@ let t = 0, eaten = 0, over = false;
 let warned = 0, lane: Lane | null = null;
 /** Who somebody steers. */
 const taken = { fish: false, hunter: false };
+let aimingWith = ONE;
+let aimingSeat: SeatId = 'left';
 
 function resize(): void {
   const dpr = devicePixelRatio || 1, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr), most = Math.min(w / LEAST.w, h / LEAST.h);
@@ -72,8 +74,8 @@ function begin(): void {
   for (const side of ['fish', 'hunter'] as const) if (!taken[side]) $(`.ring.${side}`).classList.remove('gone');
 }
 function now(): Now {
-  const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s.length, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles });
-  return { fish: body(fish), hunter: body(hunter), jaws: hunter.jaws, left: TURN, eaten };
+  const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s.length, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles, ripe: s.ripe });
+  return { fish: body(fish), hunter: body(hunter), aiming: hunter.stage === 'aim' ? aimingWith : undefined, jaws: hunter.jaws, left: TURN, eaten, food: [] };
 }
 
 /* ------------------------------------------------------------------ whoever nobody steers */
@@ -83,7 +85,7 @@ const toward = (from: Swimmer, x: number, y: number, fast = false): Steering => 
 let goal = { x: MIDDLE.x, y: MIDDLE.y }, bored = 0, dodges = true, rested = 0, away: { x: number; y: number } | null = null;
 function wander(dt: number): Steering {
   // It slips out of the lane sideways, once it has had time to see it, and now and then not at all.
-  if (lane && dodges && warned > .26) {
+  if (lane && !lane.preview && dodges && warned > .26) {
     const { x, y, h } = lane.reaches[0], dx = fish.x - x, dy = fish.y - y, along = dx * Math.cos(h) + dy * Math.sin(h), across = dy * Math.cos(h) - dx * Math.sin(h);
     if (along > -20 && along < lane.long + 40 && Math.abs(across) < lane.wide + 16) { const a = h + (across < 0 ? -1 : 1) * 1.45; return { x: Math.cos(a), y: Math.sin(a), fast: true }; }
   }
@@ -118,20 +120,37 @@ function stalk(dt: number): Steering {
 
 function take(side: 'fish' | 'hunter', seat: 'left' | 'right'): Steering {
   // A controller plays the hammerhead.
-  const pad = side === 'hunter' ? seats.all.find(s => s.kind === 'pad') : undefined, mine = [seat, ...(pad ? [pad.id] : [])].map(id => seats.steering(id)), held = mine.find(s => s.x || s.y || s.fast);
-  if (held && !taken[side]) { taken[side] = true; ui.answered(side); }
-  return held ?? { x: 0, y: 0, fast: false };
+  const pad = side === 'hunter' ? seats.all.find(s => s.kind === 'pad') : undefined;
+  const keys = seats.steering(seat), aiming = hunter.stage === 'aim';
+  const usePad = pad && (aiming ? aimingSeat === pad.id : !keys.x && !keys.y && !keys.fast);
+  let held = keys;
+  if (side === 'hunter') {
+    const id = usePad ? pad.id : seat, attack = seats.hunt(id, aiming);
+    held = attack;
+    if (attack.cancel || seats.lost.includes(aimingSeat)) {
+      hunter.cancelAim();
+      if (aiming && attack.cancel) ui.cancelled();
+    }
+    if (held.fast && !aiming) {
+      aimingWith = usePad ? { ...pad, n: 1 } : ONE;
+      aimingSeat = id;
+    }
+  }
+  if ((held.x || held.y || held.fast) && !taken[side]) { taken[side] = true; ui.answered(side); }
+  return held;
 }
 function step(dt: number, f: Steering, h: Steering): void {
   const pan = clamp((hunter.x - MIDDLE.x) / 300, -1, 1), dashed = fish.tick(dt, f), did = hunter.tick(dt, h);
   if (dashed === 'burst') sound.dash(fish.length, 0);
   warned += dt;
+  lane = hunter.stage === 'aim' || hunter.stage === 'warn' || hunter.bursting ? laneOf(hunter, fish.length) : null;
+  if (lane && look === 'pull') pull(dt, lane, fish);
   if (did === 'warn') {
+    if (taken.hunter) seats.feel(aimingSeat, 'strike');
     warned = 0; dodges = Math.random() < .75;
     sound.warn(pan);
     // Whatever is in the way feels it too.
-    const l = laneOf(hunter, fish.length);
-    if (look !== 'none') for (let a = 10; a < l.long + 10; a += 24) { const { x, y } = placeIn(l, a); shoals.scare(x, y, 18); }
+    if (lane && look !== 'none') for (let a = 10; a < lane.long + 10; a += 24) { const { x, y } = placeIn(lane, a); shoals.scare(x, y, 18); }
   } else if (did === 'burst') sound.lunge(pan); else if (did === 'done') sound.miss(pan); else if (did === 'tired') { ui.tired('hunter'); sound.tired(pan); }
   fish.dive(dt, shoals.ahead(fish)?.deep);
   hunter.dive(dt, Math.hypot(fish.x - hunter.x, fish.y - hunter.y) < 140 ? fish.deep : undefined);
@@ -140,7 +159,6 @@ function step(dt: number, f: Steering, h: Steering): void {
   sea(dt);
   const meal = shoals.bite(fish);
   if (meal) { eaten++; ui.eat(meal.x, meal.y, eaten); sound.eat(meal.above.len, fish.length, 0); }
-  lane = hunter.stage === 'warn' || hunter.bursting ? laneOf(hunter, fish.length) : null;
   tear.tick(dt, hunter.bursting ? hunter : undefined);
   if (hunter.bursting && bites(hunter.x, hunter.y, hunter.heading, hunter.length, fish.x, fish.y, fish.heading, fish.length)) {
     over = true;
@@ -216,6 +234,7 @@ pressPrompts();
 
 resize();
 begin();
+addEventListener('blur', () => { hunter.cancelAim(); });
 addEventListener('resize', () => { resize(); begin(); });
 let last = performance.now(), pace = 1, held = false;
 /** For looking at one instant: `mock.hold('still', .3)` stops .3 seconds after the jaws began to open, in open water. */
@@ -226,6 +245,7 @@ let last = performance.now(), pace = 1, held = false;
     const way = { x: Math.cos(heading), y: Math.sin(heading), fast: false }, rest = { x: 0, y: 0, fast: false };
     for (let k = 0; k < 30; k++) step(1 / 60, rest, way);
     step(1 / 60, rest, { ...way, fast: true });
+    step(1 / 60, rest, way);
     while (warned < until && !over) step(1 / 60, rest, way);
     ui.tick(0, now());
   },
@@ -256,5 +276,6 @@ document.fonts.load('10px "Nibblet Line"').finally(() => requestAnimationFrame(f
   const dt = real * pace;
   if (!held && !over) step(dt, taken.fish ? mine.fish : wander(dt), taken.hunter ? mine.hunter : stalk(dt));
   if (!held) ui.tick(dt, now());
+  seats.shake(real);
   draw();
 }));

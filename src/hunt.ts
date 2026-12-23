@@ -29,6 +29,9 @@ export class Hunt {
   get active(): boolean { return this.remaining > 0; }
   get striking(): boolean { return this.remaining > 0 && this.remaining <= 2.4; }
 
+  /** How much it is to be feared: it lines up, then comes. */
+  get threat(): number { return this.striking ? 1 : this.active ? .45 : 0; }
+
   // First turn to face the player, then commit to the chase. Losing sight
   // across a bank or getting outgrown breaks the pursuit immediately.
   tick(dt: number, x: number, y: number, p: Player, reach: number, larger: boolean): void {

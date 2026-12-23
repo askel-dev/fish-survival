@@ -93,14 +93,70 @@ export async function testSeats(load) {
     pads = [pad(0, [.6, 0])];
     assert.ok(Math.abs(frame('pad0').pad0.x - .5) < 1e-9, 'no slow swimming on a half-tilted stick');
 
+    // A DualSense the page may not speak to yet can be connected, one at a time; nothing else asks for it.
+    const given = [], hid = Object.assign(new EventTarget(), { getDevices: async () => given, requestDevice: async () => {
+      given.push(Object.assign(new EventTarget(), { opened: true, vendorId: 0x054c, productId: 0x0ce6, collections: [], sendReport: async () => {} }));
+    } });
+    Object.defineProperty(navigator, 'hid', { configurable: true, value: hid });
+    try {
+      const sony = { id: 'DualSense Wireless Controller' }, two = new Seats(new EventTarget()), settled = () => new Promise(done => setTimeout(done)), left = () => { two.poll(); two.drop(); return two.unlinked; };
+      pads = []; assert.ok(!left()); pads = [pad(0)]; assert.ok(!left(), 'asked about an Xbox controller');
+      pads = [pad(0, [0, 0], [], sony), pad(1, [0, 0], [], sony)]; assert.ok(left());
+      two.link(); await settled(); assert.ok(left(), 'the second one was forgotten');
+      two.link(); await settled(); assert.ok(!left(), 'asks on after both are connected');
+    } finally { delete navigator.hid; }
+    pads = [pad(0, [0, 0], [], { id: 'DualSense Wireless Controller' })]; seats.poll(); assert.ok(!seats.unlinked, 'asks where the browser has no way to'); seats.drop();
+
     // Buttons: dash on three, back on one, Start pauses once.
     for (const button of [0, 5, 7]) {
       pads = [pad(0)]; frame();
       pads = [pad(0, [0, 0], [button])]; assert.ok(frame('pad0').pad0.fast);
     }
     pads = [pad(0, [0, 0], [1])]; assert.deepEqual(frame('pad0').pad0.pressed, ['back']);
+    pads = [pad(0, [0, 0], [3])]; seats.poll(); assert.ok(seats.pressed('pad0', 'north')); seats.drop(); assert.ok(!frame('pad0').pad0.fast);
     pads = [pad(0, [0, 0], [9])]; f = frame('pad0'); assert.ok(f.paused && f.pad0.pressed.join() === 'start' && !f.pad0.fast); assert.ok(!frame().paused, 'holding Start paused again');
     seats.clear(); assert.ok(!frame().paused, 'a held Start leaked into the next turn');
+
+    // A light squeeze can be abandoned. Passing the second threshold commits once.
+    const pulses = [], motor = { effects: ['trigger-rumble'], async playEffect(type, params) { pulses.push([type, params]); } };
+    const squeeze = (value, aiming, buttons = []) => {
+      const p = pad(0, [0, 0], buttons);
+      p.buttons[7] = { value, pressed: value > .5 };
+      p.vibrationActuator = motor;
+      pads = [p]; seats.poll();
+      const attack = seats.hunt('pad0', aiming);
+      seats.shake(1 / 60);
+      seats.drop();
+      return [attack.fast, attack.cancel];
+    };
+    squeeze(0, false);
+    assert.deepEqual(squeeze(.3, false), [true, false]);
+    assert.deepEqual(squeeze(.15, true), [true, false]);
+    assert.deepEqual(squeeze(0, true), [false, true]);
+    assert.equal(pulses.length, 0);
+    squeeze(.4, false);
+    for (const pressure of [.65, .6, .7]) assert.deepEqual(squeeze(pressure, true), [true, false]);
+    assert.deepEqual(squeeze(.9, true), [false, false]);
+    seats.feel('pad0', 'strike'); seats.shake(1 / 60);
+    assert.deepEqual(pulses.map(([type, p]) => [type, p.rightTrigger]), [['trigger-rumble', .4], ['trigger-rumble', .9]]);
+    seats.still();
+    for (const pressure of [1, .7, .3, 0]) assert.deepEqual(squeeze(pressure, false), [false, false]);
+    assert.deepEqual(squeeze(1, false), [true, false]);
+    assert.deepEqual(squeeze(1, true), [false, false]);
+    assert.deepEqual(squeeze(1, false), [false, false]);
+    motor.effects = ['dual-rumble'];
+    seats.feel('pad0', 'strike'); seats.shake(1 / 60);
+    assert.equal(pulses.at(-1)[0], 'dual-rumble');
+    seats.feel('left', 'strike'); seats.hum('right', { low: 1 }); seats.resist('left', { wall: [6, 8, 7] });
+    squeeze(0, false);
+    for (const button of [4, 6, 1]) {
+      assert.deepEqual(squeeze(0, false, [0]), [true, false]);
+      assert.deepEqual(squeeze(0, true, [0, button]), [true, true]);
+      squeeze(0, false);
+    }
+    squeeze(.4, false); seats.settle();
+    assert.deepEqual(squeeze(.4, false), [false, false], 'pressure held through a pause started aiming');
+    squeeze(0, false);
 
     // Held through a restart, or while being plugged in, it does nothing until it is let go.
     pads = [pad(0, [0, 0], [0])]; frame(); seats.clear();

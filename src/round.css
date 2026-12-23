@@ -34,6 +34,14 @@
 @keyframes round-loose { 0%, 70% { translate: 0 0; } 71%, 77%, 85%, 91% { translate: calc(-2 * var(--u)) 0; } 78%, 84%, 92%, 97% { translate: calc(2 * var(--u)) 0; } }
 
 /* Their keys, round the animal those move: --out to either side of its middle, --off above and below. */
+.round .cancel { position: absolute; top: 0; left: 0; translate: -50% -50%; display: flex; align-items: center; gap: calc(3 * var(--u)); }
+.round .shoulder {
+  padding: calc(3 * var(--u)) calc(4 * var(--u)) calc(2 * var(--u));
+  background: #183b63;
+  border: var(--u) solid #d4f4ea;
+  border-radius: calc(7 * var(--u)) calc(3 * var(--u)) calc(2 * var(--u)) calc(2 * var(--u));
+  box-shadow: 0 var(--u) 0 var(--deep);
+}
 .round .ring > * { position: absolute; transition: opacity .3s; }
 .round .ring.gone > *, .round .ring.away > * { opacity: 0; }
 .round .ring > :nth-child(1) { left: calc(-8 * var(--u)); bottom: var(--off); }
@@ -80,6 +88,8 @@
 .round .fry { overflow: hidden; width: 0; }
 .round .sum { position: relative; display: grid; justify-content: start; }
 .round .crown { position: absolute; top: calc(-7 * var(--u)); left: calc(3 * var(--u)); animation: round-crown .3s steps(5) backwards; }
+/* The number that won, on the moon, is twice as big as in the rows. */
+.round .dusk .crown { top: calc(-9 * var(--u)); left: calc(50% - 7.5 * var(--u)); scale: 2; }
 @keyframes round-crown { from { translate: 0 calc(-20 * var(--u)); opacity: 0; } }
 .round .line.won { animation: round-won .5s steps(2) 3; }
 @keyframes round-won { 50% { translate: 0 calc(-2 * var(--u)); } }

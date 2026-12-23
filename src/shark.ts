@@ -100,6 +100,8 @@ export class Shark {
   caught(p: Player): boolean {
     return this.hunt.striking && level(this.deep, p.deep, HALF * 2) && bites(this.x, this.y, this.h, HALF * 2, p.x, p.y, p.heading, p.length);
   }
+  /** Where it is, and how much it is after the player, 0 to 1. */
+  get threat(): { x: number; y: number; k: number } { return { x: this.x, y: this.y, k: this.hunt.threat }; }
   warning(v: Painter): void { this.hunt.warn(v, this.x, this.y - 22 - Math.abs(Math.sin(this.h)) * 11); }
   under(v: Painter): void {
     const { x, y, h, beat } = this;

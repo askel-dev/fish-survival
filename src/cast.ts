@@ -22,7 +22,8 @@ const orange: Species = {
     },
   },
 };
-export const orangeFish = (length: number): Above => aboveOf(orange, length);
+/** `full` is how full its belly is, 0 to 1. */
+export const orangeFish = (length: number, full = 0): Above => aboveOf({ ...orange, genome: { ...orange.genome, full } }, length);
 
 /** How it swims at this moment. */
 export interface Pose { x: number; y: number; heading: number; deep: number; phase: number; bend: number; effort: number }

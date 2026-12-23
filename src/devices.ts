@@ -72,6 +72,12 @@ export function controller(brand: Brand): HTMLCanvasElement {
 }
 const PALE = P.birch[4];
 
+/** Two waves on either side of a controller that shakes. It is as wide as the keyboards are, with room for one in the middle. */
+export function waves(): HTMLCanvasElement {
+  const on = (x: number, y: number) => { const out = Math.min(x, 58 - x); return (out === 4 && Math.abs(y - 13) <= 5) || (out === 1 && Math.abs(y - 13) <= 8); }, near = [-1, 0, 1];
+  return picture(59, 28, '', (x, y) => (on(x, y) ? P.foam[2] : near.some(j => near.some(i => on(x + i, y + j))) ? LINE : 0));
+}
+
 /** A keycap with an arrow on it, the way an arrow key has. */
 export function arrow(way: 'left' | 'right' | 'down'): HTMLElement {
   const cap = document.createElement('kbd');

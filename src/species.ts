@@ -37,6 +37,8 @@ export interface FishGenome {
   lure: boolean;
   bill: number;
   lureHue?: number;
+  /** How full its belly is, 0 to 1, for one that shows it. */
+  full?: number;
 }
 
 export interface Species {

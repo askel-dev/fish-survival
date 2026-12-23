@@ -73,6 +73,8 @@ export class Shoals {
   readonly schools: School[] = [];
   private readonly alive = new Map<number, Patch>();
   private readonly empty = new Map<number, { until: number; salt: number }>();
+  /** Schools a hunter has eaten up, and when. */
+  private readonly eaten = new Map<School, number>();
   private seed = 1;
   /** Fish still to be bred. */
   private readonly unborn: (() => number)[] = [];
@@ -138,7 +140,15 @@ export class Shoals {
     this.hatchSome();
     // In a view that stays put, a patch with no school left fills again a little later, from out of sight.
     if (this.barren < Infinity) for (const [cell, { schools: mine }] of this.alive) {
-      if (mine.some(s => this.schools.includes(s))) continue;
+      // What a hunter lives on comes back school by school, or it could eat a patch bare that others still live in, and starve.
+      mine.forEach((s, i) => {
+        const at = this.eaten.get(s);
+        if (at === undefined) return;
+        mine[i] = this.again(s, cx, cy, w, h, t, night) ?? s;
+        // There may be no way in to where it lived.
+        if (t > at + this.barren) this.eaten.delete(s);
+      });
+      if (mine.some(s => this.schools.includes(s) || this.eaten.has(s))) continue;
       this.alive.delete(cell);
       this.empty.set(cell, { until: t + this.barren, salt: Math.floor(t * 60) });
     }
@@ -184,6 +194,23 @@ export class Shoals {
       if (d < gap && this.fits(zone, px, py, 14) && this.fits(zone, (px + x) / 2, (py + y) / 2, 14)) { gap = d; best = { x: px, y: py }; }
     }
     return best;
+  }
+  /** Another school of the same kind for one that was eaten, from out of view to where that one lived. */
+  private again(s: School, cx: number, cy: number, w: number, h: number, t: number, night: boolean): School | null {
+    for (let k = 0; k < 60; k++) {
+      const seed = 1 + Math.floor(hash(Math.floor(t * 60) + k, this.seed * 13 + 5) * 2 ** 28);
+      if (this.pick(s.zone, hash(seed, 1), night) !== s.sp) continue;
+      const from = this.offstage(s.zone, s.hx, s.hy, seed, cx, cy, w, h);
+      if (!from) continue;
+      const next = this.breed(s.zone, from.x, from.y, seed, night);
+      next.hx = next.gx = s.hx; next.hy = next.gy = s.hy;
+      next.h = next.face = Math.atan2(s.hy - from.y, s.hx - from.x); next.rest = 0;
+      // They are slow, and would take a quarter of a turn to get here.
+      next.pace = 3;
+      this.eaten.delete(s);
+      return next;
+    }
+    return null;
   }
   private drop(s: School): void { const i = this.schools.indexOf(s); if (i >= 0) this.schools.splice(i, 1); }
 
@@ -427,6 +454,18 @@ export class Shoals {
       return f;
     }
   }
+
+  /** All that are `least` long or longer. */
+  over(least: number): Fish[] { return this.schools.flatMap(s => s.fish.filter(f => f.above.len >= least)); }
+  /** Eaten by a hunter: gone from its school, and its school with the last of them, until another comes (`again`). */
+  take(f: Fish): void {
+    const { school: s } = f;
+    s.fish.splice(s.fish.indexOf(f), 1);
+    if (!s.fish.length) { this.drop(s); this.eaten.set(s, this.now); }
+  }
+
+  /** Those after the player, and how much, 0 to 1. */
+  get threats(): { x: number; y: number; k: number }[] { return this.schools.flatMap(s => s.fish.flatMap(f => (f.hunt?.active ? { x: f.x, y: f.y, k: f.hunt.threat } : []))); }
 
   warnings(v: Painter): void {
     for (const s of this.schools) for (const f of s.fish) {

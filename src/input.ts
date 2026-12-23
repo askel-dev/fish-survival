@@ -1,17 +1,20 @@
+import { DualSenses, Finger, Lamp } from './dualsense';
 import { clamp } from './grid';
+import { Phone } from './phone';
 import { brandOf, type Brand } from './prompts';
+import { Rumble, type Feel } from './rumble';
 import { Stick } from './stick';
 import type { Steering } from './player';
 
 export type Device = 'keys' | 'touch' | 'pad';
-type Press = 'pause' | 'restart' | 'confirm' | 'back';
+type Press = 'pause' | 'restart' | 'confirm' | 'back' | 'feel';
 
 const DASH_KEYS = ['Space', 'ShiftLeft', 'ShiftRight'];
 const KEY_PRESSES: Readonly<Record<string, Press>> = { KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm', KeyQ: 'back', Backspace: 'back' };
 
 // Button numbers of the browser's "standard" gamepad layout.
 export const DASH_BUTTONS = [0, 5, 7]; // A or Cross, the right bumper, the right trigger.
-export const EAST = 1, START = 9;
+export const EAST = 1, NORTH = 3, START = 9;
 const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const DEAD_ZONE = .2;
 
@@ -43,13 +46,20 @@ export class Input {
   /** The controller in use has just gone. */
   lost = false;
   readonly stick = new Stick();
+  /** What the player feels in the controller last used, under its right trigger, and in a phone, and the light it has. */
+  readonly rumble = new Rumble();
+  readonly fine = new DualSenses();
+  readonly finger = new Finger();
+  readonly lamp = new Lamp();
+  readonly phone = new Phone();
+  private used = -1;
   private readonly keys = new Set<string>();
   private readonly presses = new Set<Press>();
   private pointer: PointerEvent | null = null;
   private dashPointer: number | null = null;
   /** A dash tapped since the last frame, even if it was let go again before this one. */
   private dashQueued = false;
-  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, connected: false };
+  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, north: false, connected: false };
   /** A dash button held through a restart does nothing until it is let go. */
   private padHeld = false;
 
@@ -103,9 +113,9 @@ export class Input {
 
   /** Reads the controllers, which send no events for their sticks and buttons. */
   poll(): void {
-    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, connected: pad.connected };
+    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, north: pad.north, connected: pad.connected };
     pad.x = pad.y = 0;
-    pad.dash = pad.start = pad.back = pad.connected = false;
+    pad.dash = pad.start = pad.back = pad.north = pad.connected = false;
     let reach = 0;
     for (const p of navigator.getGamepads?.() ?? []) {
       const read = p && readPad(p);
@@ -113,19 +123,39 @@ export class Input {
       pad.connected = true;
       const down = (i: number) => p.buttons[i]?.pressed ?? false;
       const far = Math.hypot(read.x, read.y);
-      if (far || DASH_BUTTONS.some(down) || down(START) || down(EAST)) this.brand = brandOf(p.id);
+      if (far || DASH_BUTTONS.some(down) || down(START) || down(EAST) || down(NORTH)) { this.brand = brandOf(p.id); this.used = p.index; }
       if (far > reach) { reach = far; pad.x = read.x; pad.y = read.y; }
       pad.dash ||= DASH_BUTTONS.some(down);
       pad.start ||= down(START);
       pad.back ||= down(EAST);
+      pad.north ||= down(NORTH);
     }
-    if (reach || pad.dash || pad.start || pad.back) this.device = 'pad';
+    if (reach || pad.dash || pad.start || pad.back || pad.north) this.device = 'pad';
     if (!pad.dash) this.padHeld = false;
     else if (!before.dash) this.dashQueued = true;
     if (pad.start && !before.start) this.presses.add('pause').add('confirm');
     if (pad.back && !before.back) this.presses.add('back');
+    if (pad.north && !before.north) this.presses.add('feel');
     // A controller that dies mid-swim stops the game, not the fish.
     if (before.connected && !pad.connected && this.device === 'pad') this.lost = true;
+  }
+
+  /** Something happened that the player feels: how hard, 0 to 1, from the left (-1) to the right (1), and how heavy, 0 to 1. */
+  feel(what: Feel, k = 1, side = 0, heft = .5): void {
+    if (this.device === 'touch') { this.phone.play(what, k, heft); return; }
+    this.rumble.play(what, k, side, heft); this.finger.feel(what); this.lamp.feel(what, k);
+  }
+  /** Nothing is felt any more. */
+  still(): void { this.rumble.stop(); this.finger.stop(); this.lamp.stop(); this.phone.stop(); }
+
+  /** Sends what is felt. Once each animation frame, after everything in it has happened. */
+  shake(dt: number): void {
+    const pads = (navigator.getGamepads?.() ?? []).filter(p => !!p), pad = this.device === 'pad' ? pads.find(p => p.index === this.used) : undefined;
+    this.fine.match(pads);
+    const fine = this.fine.of(pad);
+    this.rumble.tick(dt, pad, fine);
+    this.finger.tick(dt, fine);
+    this.lamp.tick(dt, fine);
   }
 
   /** Whether a finger is on the dash button. */
@@ -158,6 +188,8 @@ export class Input {
   /** Lets go of everything. */
   clear(): void {
     this.drop();
+    this.still();
+    this.fine.rest();
     this.keys.clear();
     this.pointer = null;
     this.stick.drop();

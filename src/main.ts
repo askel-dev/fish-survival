@@ -1,11 +1,16 @@
+import { GRIPS, LIGHTS, airGrip } from './dualsense';
 import { Game } from './game';
 import { warmTerrain } from './ground';
 import { Input } from './input';
 import { Jaw } from './jaw';
+import { DASH_COST } from './player';
+import { Heart, strokes, turning } from './rumble';
 import { lettering } from './lettering';
 import { Screen } from './screen';
 import { Thumbs } from './thumbs';
 import { Tips } from './tips';
+import { shaking, shakingName } from './prompts';
+import { strength, turnStrength } from './touch';
 import type { Painter } from './painter';
 
 const canvas = document.querySelector('canvas')!;
@@ -55,6 +60,7 @@ document.querySelector('#outcome')!.append(lettering('Gulp!'));
 function playAgain() {
   input.clear();
   game = new Game(startHour);
+  heart.rest();
   game.resize(view.w - 1, view.h - 1);
   end.hidden = true;
 }
@@ -63,11 +69,29 @@ restart.onclick = playAgain;
 function setPaused(on: boolean) {
   // Before the first stroke and after the last there is nothing to pause.
   if (on && (!game.elapsed || game.killedBy)) return;
-  paused = on;
+  paused = on; tries = false;
   pauseMenu.hidden = !on;
+  if (on) input.still();
   if (on) resume.focus({ preventScroll: true });
 }
 resume.onclick = () => setPaused(false);
+
+/** How strongly a controller is felt. Another strength is felt at once, and the trigger has its wall until the swim goes on. */
+const touch = document.querySelector<HTMLButtonElement>('#feel')!;
+let tries = false;
+function felt() {
+  touch.ariaLabel = shakingName(strength());
+  touch.querySelector('span')!.replaceChildren(shaking(strength(), input.device === 'touch'));
+}
+document.body.classList.toggle('buzzes', input.phone.can);
+felt();
+function stronger() {
+  turnStrength();
+  felt();
+  tries = true;
+  input.feel('eat');
+}
+touch.onclick = stronger;
 
 /** To the page where two players join, unless a touchscreen is all there is. */
 const twoCanPlay = !matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -125,12 +149,34 @@ function render() {
   game.draw(view);
 }
 
+const heart = new Heart();
+/** What the fish feels of a step: `was` is how it was before. */
+function feel(dt: number, was: { eaten: number; length: number; dashing: boolean; stamina: number }) {
+  const { player, killedBy, threat } = game, { knock } = player, ahead = .6 * Math.cos(player.heading);
+  if (killedBy) { input.feel('bitten'); return; }
+  if (player.eaten > was.eaten) input.feel(player.length > was.length ? 'grow' : 'eat', 1, ahead, player.ate);
+  if (player.dashing && !was.dashing) input.feel('dash', 1, -ahead);
+  if (player.tired) input.feel('tired');
+  if (knock.k) input.feel('bump', knock.k, knock.side);
+  if (knock.scrapes) input.feel('scrape', 1, knock.side);
+  if (player.stamina >= DASH_COST && was.stamina < DASH_COST) input.feel('air');
+  heart.tick(dt, threat.k, k => input.feel('heart', k, threat.side));
+}
+
 function play(dt: number) {
   const steering = input.steering(fromFish);
   while (dt > 0) {
     const step = Math.min(dt, 1 / 60);
+    const { eaten, length, dashing, stamina } = game.player, over = game.killedBy;
     game.tick(step, steering);
+    if (!over) feel(step, { eaten, length, dashing, stamina });
     dt -= step;
+  }
+  if (!game.killedBy) {
+    input.rumble.hum(...turning(game.player));
+    input.rumble.hum(...strokes(game.player, heart.fear));
+    input.lamp.dread(heart.fear);
+    input.finger.resist(airGrip(game.player.stamina / DASH_COST, 100 / DASH_COST));
   }
   updateHud();
   render();
@@ -144,7 +190,7 @@ function frame(now: number) {
   const dt = Math.min(.08, (now - last) / 1000);
   last = now;
   input.poll();
-  if (document.body.dataset.device !== input.device) document.body.dataset.device = input.device;
+  if (document.body.dataset.device !== input.device) { document.body.dataset.device = input.device; felt(); }
   // While swimming nothing leads out: a slip of the finger would end the run.
   const leaving = input.pressed('back') || (input.pressed('confirm') && document.activeElement?.matches('.back'));
   if (leaving && (game.killedBy || paused || !game.elapsed)) goBack();
@@ -152,12 +198,16 @@ function frame(now: number) {
     jaw.tick(dt);
     if (input.pressed('restart', 'confirm')) playAgain();
   } else if (paused) {
+    if (input.pressed('feel')) stronger();
+    if (tries) input.finger.resist(GRIPS.ready);
     if (input.pressed('pause', 'confirm')) setPaused(false);
   } else {
     if (input.pressed('pause') || input.lost) setPaused(true);
     if (!paused) play(dt);
   }
   thumbs.tick(dt, 1 / ratio, input, game.player, !paused && !game.killedBy, game.night > .5);
+  input.lamp.own(LIGHTS[1]);
+  input.shake(dt);
   input.drop();
 }
 requestAnimationFrame(frame);
