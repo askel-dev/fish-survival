@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#103652">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: thumb stick preview</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <link rel="stylesheet" href="./stick.css">
+  <script>
+    // On a computer the page puts itself in a phone; on a phone it is the game.
+    if (self === top && !matchMedia('(pointer: coarse)').matches) document.documentElement.classList.add('desk');
+  </script>
+</head>
+<body>
+  <!-- From here on as in one.html, but for the hint's words and the dash button's. -->
+  <canvas id="sea" aria-label="Put a thumb down anywhere and push to swim. Eat smaller fish and evade hunters."></canvas>
+  <aside aria-label="Run stats">
+    <div><b id="length">22</b> cm</div>
+    <div><b id="count">0</b> eaten</div>
+    <div id="stamina" class="unseen" role="meter" aria-label="Dash stamina" aria-valuemin="0" aria-valuemax="100"></div>
+  </aside>
+  <div id="grew" aria-hidden="true"></div>
+  <div id="hint"></div>
+  <div id="tips"></div>
+  <div id="mouse"></div>
+  <div id="stick" aria-hidden="true"></div>
+  <button id="dash" class="touch" aria-label="Dash"></button>
+  <div id="paused" class="veil" hidden>
+    <section role="dialog" aria-modal="true" aria-labelledby="pause-title">
+      <h1 id="pause-title"><span class="unseen">Paused</span></h1>
+      <button id="resume">Keep swimming</button>
+    </section>
+  </div>
+  <div id="end" class="veil" hidden>
+    <canvas id="jaw" aria-hidden="true"></canvas>
+    <section role="dialog" aria-modal="true" aria-labelledby="outcome" aria-describedby="cause">
+      <h1 id="outcome"><span class="unseen">Gulp!</span></h1>
+      <p id="cause"></p>
+      <dl>
+        <div><dt class="unseen">Length</dt><dd id="size"></dd></div>
+        <div><dt class="unseen">Fish eaten</dt><dd id="total"></dd></div>
+        <div><dt class="unseen">Survived</dt><dd id="time"></dd></div>
+      </dl>
+      <button id="restart">Swim again</button>
+    </section>
+  </div>
+  <script type="module" src="./stick.ts"></script>
+</body>
+</html>
