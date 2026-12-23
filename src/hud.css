@@ -23,6 +23,7 @@
 /* After dark the letters shine like everything else down there. */
 :root.night { --foam: #9ce8d2; --pale: #6fd8ca; --deep: #0c1230; }
 body { margin: 0; overflow: hidden; background: #103652; }
+[hidden] { display: none !important; }
 canvas { display: block; image-rendering: pixelated; touch-action: none; }
 #unfit { box-sizing: border-box; display: grid; place-content: center; justify-items: center; padding: 0 var(--edge); text-align: center; gap: calc(8 * var(--u)); height: 100dvh; }
 #unfit img { width: calc(60 * var(--u)); height: auto; rotate: 180deg; }
@@ -52,23 +53,10 @@ aside {
   gap: calc(2 * var(--u));
   pointer-events: none;
 }
-aside div:nth-child(2) { color: var(--pale); }
 #grew { position: fixed; top: 0; left: 0; color: #fde084; white-space: nowrap; opacity: 0; pointer-events: none; }
-#hint {
-  position: fixed;
-  bottom: var(--floor);
-  left: 0;
-  right: 0;
-  display: grid;
-  justify-items: center;
-  gap: calc(3 * var(--u));
-  padding: 0 calc(8 * var(--u));
-  text-align: center;
-  text-wrap: balance;
-  pointer-events: none;
-  transition: opacity .4s;
-}
-#hint.gone { opacity: 0; }
+/* What it is for (goal.ts): faint, but for a moment after each centimetre. */
+#goal { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); left: var(--edge); opacity: .5; transition: opacity .8s steps(6); pointer-events: none; }
+#goal.lit { opacity: 1; transition: none; }
 button {
   display: inline-flex;
   align-items: center;
@@ -108,10 +96,17 @@ button:focus-visible { outline: none; border-image-source: url(./pill-on.svg); }
 /* Back to where players join: in the corner until the first stroke, then only in the menus. */
 .picks { display: flex; gap: calc(6 * var(--u)); }
 .back { padding-inline: calc(9 * var(--u)); }
-body > .back { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); right: var(--edge); transition: opacity .3s, visibility .3s; }
+body > .back, #sound { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); right: max(calc(7 * var(--u)), env(safe-area-inset-right)); }
+body > .back { transition: opacity .3s, visibility .3s; }
+#sound { min-width: 44px; padding: 0; border: 0; gap: calc(3 * var(--u)); z-index: 1; transition: opacity .4s; }
+body > .back:not(.gone) + #sound { margin-right: calc(70 * var(--u)); }
+body > .back.gone + #sound:not(:hover) { opacity: .45; }
 body > .back.gone { opacity: 0; visibility: hidden; }
 /* With only a touchscreen there is no game for two to go back to (index.html). */
-@media (hover: none) and (pointer: coarse) { .back { display: none; } }
+@media (hover: none) and (pointer: coarse) {
+  .back { display: none; }
+  body > .back:not(.gone) + #sound { margin-right: 0; }
+}
 /* The keys round the fish: each is set off from its middle by whole art pixels. */
 #tips, #mouse { position: fixed; top: 0; left: 0; pointer-events: none; }
 #tips div { position: absolute; display: flex; align-items: center; gap: calc(3 * var(--u)); transition: opacity .3s; }
@@ -136,18 +131,38 @@ body > .back.gone { opacity: 0; visibility: hidden; }
 h1 { margin: 0; font-size: inherit; }
 #pause-title { margin-bottom: calc(10 * var(--u)); }
 p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
-dl { display: flex; justify-content: center; gap: calc(10 * var(--u)); margin: 0 0 calc(9 * var(--u)); color: #9ce8d2; }
-dd { margin: 0; }
+#score.best { color: #fde084; }
 /* The jaw shuts on the sea as it was, then opens on it darkened, with the news in its mouth (jaw.ts has the times). */
 #end:not([hidden]) { background: #0a1c3ab8; animation: darken .1s .3s backwards; }
-#jaw { position: absolute; top: 0; left: 0; }
+#jaw, #celebrate { position: absolute; top: 0; left: 0; pointer-events: none; }
 #end section { animation: come .2s .6s backwards; }
+/* Winning opens at once into sunlit water, without shark jaws (win.ts). */
+#end.won:not([hidden]) { background: radial-gradient(ellipse at 50% 44%, #1e566ca0 0%, #0d2a44c2 72%); animation: none; }
+#end.won section { animation: none; }
+#end.won #outcome { display: grid; justify-items: center; }
+#end.won #outcome .crown { margin-bottom: calc(-4 * var(--u)); }
+#end.won #reached {
+  --goal: 2;
+  display: grid;
+  place-items: center;
+  margin-top: calc(1 * var(--u));
+  padding: calc(4 * var(--u)) calc(10 * var(--u));
+  background: radial-gradient(ellipse at center, #fde08444 0%, #f4bf4818 52%, transparent 74%);
+}
+@media (max-height: 500px) {
+  #end.won #reached { --goal: 1; padding: calc(2 * var(--u)) calc(4 * var(--u)); }
+}
 @keyframes come { from { opacity: 0; } }
 @keyframes darken { from { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } }
+@keyframes rise { from { opacity: 0; translate: 0 calc(6 * var(--u)); } }
+@keyframes crown-drop { from { opacity: 0; translate: 0 calc(-10 * var(--u)); } }
+@media (prefers-reduced-motion: no-preference) {
+  #end.won:not([hidden]) { animation: come .35s ease-out backwards; }
+  #end.won section { animation: rise .35s ease-out backwards; }
+  #end.won #outcome .crown { animation: crown-drop .35s steps(6) .12s backwards; }
+}
+@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } #goal { transition: none; } }
 /* Prompts for whatever the player last used; main.ts keeps data-device up to date. */
 body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }
-/* A drawn thumb says it there (thumbs.ts). */
 /* How strongly it is felt, for what can be: a controller, or a phone that buzzes. */
 [data-device=keys] #feel, body:not(.buzzes)[data-device=touch] #feel { display: none; }
-[data-device=touch] #hint { display: none; }

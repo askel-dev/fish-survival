@@ -1,6 +1,6 @@
 import { clamp } from './grid';
 import { depthOf } from './ground';
-import { ink, lit } from './kit';
+import { STRIKES, StrikeWater, WIND, ripples, type Pose, type Strike } from './strike';
 import type { Painter } from './painter';
 import { SHALLOW, type Player } from './player';
 
@@ -21,35 +21,67 @@ export function bites(x: number, y: number, heading: number, length: number,
 export const level = (deep: number, other: number, length: number): boolean =>
   Math.abs(deep - other) < 10 + length * .15;
 
-const red = lit(ink('#ff624d')), gold = lit(ink('#ffdd7a')), shadow = ink('#361e35');
+export type HuntCue = (what: 'warn' | 'lunge', x: number) => void;
+
+const CREEP = 5, REST = 6;
 
 export class Hunt {
-  private remaining = 0;
+  constructor(readonly strike: Strike = STRIKES.bendy, private readonly length = 30) {}
+  private age = -1;
   private rest = 0;
-  get active(): boolean { return this.remaining > 0; }
-  get striking(): boolean { return this.remaining > 0 && this.remaining <= 2.4; }
+  private water?: StrikeWater;
+  get active(): boolean { return this.age >= 0; }
+  get striking(): boolean { return this.age >= WIND; }
+  get ready(): boolean { return !this.active && !this.rest; }
 
   /** How much it is to be feared: it lines up, then comes. */
   get threat(): number { return this.striking ? 1 : this.active ? .45 : 0; }
 
-  // First turn to face the player, then commit to the chase. Losing sight
-  // across a bank or getting outgrown breaks the pursuit immediately.
-  tick(dt: number, x: number, y: number, p: Player, reach: number, larger: boolean): void {
+  private stop(rest: number): void {
+    this.age = -1;
+    this.rest = rest;
+    this.water = undefined;
+  }
+
+  tick(dt: number, x: number, y: number, p: Player, reach: number, larger: boolean, cue?: HuntCue): Pose | undefined {
     this.rest = Math.max(0, this.rest - dt);
     if (this.rest > 0) return;
-    if (this.active) {
-      this.remaining -= dt;
-      if (!this.active) { this.rest = 4; return; }
+    const launched = this.striking;
+    const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy);
+    // Once it has spotted prey, only getting completely out of reach loses it in open water.
+    const escaped = !p.hidden && d >= (this.water?.reach ?? reach);
+    if (!larger || escaped || (!launched && (p.hidden || !this.clear(x, y, dx, dy, d)))) {
+      if (this.active) this.stop(2);
+      return;
     }
-    const dx = p.x - x, dy = p.y - y, range = this.active ? reach + 65 : reach;
-    if (larger && Math.abs(dx) < range && Math.abs(dy) < range) {
-      const d = Math.hypot(dx, dy);
-      if (d < range && this.clear(x, y, dx, dy, d)) {
-        if (!this.active) this.remaining = 3.2;
-        return;
-      }
+    if (!this.water) {
+      const h = Math.atan2(dy, dx);
+      const from = { x: x + CREEP * Math.cos(h), y: y + CREEP * Math.sin(h), h };
+      this.water = new StrikeWater(from, this.strike, this.length, p.length);
+      if (!this.water.area) { this.stop(2); return; }
+      this.age = 0;
+      cue?.('warn', x);
+    } else this.age += dt;
+    if (this.age < WIND - 1e-8) {
+      const { x, y, h } = this.water.from, left = CREEP * (1 - this.age / WIND);
+      return { x: x - left * Math.cos(h), y: y - left * Math.sin(h), h };
     }
-    if (this.active) { this.remaining = 0; this.rest = 2; }
+    this.age = Math.max(WIND, this.age);
+    if (!launched) {
+      this.water.aim(p);
+      cue?.('lunge', x);
+    }
+    const pose = this.water.at(this.age - WIND);
+    if (!pose) this.stop(REST);
+    return pose;
+  }
+
+  warn(v: Painter, calm: boolean, p: Player): void {
+    if (this.water && !this.striking) ripples(v, this.water, this.age, calm, p);
+  }
+
+  caught(x: number, y: number, h: number, p: Player): boolean {
+    return this.striking && !!this.water?.catches(x, y, h, p);
   }
 
   private clear(x: number, y: number, dx: number, dy: number, distance: number): boolean {
@@ -58,15 +90,5 @@ export class Hunt {
       if (depthOf(x + dx * i / steps, y + dy * i / steps) < SHALLOW) return false;
     }
     return true;
-  }
-
-  warn(v: Painter, x: number, y: number): void {
-    if (!this.active) return;
-    const color = this.striking ? red : gold;
-    for (let j = 0; j < 11; j++) for (let i = -2; i <= 2; i++) {
-      if (Math.abs(i) === 2 && (j === 0 || j === 10)) continue;
-      const mark = Math.abs(i) <= 1 && ((j >= 1 && j <= 5) || j === 8 || j === 9);
-      v.foam(x + i, y + j - 11, mark ? color : shadow);
-    }
   }
 }

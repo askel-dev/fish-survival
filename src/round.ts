@@ -10,7 +10,7 @@ import { COLOURS } from './lobby';
 import type { Hammerhead, Painter } from './painter';
 import { P } from './palette';
 import pill from './pill-on.svg?raw';
-import { picture, prompt, shaking, shakingName, type Brand } from './prompts';
+import { mapped, picture, prompt, shaking, shakingName, speaker, type Brand } from './prompts';
 import { SHARK, hammerhead } from './shark-above';
 import { strength } from './touch';
 
@@ -114,17 +114,7 @@ const CROWN = ['#.....#.....#', '##...###...##', '###.#####.###', '#############
 const LETTER_P = ['......', '#####.', '##..##', '##..##', '##..##', '#####.', '##....', '##....', '##....'], ONE_ = ['.....', '..##.', '.###.', '####.', '..##.', '..##.', '..##.', '..##.', '#####'], TWO_ = ['......', '.####.', '##..##', '....##', '..###.', '.##...', '##....', '##...#', '######'];
 const JAWS = ['.#############.', '###############', '#.#.#.#.#.#.#.#', '#.#...#.#...#.#', '#.............#', '#...#.....#...#', '#.#.#.#.#.#.#.#', '###############', '.#############.'];
 const AGAIN = ['....#####..#.', '..#########.#', '.###.....####', '.##.....#####', '##...........', '##...........', '##.........##', '.##.......##.', '.###.....###.', '..#########..', '....#####....'];
-const SPEAKER = ['....##.......', '...###....#..', '..####..#..#.', '######..#..##', '######..#..##', '######..#..##', '..####..#..#.', '...###....#..', '....##.......'], HUSHED = ['....##.......', '...###.......', '..####.#...#.', '######..#.#..', '######...#...', '######..#.#..', '..####.#...#.', '...###.......', '....##.......'];
 const ON = ['##.......', '####.....', '######...', '########.', '#########', '########.', '######...', '####.....', '##.......'];
-/** Such a map drawn with a line round it: `at` gives the colour of each of its pixels. */
-const mapped = (rows: readonly string[], name: string, at: (x: number, y: number) => Color): HTMLCanvasElement => {
-  const on = (x: number, y: number) => rows[y]?.[x] === '#';
-  return picture(rows[0].length + 2, rows.length + 2, name, (x, y) => {
-    if (on(x - 1, y - 1)) return at(x - 1, y - 1);
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (on(x - 1 + i, y - 1 + j)) return LINE;
-    return 0;
-  });
-};
 const crownAt = (x: number, y: number): Color => (y === 5 ? P.gold[2] : y === 4 && x % 3 === 0 ? P.red[3] : x % 6 < 2 ? P.gold[4] : GOLD);
 const crown = () => mapped(CROWN, '', crownAt);
 const plain = (rows: readonly string[], name: string) => mapped(rows, name, () => P.foam[2]);
@@ -442,7 +432,7 @@ export class RoundUi {
   /** Whether the sound is off. */
   speaker(muted: boolean): void {
     this.speak.ariaPressed = String(muted);
-    this.speak.firstElementChild!.replaceChildren(plain(muted ? HUSHED : SPEAKER, ''));
+    this.speak.firstElementChild!.replaceChildren(speaker(muted));
   }
 
   /** How strongly controllers are felt has changed. */

@@ -28,12 +28,12 @@ export const orangeFish = (length: number, full = 0): Above => aboveOf({ ...oran
 /** How it swims at this moment. */
 export interface Pose { x: number; y: number; heading: number; deep: number; phase: number; bend: number; effort: number }
 /** `shown` is how deep it is drawn: near the top as a rule, to be easy to see. */
-export function drawOrange(v: Painter, { x, y, heading, deep, phase, bend, effort }: Pose, art: Above, shown = 5): void {
+export function drawOrange(v: Painter, { x, y, heading, deep, phase, bend, effort }: Pose, art: Above, shown = 5, shine = 1): void {
   if (!v.sees(x, y, Math.max(art.radius, 28))) return;
   // Its shadow and the bend of the water over it tell how deep it is. It keeps its surface colours.
   v.fishShade(x, y, heading, art.len, art.wide, Math.max(0, bedOf(x, y) - deep));
-  v.fish({ art, x, y, h: heading, phase, bend, stroke: .18 + effort, down: deep, deep: shown, shine: .55 });
-  v.halo(x, y, { rgb: [1, .6, .24], r: 24, k: .7 });
+  v.fish({ art, x, y, h: heading, phase, bend, stroke: .18 + effort, down: deep, deep: shown, shine: .55 * shine });
+  v.halo(x, y, { rgb: [1, .6, .24], r: 24, k: .7 * shine });
 }
 
 const { long: HALF, reach: REACH, squash: SQUASH } = SHARK;

@@ -2,7 +2,7 @@ import { Fishes } from './card-fish';
 import { Batch, type GL } from './card-gl';
 import { Passes, type Drawn, type Glints } from './card-passes';
 import { artOf } from './card-art';
-import { CELL, beamAt, type Halo } from './glow';
+import { CELL, beamAt, shining, type Halo } from './glow';
 import { clamp } from './grid';
 import { beginTerrainFrame } from './ground';
 import type { Color } from './kit';
@@ -130,9 +130,10 @@ export class Card implements Painter {
     fishes.add(f, f.x - this.cx, f.y - this.cy, this.env.dark, this.rank++, ovals.n);
     if (fishes.bodies.n > had) this.run('fish', fishes.bodies);
   }
-  hammerhead({ x, y, h, beat, bend, deep }: Hammerhead): void {
+  hammerhead({ x, y, h, beat, bend, deep, gold }: Hammerhead): void {
     const { sharks, ovals } = this.drawn, at = sharks.next();
-    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.rank++, ovals.n, 0], at);
+    const gleam = gold ? (shining(0, this.env.dark * .5) >>> 24 || 1) : 0;
+    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.rank++, ovals.n, gleam], at);
     this.run('shark', sharks);
   }
   halo(x: number, y: number, { rgb, r, k }: Halo, by = 1): void {

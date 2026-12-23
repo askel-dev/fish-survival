@@ -25,7 +25,7 @@ With a button or key, hold to aim and release to attack. Press Back, the left tr
 
 ## Alone
 
-You start at 22 cm. Eat enough smaller fish and you can turn the tables on most of the reef. The hammerhead will always be bigger. This is also what opens on a phone.
+You start at 22 cm. Eat enough smaller fish and you can turn the tables on most of the reef. Outgrow even the hammerhead and you can eat that too, which wins the run. This is also what opens on a phone.
 
 You’re the orange fish. Your first movement starts the clock. Aim your nose at smaller fish to eat them automatically.
 
@@ -39,7 +39,7 @@ You’re the orange fish. Your first movement starts the clock. Aim your nose at
 
 The game also pauses when you switch away or your controller disconnects.
 
-Each dash bursts one of the four bubbles in your wake. Hold to sprint, then release to recharge. When a yellow **!** appears, a hunter is lining up a strike. Turn across its path before the warning turns red.
+Each dash bursts one of the four bubbles in your wake. Hold to sprint, then release to recharge. Ripples pull into a hunter’s jaws before it strikes. Slip across a narrow path or sprint beyond a wide one. Against the hammerhead, dodge sideways up close and sprint away from farther out.
 
 <details>
 <summary>See the reef at night</summary>

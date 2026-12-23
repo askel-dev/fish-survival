@@ -23,7 +23,7 @@ export interface Swimmer {
   shine?: number;
 }
 /** The hammerhead: how far through its tail's beat it is, and how hard it turns. */
-export interface Hammerhead { x: number; y: number; h: number; beat: number; bend: number; deep: number }
+export interface Hammerhead { x: number; y: number; h: number; beat: number; bend: number; deep: number; gold?: boolean }
 
 export interface Painter {
   /** Its size in art pixels, and the world pixel at its top left. */

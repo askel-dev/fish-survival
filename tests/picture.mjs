@@ -70,9 +70,132 @@ export async function testPicture() {
         else assert.deepEqual(page.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
       })),
     ]);
+
+    // Win and death must show distinct screens, and winning must respect prefers-reduced-motion.
+    // Runs alone so no sibling tab steals focus and pauses the game.
+    const page = await browser.page(home + 'one.html');
+    const waitForEnd = async () => page.run(async () => {
+      for (let i = 0; i < 160 && document.querySelector('#end').hidden; i++) await new Promise(r => setTimeout(r, 25));
+      await new Promise(r => setTimeout(r, 950));
+      const end = document.querySelector('#end'), jaw = document.querySelector('#jaw'), cel = document.querySelector('#celebrate');
+      const outcome = document.querySelector('#outcome'), reached = document.querySelector('#reached canvas');
+      const score = document.querySelector('#score'), restart = document.querySelector('#restart');
+      const count = c => {
+        if (!c || c.hidden) return { lit: 0, warm: 0, pink: 0 };
+        const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        let lit = 0, warm = 0, pink = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0) {
+          lit++;
+          if (d[i] > 210 && d[i + 1] > 170 && d[i + 2] < 160) warm++;
+          if (d[i] > 160 && d[i + 1] < 130 && d[i + 2] > 90 && d[i + 2] < 165) pink++;
+        }
+        return { lit, warm, pink };
+      };
+      const letters = outcome.querySelector('canvas:last-of-type');
+      return {
+        hidden: end.hidden,
+        won: end.classList.contains('won'),
+        jawHidden: jaw.hidden,
+        jawDisplay: getComputedStyle(jaw).display,
+        celHidden: cel.hidden,
+        celDisplay: getComputedStyle(cel).display,
+        jawPx: count(jaw),
+        celPx: count(cel),
+        hasCrown: !!outcome.querySelector('.crown'),
+        outcomeText: outcome.textContent.trim(),
+        letterPx: count(letters),
+        cause: document.querySelector('#cause').textContent,
+        reachedSize: reached ? [reached.width, reached.height] : null,
+        score: score.textContent,
+        hasButtons: !!restart && !restart.hidden && !!document.querySelector('#end .back'),
+      };
+    });
+
+    // 1. Trigger a real win (59 cm player eats the hammerhead).
+    await page.run(() => {
+      const { game } = window.one, { player: p, shark } = game;
+      while (p.length < 59) p.eat(p.length - 1);
+      game.elapsed = 42;
+      p.x = 2576; p.y = 2000; p.heading = 0; p.deep = 20;
+      Object.assign(shark, { x: 2595, y: 2000, h: 0, deep: 20 });
+    });
+    const win = await waitForEnd();
+    assert.equal(win.hidden, false, 'win screen did not open');
+    assert.equal(win.won, true, 'win screen missing .won class');
+    assert.equal(win.jawHidden, true, 'shark jaws still shown on win');
+    assert.equal(win.jawDisplay, 'none', 'shark jaws CSS display was not none on win');
+    assert.equal(win.celHidden, false, 'win celebration canvas hidden on win');
+    assert.notEqual(win.celDisplay, 'none', 'win celebration canvas CSS display was none on win');
+    assert.ok(win.celPx.lit > 50 && win.celPx.warm > 20 && win.celPx.pink === 0, 'win backdrop lacks gold or shows gums');
+    assert.equal(win.hasCrown, true, 'win screen missing crown');
+    assert.notEqual(win.outcomeText, 'Gulp!', 'win screen still says Gulp!');
+    assert.ok(win.letterPx.warm > 100, 'win lettering is not gold');
+    assert.equal(win.cause, 'Ate the hammerhead');
+    assert.deepEqual(win.reachedSize, [76, 37], 'win screen missing big goal picture');
+    assert.match(win.score, /^\d+:\d{2}$/, 'win screen missing completion time');
+    assert.equal(win.hasButtons, true, 'win screen missing buttons');
+
+    // 2. Restart and trigger a real death (hammerhead eats 22 cm player).
+    await page.run(() => {
+      document.querySelector('#restart').click();
+      const { game } = window.one, { player: p, shark } = game;
+      game.elapsed = 12;
+      p.x = 2600; p.y = 2000; p.heading = 0; p.deep = 20;
+      Object.assign(shark, { x: 2655, y: 2000, h: Math.PI, deep: 20 });
+    });
+    const death = await waitForEnd();
+    assert.equal(death.hidden, false, 'death screen did not open');
+    assert.equal(death.won, false, 'death screen kept .won class');
+    assert.equal(death.jawHidden, false, 'shark jaws missing on death');
+    assert.notEqual(death.jawDisplay, 'none', 'shark jaws CSS display was none on death');
+    assert.equal(death.celHidden, true, 'win canvas still shown on death');
+    assert.equal(death.celDisplay, 'none', 'win canvas CSS display was not none on death');
+    assert.ok(death.jawPx.lit > 1000 && death.jawPx.pink > 100, 'shark jaws not drawn on death');
+    assert.equal(death.hasCrown, false, 'death screen should not show crown');
+    assert.equal(death.outcomeText, 'Gulp!', 'death screen changed from Gulp!');
+    assert.equal(death.letterPx.warm, 0, 'death Gulp! lettering should stay foam');
+    assert.equal(death.cause, 'Caught by a hammerhead');
+    assert.deepEqual(death.reachedSize, [76, 37], 'death screen missing big goal picture');
+    assert.match(death.score, /^\d+ cm$/, 'death screen missing cm length');
+    assert.equal(death.hasButtons, true, 'death screen missing buttons');
+    assert.notEqual(win.outcomeText, death.outcomeText, 'win and death share outcome');
+
+    // 3. Win under prefers-reduced-motion: reduce has no CSS animation and static celebration canvas.
+    await page.say('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await page.run(() => {
+      document.querySelector('#restart').click();
+      const { game } = window.one, { player: p, shark } = game;
+      while (p.length < 59) p.eat(p.length - 1);
+      game.elapsed = 30;
+      p.x = 2576; p.y = 2000; p.heading = 0; p.deep = 20;
+      Object.assign(shark, { x: 2595, y: 2000, h: 0, deep: 20 });
+    });
+    const reduced = await page.run(async () => {
+      for (let i = 0; i < 160 && document.querySelector('#end').hidden; i++) await new Promise(r => setTimeout(r, 25));
+      const end = document.querySelector('#end'), cel = document.querySelector('#celebrate');
+      const before = cel.toDataURL();
+      await new Promise(r => setTimeout(r, 250));
+      const after = cel.toDataURL();
+      return {
+        won: end.classList.contains('won'),
+        endAnim: getComputedStyle(end).animationName,
+        secAnim: getComputedStyle(end.querySelector('section')).animationName,
+        crownAnim: getComputedStyle(end.querySelector('.crown')).animationName,
+        secOpacity: getComputedStyle(end.querySelector('section')).opacity,
+        still: before === after,
+      };
+    });
+    assert.equal(reduced.won, true);
+    assert.equal(reduced.endAnim, 'none', 'win veil animated under reduced motion');
+    assert.equal(reduced.secAnim, 'none', 'win dialog animated under reduced motion');
+    assert.equal(reduced.crownAnim, 'none', 'win crown animated under reduced motion');
+    assert.equal(reduced.secOpacity, '1', 'win dialog hidden under reduced motion');
+    assert.equal(reduced.still, true, 'win celebration canvas moved under reduced motion');
+    assert.deepEqual(page.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
+    await page.close();
   } finally {
     await browser?.close();
     await vite.close();
   }
-  console.log('Passed the picture by day and night, the player in it, warnings at night, and both pages with and without WebGL2.');
+  console.log('Passed the picture by day and night, the player in it, warnings at night, both pages with and without WebGL2, and win vs death screens.');
 }

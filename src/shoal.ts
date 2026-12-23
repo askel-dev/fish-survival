@@ -1,12 +1,14 @@
 import { species, type Species, type MannerKind } from './species';
-import type { Zone } from './map';
+import type { Pt, Zone } from './map';
 import { TAU, clamp, hash, lerp } from './grid';
 import { aboveOf, type Above } from './fish-above';
 import { bedOf, depthOf } from './ground';
 import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
 import type { Glow, Painter } from './painter';
-import { Hunt, bites, level } from './hunt';
+import { Hunt, bites, level, type HuntCue } from './hunt';
+import { GOLD_HALO, drawThinGleam, golden, isMouthful, isThin } from './mouthful';
+import { STRIKES } from './strike';
 import { START_LENGTH, type Player } from './player';
 export interface Fish {
   x: number; y: number;
@@ -67,6 +69,7 @@ const GAITS: Readonly<Record<MannerKind, Gait>> = {
 const BERTH = 24, HUNTED = 46, HASTE = 1.7;
 const clear = (deep: number): number => (deep < 26 ? deep : Math.round(26 + (deep - 26) * .45));
 const BRED = 3, BRED_LONG = 44;
+const OPENING_LENGTH = 18, OPENING_RADIUS = 260;
 const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export class Shoals {
@@ -85,24 +88,30 @@ export class Shoals {
   private stirred: { x: number; y: number; r: number; k: number; at: number }[] = [];
   private stir = 0;
   /** The big things on the move this step, and how far out from their middles they reach. */
-  private looms: { x: number; y: number; r: number; by: Fish | null; hunter: boolean }[] = [];
+  private looms: { x: number; y: number; r: number; by: Fish | null; hunter: boolean; eats: number }[] = [];
   private now = 0;
 
   /** `barren`: seconds a patch in view stays empty once it is eaten bare. In a view that moves on, one need never fill again. */
-  constructor(private readonly barren = Infinity) {}
+  constructor(private readonly barren = Infinity, private readonly start?: Pt) {}
+
+  /** Allow a little drift while the opening schools hatch over several frames. */
+  private nearStart(x: number, y: number): boolean {
+    return !!this.start && this.now < 3 && Math.hypot(x - this.start[0], y - this.start[1]) <= OPENING_RADIUS + 40;
+  }
 
   /** Lets tomorrow's sea be another one. */
   reseed(day: number): void { this.seed = day; }
 
-  private pick(zone: Zone, u: number, night: boolean): Species {
-    const list = species.filter(s => s.zone === zone), w = (s: Species) => (s.weight || (night && s.night) || 0);
+  private pick(zone: Zone, u: number, night: boolean, small: boolean): Species {
+    if (small && zone === 'deep') zone = 'dropoff';
+    const list = species.filter(s => s.zone === zone && (!small || s.length <= OPENING_LENGTH)), w = (s: Species) => (s.weight || (night && s.night) || 0);
     let at = u * list.reduce((a, s) => a + w(s), 0);
     for (const s of list) if ((at -= w(s)) < 0) return s;
     return list[0];
   }
 
   private breed(zone: Zone, x: number, y: number, seed: number, night: boolean): School {
-    const sp = this.pick(zone, hash(seed, 1), night), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
+    const sp = this.pick(zone, hash(seed, 1), night, this.nearStart(x, y)), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
     const s: School = { sp, zone, hx: x, hy: y, x, y, gx: x, gy: y, h: hash(seed, 3) * TAU, v: 0, face: hash(seed, 3) * TAU, pace: 1, balk: 0, rest: hash(seed, 4) * 3, leg: 0, fright: 0, fish: [] };
     const [d0, d1] = LIVES[zone].deep, deep = lerp(d0, d1, hash(seed, 5)), crab = sp.genome.manner === 'scuttle';
     const hatch = (k: number): number => {
@@ -119,11 +128,19 @@ export class Shoals {
         held: 0, going: false, veer: 0, wait: 0, away: 0, dash: 0,
       });
       const f = s.fish[s.fish.length - 1];
-      if (above.len > START_LENGTH && sp.genome.plan === 'fish') f.hunt = new Hunt();
       // One whose place is ashore starts as near to it as there is water.
       for (let u = .75; depthOf(f.x, f.y) < 11 && u >= 0; u -= .25) { f.x = s.x + (ox * c - oy * q) * u; f.y = s.y + (ox * q + oy * c) * .85 * u; }
+      // Individual lengths and positions can both run past the school's limits.
+      if (Math.max(above.len, len) > OPENING_LENGTH && this.nearStart(f.x, f.y)) {
+        f.len = Math.min(len, OPENING_LENGTH);
+        f.above = aboveOf(sp, OPENING_LENGTH);
+      }
+      if (f.above.len > START_LENGTH && sp.genome.plan === 'fish') {
+        const { manner } = sp.genome;
+        f.hunt = new Hunt(manner === 'glide' || manner === 'stiff' ? STRIKES.stiff : STRIKES.bendy, f.above.len);
+      }
       f.deep = Math.max(6, Math.min(own, depthOf(f.x, f.y) - 4));
-      return len;
+      return f.len;
     };
     for (let k = 0; k < n; k++) this.unborn.push(() => (this.schools.includes(s) ? hatch(k) : 0));
     this.schools.push(s);
@@ -199,7 +216,7 @@ export class Shoals {
   private again(s: School, cx: number, cy: number, w: number, h: number, t: number, night: boolean): School | null {
     for (let k = 0; k < 60; k++) {
       const seed = 1 + Math.floor(hash(Math.floor(t * 60) + k, this.seed * 13 + 5) * 2 ** 28);
-      if (this.pick(s.zone, hash(seed, 1), night) !== s.sp) continue;
+      if (this.pick(s.zone, hash(seed, 1), night, false) !== s.sp) continue;
       const from = this.offstage(s.zone, s.hx, s.hy, seed, cx, cy, w, h);
       if (!from) continue;
       const next = this.breed(s.zone, from.x, from.y, seed, night);
@@ -240,9 +257,7 @@ export class Shoals {
     f.going = speed > 1.6;
     if (f.going) {
       const far = f.len * .6 + 7, need = f.len > 24 ? 22 : 14, here = depthOf(f.x, f.y), at = (a: number) => depthOf(f.x + Math.cos(a) * far, f.y + Math.sin(a) * far * .86), ahead = at(f.h);
-      // A hunter has seen a clear way to its prey, and goes straight in.
-      if (f.hunt?.active) f.veer = 0;
-      else if (f.mood === 'swim' && here < 10) {
+      if (f.mood === 'swim' && here < 10) {
         // Left in water too thin for it, it makes for the deepest there is round it.
         let best = -1;
         f.veer = 0;
@@ -304,7 +319,16 @@ export class Shoals {
     }
   }
   /** Something big is going by: whoever is near gives it room, and a `hunter` much more and sooner. Said again each step it does. */
-  loom(x: number, y: number, r: number, by: Fish | null = null, hunter = false): void { this.looms.push({ x, y, r, by, hunter }); }
+  /** Nothing as long as what it `eats` or longer gives way. */
+  loom(x: number, y: number, r: number, by: Fish | null = null, hunter = false, eats = Infinity): void { this.looms.push({ x, y, r, by, hunter, eats }); }
+  /** Out of the jaws again, and off. */
+  release(f: Fish, x: number, y: number, way: number): void {
+    f.x = x; f.y = y; f.h = way;
+    f.deep = Math.max(6, Math.min(f.deep, depthOf(x, y) - 4));
+    f.school.fish.push(f);
+    if (!this.schools.includes(f.school)) this.schools.push(f.school);
+    this.bolt(f, way, 1.2, 0);
+  }
   /** Gives a school somewhere to go in its own water, about that way and at least so far. */
   private aimFor(s: School, way: number, least: number): void {
     const len = s.fish[0]?.len ?? 10, flat = s.sp.genome.manner === 'scuttle' ? .25 : .8;
@@ -319,7 +343,7 @@ export class Shoals {
     }
   }
   churn(x: number, y: number, r: number, k: number, t: number): void { if (this.stirred.length < 60) this.stirred.push({ x, y, r, k, at: t }); }
-  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player): void {
+  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player, cue?: HuntCue): void {
     this.now = t;
     this.people(cx, cy, w, h, t, night);
     for (const s of this.schools) for (const f of s.fish) if (f.len >= 30) this.loom(f.x, f.y, f.len * .4, f);
@@ -346,15 +370,20 @@ export class Shoals {
       if (there > (big > 24 ? 20 : 12) || there >= depthOf(s.x, s.y)) { s.x = nx; s.y = ny; } else { s.v *= .9; if (!s.balk) this.aimFor(s, s.h + Math.PI, 30); }
       for (const f of s.fish) {
         if (player && f.hunt) {
-          f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length);
-          if (f.hunt.active) {
-            f.mood = 'swim';
-            const dx = player.x - f.x, dy = (player.y - f.y) / .86;
-            const pace = (f.hunt.striking ? 93 : 8) / (Math.hypot(dx, dy) || 1);
-            this.swim(f, dx * pace, dy * pace, dt, f.hunt.striking ? 3.2 : 7);
+          const rushing = f.hunt.striking;
+          const pose = f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length, cue);
+          if (pose) {
+            f.mood = 'swim'; f.veer = 0;
+            const turn = turnTo(f.h, pose.h);
+            f.h += f.hunt.striking ? turn : clamp(turn, -5 * dt, 5 * dt);
+            f.bend = lerp(f.bend, clamp(turn * 5, -1, 1), Math.min(1, dt * 9));
+            f.x = pose.x; f.y = pose.y;
+            f.v = f.hunt.striking ? f.hunt.strike.speed : 0;
+            f.phase += dt * (f.hunt.striking ? 15 : 2);
             f.deep = lerp(f.deep, Math.min(player.deep, depthOf(f.x, f.y) - 4), Math.min(1, dt * 9));
             continue;
           }
+          if (rushing) f.v = 0; // A spent rush must not carry it on through the bank.
         }
         if (f.mood === 'flee') {
           if (f.wait > 0) { f.wait -= dt; this.move(f, dt); continue; }
@@ -381,7 +410,7 @@ export class Shoals {
           // Something big coming by: it gives way, more the nearer it is.
           let px = 0, py = 0, near = 0;
           for (const b of this.looms) {
-            if (b.by === f || (b.by && b.by.len < f.len * 1.8)) continue;
+            if (b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
             const dx = f.x - b.x, dy = (f.y - b.y) / .86, berth = b.hunter ? HUNTED : BERTH, room = b.r + berth;
             if (Math.abs(dx) > room || Math.abs(dy) > room) continue;
             const d = Math.hypot(dx, dy) || 1, k = clamp((room - d) / berth) * (b.hunter ? HASTE : 1);
@@ -429,7 +458,7 @@ export class Shoals {
   }
   killer(p: Player): Fish | undefined {
     for (const s of this.schools) for (const f of s.fish) {
-      if (f.hunt?.striking && level(f.deep, p.deep, f.above.len) && bites(f.x, f.y, f.h, f.above.len, p.x, p.y, p.heading, p.length)) return f;
+      if (f.hunt && level(f.deep, p.deep, f.above.len) && f.hunt.caught(f.x, f.y, f.h, p)) return f;
     }
   }
 
@@ -467,9 +496,9 @@ export class Shoals {
   /** Those after the player, and how much, 0 to 1. */
   get threats(): { x: number; y: number; k: number }[] { return this.schools.flatMap(s => s.fish.flatMap(f => (f.hunt?.active ? { x: f.x, y: f.y, k: f.hunt.threat } : []))); }
 
-  warnings(v: Painter): void {
+  warnings(v: Painter, p: Player, calm = false): void {
     for (const s of this.schools) for (const f of s.fish) {
-      f.hunt?.warn(v, f.x, f.y - f.above.len * .45 - 2);
+      f.hunt?.warn(v, calm, p);
     }
   }
 
@@ -478,7 +507,8 @@ export class Shoals {
     for (const s of this.schools) for (const f of s.fish) if (f.v > 30) out.push({ x: f.x, y: f.y, r: 4 + f.len * .35, k: clamp((f.v - 16) / 50) });
   }
 
-  draw(v: Painter): void {
+  /** Those that are a mouthful for the `eater` are gold, and keep that colour however deep they are. */
+  draw(v: Painter, eater = 0): void {
     const { dark } = v.env;
     // All the shadows first, so none falls on a fish.
     for (const s of this.schools) for (const f of s.fish) {
@@ -495,7 +525,10 @@ export class Shoals {
       }
       if (!v.sees(x, y, above.radius)) continue;
       const stroke = clamp(f.v / (s.sp.speed * 1.5) + .4 * Math.abs(f.bend), .2, 1.35);
-      v.fish({ art: above, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down: deep, deep: clear(deep) });
+      const big = isMouthful(f, eater), thin = big && isThin(above), shown = big ? Math.min(12, clear(deep)) : clear(deep);
+      if (thin) drawThinGleam(v, f, shown, this.now);
+      v.fish({ art: big ? golden(above) : above, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down: deep, deep: shown, shine: big ? (thin ? .8 : .55) : undefined });
+      if (big && dark) v.halo(x, y, GOLD_HALO, thin ? .65 : .4);
     }
   }
 }

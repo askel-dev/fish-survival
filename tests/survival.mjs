@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 
 export async function testSurvival(load) {
-  const { Player, DASH_COST, START_LENGTH, SHALLOW, navigable } = await load('player');
+  const { Player, DASH_COST, START_LENGTH, MAX_LENGTH, SHALLOW, navigable } = await load('player');
   const { Game } = await load('game');
   const { Hunt, bites } = await load('hunt');
   const { Shoals } = await load('shoal');
-  const { Shark } = await load('shark');
+  const { Shark, SHARK_LENGTH } = await load('shark');
+  const { WORLD } = await load('map');
   const { depthOf } = await load('ground');
   const dt = 1 / 60;
   const idle = { x: 0, y: 0, fast: false };
@@ -46,6 +47,8 @@ export async function testSurvival(load) {
   assert.equal(shoals.bite(p), undefined, 'ate a larger fish or ate twice');
   p.eat(prey.above.len);
   assert.equal(p.eaten, 1);
+  assert.equal(p.length, START_LENGTH, 'small fish should give little growth');
+  p.eat(16);
   assert.equal(p.length, START_LENGTH + 1);
   assert.equal(shoals.bite(p), undefined, 'ate an equal-sized fish');
   p.eat(18);
@@ -54,7 +57,9 @@ export async function testSurvival(load) {
   assert.equal(shoals.ahead(p), undefined);
   for (let i = 0; i < 180; i++) p.dive(dt);
   assert.ok(p.deep < 6, 'did not come back up');
-  const above = { x: p.x - 9, y: p.y, h: 0, deep: 60, above: { len: 30 }, hunt: { striking: true } };
+  const above = { x: p.x - 9, y: p.y, h: 0, deep: 60, above: { len: 30 }, hunt: new Hunt() };
+  for (let i = 0; i <= 66; i++) above.hunt.tick(dt, above.x - 5, above.y, p, 90, true);
+  assert.ok(above.hunt.striking);
   shoals.schools.push({ fish: [above] });
   assert.equal(shoals.killer(p), undefined, 'bitten by a hunter far below');
   above.deep = p.deep;
@@ -64,7 +69,7 @@ export async function testSurvival(load) {
   const pursue = (distance, larger = true) => hunt.tick(dt, p.x - distance, p.y, p, 90, larger);
   pursue(65);
   assert.ok(hunt.active && !hunt.striking, 'no warning before a bite');
-  for (let i = 0; i < 55; i++) pursue(65);
+  for (let i = 0; i < 70; i++) pursue(65);
   assert.ok(hunt.striking);
   pursue(170);
   assert.ok(!hunt.active, 'failed to escape');
@@ -151,5 +156,96 @@ export async function testSurvival(load) {
   assert.ok(hunter.hunt.active && !hunter.hunt.striking);
   for (let i = 0; i < 90; i++) reef.tick(dt, idle);
   assert.ok(reef.killedBy && reef.killedBy !== 'hammerhead');
-  console.log('Passed survival, bites, growth, stamina, pursuit and death.');
+
+  // Grow a player to a chosen length, and verify the new cap of 60 cm.
+  const growTo = (fish, target) => {
+    for (let i = 0; i < 4000 && fish.length < target; i++) fish.eat(fish.length - 1);
+  };
+  const giant = new Player();
+  growTo(giant, 65);
+  assert.equal(giant.length, MAX_LENGTH);
+  assert.equal(MAX_LENGTH, 60);
+  assert.equal(SHARK_LENGTH, 58);
+
+  // At 58 cm the hammerhead still hunts; from 59 cm it stops hunting and flees within 150 px.
+  const rival58 = new Player(), hunterShark = new Shark(), emptySea = new Shoals();
+  growTo(rival58, 58);
+  assert.equal(rival58.length, 58);
+  rival58.x = 2200; rival58.y = 2000; rival58.deep = 20;
+  hunterShark.x = 2300; hunterShark.y = 2000; hunterShark.deep = 20; hunterShark.h = Math.PI;
+  for (let i = 0; i < 20; i++) hunterShark.tick(dt, emptySea, rival58);
+  assert.ok(hunterShark.hunt.active, 'hammerhead stopped hunting at 58 cm');
+  assert.ok(!hunterShark.eaten(rival58), 'ate the hammerhead at 58 cm');
+
+  growTo(rival58, 59);
+  assert.equal(rival58.length, 59);
+  for (let i = 0; i < 300; i++) {
+    rival58.x = hunterShark.at.x - 90; rival58.y = hunterShark.at.y;
+    hunterShark.tick(dt, emptySea, rival58);
+    assert.ok(!hunterShark.hunt.active, 'hammerhead kept hunting at 59 cm');
+    assert.ok(!hunterShark.caught(rival58), 'hammerhead caught a 59 cm player');
+  }
+
+  // Fleeing within 150 px: fresh flight near 190 px/s, tiring to ~72 px/s over 8 s, recovering at half rate.
+  const chaser = new Player(), quarry = new Shark();
+  growTo(chaser, 59);
+  chaser.deep = 20;
+  quarry.x = 1800; quarry.y = 2000; quarry.deep = 20; quarry.h = 0;
+  // Beyond 150 px it cruises slowly instead of fleeing.
+  chaser.x = 1600; chaser.y = 2000;
+  const beforeCruise = quarry.at.x;
+  for (let i = 0; i < 60; i++) quarry.tick(dt, emptySea, chaser);
+  assert.ok(quarry.at.x - beforeCruise < 45, 'fled from beyond 150 px');
+
+  const speedDuring = (ticks, keepBehind) => {
+    const x0 = quarry.at.x, y0 = quarry.at.y;
+    for (let i = 0; i < ticks; i++) {
+      if (keepBehind) { chaser.x = quarry.at.x - 80; chaser.y = quarry.at.y; }
+      quarry.tick(dt, emptySea, chaser);
+    }
+    return Math.hypot(quarry.at.x - x0, quarry.at.y - y0) / (ticks * dt);
+  };
+  quarry.x = 1200; quarry.y = 2400; quarry.deep = 20; quarry.h = 0;
+  const freshSpeed = speedDuring(15, true);
+  assert.ok(freshSpeed > 165 && freshSpeed < 205, `fresh flight speed was ${freshSpeed.toFixed(1)} px/s`);
+  // Chase for the rest of 8 s so it wears all the way down.
+  for (let i = 0; i < 480; i++) {
+    chaser.x = quarry.at.x - 80; chaser.y = quarry.at.y;
+    quarry.tick(dt, emptySea, chaser);
+    assert.ok(quarry.at.x <= WORLD.x1 && quarry.at.x >= WORLD.x0 && quarry.at.y <= WORLD.y1 && quarry.at.y >= WORLD.y0, 'fleeing hammerhead left the world');
+  }
+  quarry.x = 1200; quarry.y = 2400; quarry.h = 0;
+  const wornSpeed = speedDuring(30, true);
+  assert.ok(wornSpeed > 64 && wornSpeed < 82, `worn flight speed was ${wornSpeed.toFixed(1)} px/s`);
+  // 8 s of rest recovers half its wind (worn: 1 -> 0.5, pace ~101.5 px/s).
+  chaser.x = 400; chaser.y = 400;
+  for (let i = 0; i < 480; i++) quarry.tick(dt, emptySea, chaser);
+  quarry.x = 1200; quarry.y = 2400; quarry.h = 0;
+  const halfSpeed = speedDuring(12, true);
+  assert.ok(halfSpeed > 90 && halfSpeed < 120, `half-recovered flight speed was ${halfSpeed.toFixed(1)} px/s`);
+  // Another 16 s of rest restores full speed (~190 px/s).
+  chaser.x = 400; chaser.y = 400;
+  for (let i = 0; i < 960; i++) quarry.tick(dt, emptySea, chaser);
+  quarry.x = 1200; quarry.y = 2400; quarry.h = 0;
+  const restedSpeed = speedDuring(15, true);
+  assert.ok(restedSpeed > 165 && restedSpeed < 205, `rested flight speed was ${restedSpeed.toFixed(1)} px/s`);
+
+  // Biting the hammerhead at 59 cm wins and ends the run.
+  const winRun = new Game();
+  winRun.resize(440, 248);
+  growTo(winRun.player, 59);
+  winRun.elapsed = 12;
+  winRun.player.x = 2576; winRun.player.y = 2000; winRun.player.heading = 0; winRun.player.deep = 20;
+  winRun.shark.x = 2610; winRun.shark.y = 2000; winRun.shark.h = 0; winRun.shark.deep = 20;
+  assert.ok(!winRun.won && !winRun.over);
+  for (let i = 0; i < 15 && !winRun.over; i++) winRun.tick(dt, dash);
+  assert.equal(winRun.won, true);
+  assert.equal(winRun.over, true);
+  assert.equal(winRun.killedBy, '');
+  const wonAt = winRun.elapsed, wonX = winRun.player.x;
+  winRun.tick(dt, dash);
+  assert.equal(winRun.elapsed, wonAt);
+  assert.equal(winRun.player.x, wonX);
+
+  console.log('Passed survival, bites, growth, stamina, pursuit, fleeing, winning and death.');
 }

@@ -7,7 +7,7 @@ export async function testSound(load) {
   const put = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   const wait = ms => new Promise(done => setTimeout(done, ms));
   const store = new Map();
-  const everything = s => { s.wake(); s.music('first'); s.sea(.5, .5); s.eat(12, 30, 0); s.dash(30, -1); s.tired(1); s.warn(-.5); s.lunge(0); s.miss(0); s.jaw(); s.dusk(); s.join(); s.ready(); s.silence(true); s.silence(false); s.muted = true; s.muted = false; };
+  const everything = s => { s.wake(); s.music('first'); s.sea(.5, .5); s.eat(12, 30, 0); s.gulp(30, 0); s.spit(30, 0); s.dash(30, -1); s.tired(1); s.warn(-.5); s.lunge(0); s.miss(0); s.jaw(); s.dusk(); s.join(); s.ready(); s.silence(true); s.silence(false); s.muted = true; s.muted = false; };
 
   // Every recording is there, is credited, and is on the list. Those the game plays load quickly.
   const home = new URL('../public/sounds/', import.meta.url), credits = readFileSync(new URL('CREDITS.md', home), 'utf8');
@@ -76,7 +76,7 @@ export async function testSound(load) {
     // Every sound fades in and out, skips the silence at the start of its file, and stops.
     const next = () => { c.pass(6); s.sea(0, 0); };
     next();
-    const plays = { eat: () => s.eat(12, 30, 0), big: () => s.eat(40, 30, 0), dash: () => s.dash(30, -1), tired: () => s.tired(1), warn: () => s.warn(-1), lunge: () => s.lunge(0), miss: () => s.miss(0), jaw: () => s.jaw(), dusk: () => s.dusk(), join: () => s.join(), ready: () => s.ready() };
+    const plays = { eat: () => s.eat(12, 30, 0), big: () => s.eat(40, 30, 0), gulp: () => s.gulp(30, 0), spit: () => s.spit(30, 0), dash: () => s.dash(30, -1), tired: () => s.tired(1), warn: () => s.warn(-1), lunge: () => s.lunge(0), miss: () => s.miss(0), jaw: () => s.jaw(), dusk: () => s.dusk(), join: () => s.join(), ready: () => s.ready() };
     for (const [name, play] of Object.entries(plays)) {
       const from = c.sources.length;
       play();
