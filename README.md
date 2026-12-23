@@ -27,8 +27,8 @@ You’re the orange fish. Your first movement starts the clock. Aim your nose at
 
 | Action | Keyboard | Mouse or touch | Controller |
 | --- | --- | --- | --- |
-| Swim | WASD or arrow keys | Hold and point or drag | Left stick or D-pad |
-| Dash | Space or Shift | Tap Dash on touchscreens | A / ✕, right bumper or trigger |
+| Swim | WASD or arrow keys | Hold and point, or put a thumb down anywhere and push | Left stick or D-pad |
+| Dash | Space or Shift | The fish button on touchscreens | A / ✕, right bumper or trigger |
 | Pause | P or Escape | | Start |
 | Restart | R or Enter | Select **Swim again** | Start |
 | Back to the start | Q or Backspace | Select the arrow | B / ○ |
@@ -62,12 +62,13 @@ For two (`index.html`):
 - `src/two.ts` holds a match together: joining, two turns, the result, pausing and lost controllers.
 - `src/seats.ts` keeps the two players’ controls apart, and `src/lobby.ts` is the joining screen.
 - `src/duel.ts` has the rules of a turn and a match, and `src/swimmer.ts` moves both animals.
+- `src/lane.ts` shows where a lunge will go before it does, and the white water it leaves.
 - `src/round.ts` shows the players everything during a match. `src/cast.ts` draws the fish and the hammerhead for both games.
 - `src/sound.ts` plays the sounds and the music. [Who made them and where they are from](public/sounds/CREDITS.md).
 
 For one (`one.html`), and what both share:
 
-- `src/input.ts` turns keyboard, mouse, touch and controller input into one set of controls.
+- `src/input.ts` turns keyboard, mouse, touch and controller input into one set of controls. `src/stick.ts` is the stick under a thumb, and `src/thumbs.ts` draws it, the dash button and the thumb that shows how to use them.
 - `src/main.ts` handles resizing, animation timing, the HUD, pausing and restarts.
 - `src/hud.css` lays the UI out in art pixels (`--u`, kept by `src/main.ts`), so its letters are as coarse as the reef. The text is set in Nibblet Line (`fonts/nibblet-line`), which has no accents, dashes or square brackets.
 - `src/breath.ts` shows stamina as bubbles in the player’s wake. `src/jaw.ts` draws the jaw that closes a run, and `src/lettering.ts` the big words.

@@ -1,5 +1,6 @@
 import { clamp } from './grid';
 import { brandOf, type Brand } from './prompts';
+import { Stick } from './stick';
 import type { Steering } from './player';
 
 export type Device = 'keys' | 'touch' | 'pad';
@@ -31,6 +32,7 @@ export function readPad(p: Gamepad): PadRead | null {
 
 /**
  * Keyboard, mouse, touch and controller as one: which way to swim, whether to dash, and menu presses.
+ * A mouse points at where to swim; a finger on the sea gets a stick under it.
  * Call `poll` at the start of each animation frame and `drop` at its end.
  */
 export class Input {
@@ -40,6 +42,7 @@ export class Input {
   brand: Brand = 'xbox';
   /** The controller in use has just gone. */
   lost = false;
+  readonly stick = new Stick();
   private readonly keys = new Set<string>();
   private readonly presses = new Set<Press>();
   private pointer: PointerEvent | null = null;
@@ -66,9 +69,18 @@ export class Input {
       canvas.setPointerCapture(e.pointerId);
       this.pointer = e;
       this.device = e.pointerType === 'touch' ? 'touch' : 'keys';
+      if (this.device === 'touch') this.stick.put(e.clientX, e.clientY);
     });
-    canvas.addEventListener('pointermove', e => { if (this.pointer?.pointerId === e.pointerId) this.pointer = e; });
-    canvas.addEventListener('lostpointercapture', e => { if (this.pointer?.pointerId === e.pointerId) this.pointer = null; });
+    canvas.addEventListener('pointermove', e => {
+      if (this.pointer?.pointerId !== e.pointerId) return;
+      this.pointer = e;
+      if (this.stick.held) this.stick.move(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('lostpointercapture', e => {
+      if (this.pointer?.pointerId !== e.pointerId) return;
+      this.pointer = null;
+      this.stick.drop();
+    });
     dash.addEventListener('pointerdown', e => {
       dash.setPointerCapture(e.pointerId);
       this.dashPointer = e.pointerId;
@@ -116,6 +128,9 @@ export class Input {
     if (before.connected && !pad.connected && this.device === 'pad') this.lost = true;
   }
 
+  /** Whether a finger is on the dash button. */
+  get dashHeld(): boolean { return this.dashPointer !== null; }
+
   /** Whether any of these was pressed since the last frame. */
   pressed(...any: Press[]): boolean { return any.some(p => this.presses.has(p)); }
 
@@ -128,6 +143,7 @@ export class Input {
     const y = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp');
     if (x || y) return { x, y, fast };
     if (pad.x || pad.y || !pointer) return { x: pad.x, y: pad.y, fast };
+    if (this.stick.held) return { ...this.stick.push, fast };
     const to = towards(pointer.clientX, pointer.clientY);
     return Math.hypot(to.x, to.y) < 7 ? { x: 0, y: 0, fast } : { x: to.x / 38, y: to.y / 38, fast };
   }
@@ -144,6 +160,7 @@ export class Input {
     this.drop();
     this.keys.clear();
     this.pointer = null;
+    this.stick.drop();
     this.dashPointer = null;
     this.padHeld = this.pad.dash;
   }

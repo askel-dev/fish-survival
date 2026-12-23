@@ -13,38 +13,39 @@ A 60 Hz screen or TV needs a frame every 16.7 ms, a 120 Hz one every 8.3 ms.
 
 ### Milliseconds a frame: typical / slowest 1%
 
-|  | NVIDIA GeForce RTX 3080 |
-| --- | ---: |
-| 1080p, match for two, day | 1.32 / 2.85 |
-| 1080p, match for two, night | 1.21 / 2.56 |
-| 1080p, day | 0.79 / 1.84 |
-| 1080p, night | 0.82 / 1.80 |
-| 1440p, day | 0.76 / 1.77 |
-| 1440p, night | 0.83 / 1.74 |
+|  | NVIDIA GeForce RTX 3080 | Apple M5 |
+| --- | ---: | ---: |
+| 1080p, match for two, day | 1.32 / 2.85 | 1.85 / 3.34 |
+| 1080p, match for two, night | 1.21 / 2.56 | 1.26 / 1.82 |
+| 1080p, day | 0.79 / 1.84 | 0.93 / 1.46 |
+| 1080p, night | 0.82 / 1.80 | 1.18 / 1.65 |
+| 1440p, day | 0.76 / 1.77 | 1.22 / 1.71 |
+| 1440p, night | 0.83 / 1.74 | 1.43 / 2.01 |
 
 ### The same, swimming into water not seen before
 
-|  | NVIDIA GeForce RTX 3080 |
-| --- | ---: |
-| 1080p, match for two, day | 0.90 / 9.82 |
-| 1080p, match for two, night | 0.99 / 6.69 |
-| 1080p, day | 0.78 / 5.44 |
-| 1080p, night | 0.88 / 8.44 |
-| 1440p, day | 0.56 / 4.77 |
-| 1440p, night | 0.96 / 5.34 |
+|  | NVIDIA GeForce RTX 3080 | Apple M5 |
+| --- | ---: | ---: |
+| 1080p, match for two, day | 0.90 / 9.82 | 1.06 / 5.52 |
+| 1080p, match for two, night | 0.99 / 6.69 | 1.17 / 4.08 |
+| 1080p, day | 0.78 / 5.44 | 0.93 / 3.34 |
+| 1080p, night | 0.88 / 8.44 | 1.25 / 4.97 |
+| 1440p, day | 0.56 / 4.77 | 1.01 / 3.38 |
+| 1440p, night | 0.96 / 5.34 | 1.85 / 5.22 |
 
 ### Frames a second, flat out
 
-|  | NVIDIA GeForce RTX 3080 |
-| --- | ---: |
-| 1080p, match for two, day | 1841 |
-| 1080p, match for two, night | 2005 |
-| 1080p, day | 3314 |
-| 1080p, night | 3357 |
-| 1440p, day | 3676 |
-| 1440p, night | 3287 |
+|  | NVIDIA GeForce RTX 3080 | Apple M5 |
+| --- | ---: | ---: |
+| 1080p, match for two, day | 1841 | 997 |
+| 1080p, match for two, night | 2005 | 1482 |
+| 1080p, day | 3314 | 2349 |
+| 1080p, night | 3357 | 1837 |
+| 1440p, day | 3676 | 1730 |
+| 1440p, night | 3287 | 1298 |
 
 - **NVIDIA GeForce RTX 3080**: AMD Ryzen 5 5600X 6-Core Processor, Windows, 2026-12-23. 18% busy with other things.
+- **Apple M5**: Apple M5, macOS, 2026-12-23. 8% busy with other things.
 
 <!-- /results -->
 

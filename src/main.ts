@@ -4,6 +4,7 @@ import { Input } from './input';
 import { Jaw } from './jaw';
 import { lettering } from './lettering';
 import { Screen } from './screen';
+import { Thumbs } from './thumbs';
 import { Tips } from './tips';
 import type { Painter } from './painter';
 
@@ -43,6 +44,7 @@ const count = document.querySelector<HTMLElement>('#count')!;
 const length = document.querySelector<HTMLElement>('#length')!;
 const grew = document.querySelector<HTMLElement>('#grew')!;
 const tips = new Tips(document.querySelector('#tips')!, document.querySelector('#mouse')!);
+const thumbs = new Thumbs(document.querySelector('#stick')!, dash);
 /** Where in the sea the player last grew. */
 const grewAt = { x: 0, y: 0 };
 const input = new Input(canvas, dash, matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys');
@@ -155,6 +157,7 @@ function frame(now: number) {
     if (input.pressed('pause') || input.lost) setPaused(true);
     if (!paused) play(dt);
   }
+  thumbs.tick(dt, 1 / ratio, input, game.player, !paused && !game.killedBy, game.night > .5);
   input.drop();
 }
 requestAnimationFrame(frame);

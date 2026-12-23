@@ -1,4 +1,5 @@
 import { bites } from './hunt';
+import { laneOf, placeIn } from './lane';
 import type { Steering } from './player';
 import { Shoals } from './shoal';
 import { KINDS, Swimmer, type Bounds } from './swimmer';
@@ -92,6 +93,11 @@ export class Duel {
     // It comes to the fish's depth by itself, so that jaws which look to be on it are.
     h.dive(dt, Math.hypot(f.x - h.x, f.y - h.y) < NEAR ? f.deep : undefined);
     if (f.speed > 95) shoals.scare(f.x, f.y, 25);
+    if (hunted === 'warn') {
+      // What swims in the way of the lunge feels the pull too, and is off.
+      const lane = laneOf(h, f.length);
+      for (let a = 10; a < lane.long + 10; a += 24) { const { x, y } = placeIn(lane, a); shoals.scare(x, y, 18); }
+    }
     if (h.bursting) shoals.scare(h.x, h.y, 40);
   }
 

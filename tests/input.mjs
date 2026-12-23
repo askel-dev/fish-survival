@@ -48,14 +48,33 @@ export async function testInput(load) {
 
     // Touch.
     send(canvas, 'pointerdown', { pointerId: 1, button: 0, pointerType: 'touch', clientX: 138, clientY: 100 });
+    f = frame();
+    assert.deepEqual([f.x, f.y, input.device], [0, 0, 'touch'], 'swam to the finger before it was pushed');
+    const { REACH } = await load('stick'), thumb = (x, y) => send(canvas, 'pointermove', { pointerId: 1, clientX: 138 + x, clientY: 100 + y });
+    thumb(REACH * .1, 0); assert.equal(frame().x, 0, 'a resting thumb steered');
+    thumb(REACH * .56, 0); assert.ok(Math.abs(frame().x - .5) < 1e-9, 'no slow swimming on a half-pushed stick');
+    thumb(REACH * 3, 0); assert.ok(Math.abs(frame().x - 1) < 1e-9);
+    thumb(REACH * 2, 0); assert.ok(frame().x === 0, 'the stick stayed behind');
+    thumb(REACH, 0); assert.ok(Math.abs(frame().x + 1) < 1e-9, 'turning back did not answer at once');
     send(dash, 'pointerdown', { pointerId: 2 });
     f = frame();
-    assert.deepEqual([f.x, f.y, f.fast, input.device], [1, 0, true, 'touch']);
+    assert.ok(f.fast && f.x < -.99, 'could not steer and dash at once');
     assert.ok(frame().fast, 'holding Dash did not sprint');
     send(dash, 'lostpointercapture', { pointerId: 2 });
     send(canvas, 'lostpointercapture', { pointerId: 1 });
     f = frame();
     assert.deepEqual([f.x, f.y, f.fast], [0, 0, false]);
+    send(canvas, 'pointerdown', { pointerId: 3, button: 0, pointerType: 'touch', clientX: 50, clientY: 50 });
+    send(canvas, 'pointermove', { pointerId: 3, clientX: 90, clientY: 50 });
+    input.clear(); assert.equal(frame().x, 0, 'a held stick leaked into the next run');
+    send(canvas, 'lostpointercapture', { pointerId: 3 });
+
+    // Mouse: it points at where to swim.
+    send(canvas, 'pointerdown', { pointerId: 4, button: 0, pointerType: 'mouse', clientX: 138, clientY: 100 });
+    f = frame();
+    assert.deepEqual([f.x, f.y, input.device], [1, 0, 'keys']);
+    send(canvas, 'lostpointercapture', { pointerId: 4 });
+    input.device = 'touch';
 
     // Controller.
     pads = [null, pad([.1, -.1])];
@@ -90,5 +109,5 @@ export async function testInput(load) {
   } finally {
     if (real) Object.defineProperty(navigator, 'getGamepads', real); else delete navigator.getGamepads;
   }
-  console.log('Passed keyboard, touch and controller input.');
+  console.log('Passed keyboard, touch, mouse and controller input.');
 }

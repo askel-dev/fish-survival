@@ -4,6 +4,7 @@ import { CURVE, drawHammerhead, drawOrange, hammerheadGlows, orangeFish } from '
 import { ARENA, Match, TURN, type DuelEvent, type Who } from './duel';
 import { clamp, lerp } from './grid';
 import { warmTerrain } from './ground';
+import { Tear, laneGlows, laneOf, ripples } from './lane';
 import { envAt } from './light';
 import { Lobby } from './lobby';
 import type { Glow, Painter } from './painter';
@@ -269,21 +270,26 @@ function swim(dt: number): void {
 
 /* ------------------------------------------------------------------ the picture */
 
-/** Foam thrown up behind a dash or a lunge. */
+const calmer = matchMedia('(prefers-reduced-motion: reduce)');
+/** The white water a lunge leaves, and foam thrown up behind a dash. */
+const tear = new Tear();
 let foam: { x: number; y: number; age: number; turn: number }[] = [];
 function stir(dt: number): void {
   for (const f of foam) f.age += dt / .45;
   foam = foam.filter(f => f.age < 1);
-  const { fish, hunter } = match!.duel;
-  for (const s of [fish, hunter]) if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
+  const { fish: s, hunter } = match!.duel;
+  tear.tick(dt, hunter.bursting ? hunter : undefined);
+  if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
 }
 function draw(): void {
   const { duel } = match!, { fish: f, hunter: h, shoals } = duel, env = envAt(hour()), glows: Glow[] = [];
   document.documentElement.classList.toggle('night', env.night > .5);
   const shark = { x: h.x, y: h.y, h: h.heading, beat: h.phase, bend: h.bend * CURVE, deep: Math.round(lerp(Math.min(9, h.deep), 120, sunk)) };
+  const lane = h.stage === 'warn' ? laneOf(h, f.length) : null;
   if (env.night > .3) {
     shoals.glows(glows, t);
     hammerheadGlows(glows, shark);
+    if (lane) laneGlows(glows, lane);
   }
   view.paint({
     x: corner.x, y: corner.y, t, env, glows,
@@ -299,6 +305,8 @@ function draw(): void {
     },
     surface(v) {
       bubbles(v, t, true);
+      if (lane) ripples(v, lane, calmer.matches);
+      tear.draw(v);
       for (const { x, y, age, turn } of foam) for (let i = 0; i < 3; i++) {
         const a = turn + i * 2.1, r = 8 * Math.sqrt(age);
         if (age < .6 + .2 * i) v.foam(x + Math.cos(a) * r, y + Math.sin(a) * r * .8 - age * 4, P.foam[age < .4 ? 1 : 2]);

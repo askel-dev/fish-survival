@@ -1,0 +1,121 @@
+import { clamp, hash } from './grid';
+import type { Glow, Painter } from './painter';
+import { P } from './palette';
+import type { Swimmer } from './swimmer';
+
+/*
+ * The water a lunge is about to go through, shown before it does: ripples run back along it into the open jaws. The lane
+ * is as wide as the bite (hunt.ts) and goes where the lunge will (`Swimmer.foresee`), so what looks safe is.
+ */
+
+/** A straight piece of it: from (x, y) along `h`, `long`, and how far along the lane it begins. */
+interface Reach { x: number; y: number; h: number; long: number; from: number }
+export interface Lane {
+  /** From the nose on. One piece, unless a bank turns the lunge aside. */
+  reaches: readonly Reach[];
+  /** To the middle of its round end, and to either side. */
+  long: number; wide: number;
+  /** How much of the warning is over, 0 to 1, and seconds since it began. */
+  k: number; age: number;
+  /** Seconds since the lunge began, or -1. */
+  off: number;
+}
+
+/** How far off its own way, in pixels, a lunge is before that counts as another piece. */
+const STRAIGHT = 1.5;
+/** The lane of one whose jaws are open. `prey` is how long what it hunts is. */
+export function laneOf(s: Swimmer, prey: number): Lane {
+  const path = s.foresee(), age = s.opened, reaches: Reach[] = [];
+  let from = 0;
+  for (let i = 0; i < path.length - 1;) {
+    // As far as one straight line will do for all of it.
+    const { x, y } = path[i];
+    let j = i + 1;
+    for (let k = i + 2; k < path.length; k++) {
+      const dx = path[k].x - x, dy = path[k].y - y, d = Math.hypot(dx, dy) || 1;
+      if (path.slice(i + 1, k).some(p => Math.abs((p.x - x) * dy - (p.y - y) * dx) / d > STRAIGHT)) break;
+      j = k;
+    }
+    const dx = path[j].x - x, dy = path[j].y - y, long = Math.hypot(dx, dy);
+    if (long > .5) { reaches.push({ x, y, h: Math.atan2(dy, dx), long, from }); from += long; }
+    i = j;
+  }
+  if (!reaches.length) reaches.push({ ...path[0], h: s.heading, long: 0, from: 0 });
+  return { reaches, long: from, wide: 2 + prey * .18 + s.length * .12, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1 };
+}
+/** The place `along` the lane and `across` it, to the right or (below 0) the left. */
+export function placeIn({ reaches }: Lane, along: number, across = 0): { x: number; y: number } {
+  const r = reaches.filter(r => along >= r.from).at(-1) ?? reaches[0], a = along - r.from, c = Math.cos(r.h), s = Math.sin(r.h);
+  return { x: r.x + c * a - s * across, y: r.y + s * a + c * across };
+}
+
+/** Every pixel of the lane: how far along it is, how far across, and how far in from its edge. */
+export function eachOf({ reaches, wide }: Lane, more: number, f: (px: number, py: number, along: number, across: number, inside: number) => void): void {
+  const r = wide + more, all = reaches.map(({ x, y, h, long, from }) => ({ x, y, long, from, c: Math.cos(h), s: Math.sin(h) }));
+  const xs = all.flatMap(o => [o.x, o.x + o.c * o.long]), ys = all.flatMap(o => [o.y, o.y + o.s * o.long]), x1 = Math.ceil(Math.max(...xs) + r), y1 = Math.ceil(Math.max(...ys) + r);
+  for (let py = Math.floor(Math.min(...ys) - r); py <= y1; py++) for (let px = Math.floor(Math.min(...xs) - r); px <= x1; px++) {
+    let near = Infinity, along = 0, across = 0;
+    for (const o of all) {
+      const dx = px - o.x, dy = py - o.y, a = dx * o.c + dy * o.s, b = dy * o.c - dx * o.s, d = Math.hypot(a < 0 ? a : Math.max(0, a - o.long), b);
+      if (d < near) { near = d; along = o.from + a; across = b; }
+    }
+    // Nothing behind the nose.
+    if (along >= 0 && wide - near > -more) f(px, py, along, across, wide - near);
+  }
+}
+
+/** Pixels from one ripple to the next. */
+const GAP = 15;
+/** The ripples, on the water's skin. `calm` holds them still for whoever asked for less motion. */
+export function ripples(v: Painter, l: Lane, calm = false): void {
+  if (l.off >= 0) return;
+  // Faster, whiter and closer to whole as it is about to go.
+  const slid = calm ? 0 : l.age * 46 + l.k * l.k * 46;
+  eachOf(l, 0, (x, y, along, across, inside) => {
+    const at = along - across * across * .055 + slid, n = Math.floor(at / GAP), part = at - n * GAP;
+    if (inside < .5 || part > 1 + l.k * 1.4 || hash(n, Math.floor((across + 40) / 3)) > .5 + l.k * .5) return;
+    v.foam(x, y, P.foam[l.k > .66 ? 2 : l.k > .25 ? 1 : 0]);
+  });
+  if (calm) return;
+  // Whatever floats beside the lane is drawn in with them.
+  for (let i = 0; i < 34; i++) {
+    const from = hash(i, 5) * (l.long + 6), side = (hash(i, 9) - .5) * 2 * (l.wide + 22), u = (l.age * 1.7 + hash(i, 3)) % 1, near = 1 - u * u;
+    for (let k = 0; k < 2 + u * 5; k++) {
+      const { x, y } = placeIn(l, from * near + k, side * near * (1 + k * .02));
+      v.foam(x, y, P.foam[u > .5 ? 2 : 1]);
+    }
+  }
+}
+/** After dark the sea itself shines where it is drawn in. */
+export function laneGlows(out: Glow[], l: Lane): void {
+  for (let a = 4; a < l.long + l.wide; a += 9) out.push({ ...placeIn(l, a), r: 15, k: .3 + .6 * l.k });
+}
+
+/** Seconds the white water lasts. */
+const LASTS = .55;
+/** The lane torn open: white water thrown to both sides of where the lunge went through. */
+export class Tear {
+  private torn: { x: number; y: number; h: number; age: number; n: number }[] = [];
+  private n = 0;
+  clear(): void { this.torn = []; }
+  /** `s` is whoever lunges just now. */
+  tick(dt: number, s?: Swimmer): void {
+    for (const t of this.torn) t.age += dt / LASTS;
+    this.torn = this.torn.filter(t => t.age < 1);
+    if (!s) return;
+    // One for every few pixels it has come, however fast that was.
+    const steps = Math.max(1, Math.round(s.speed * dt / 2));
+    for (let k = 0; k < steps; k++) {
+      const at = s.length * .36 - s.speed * dt * k / steps;
+      this.torn.push({ x: s.x + Math.cos(s.heading) * at, y: s.y + Math.sin(s.heading) * at, h: s.heading, age: 0, n: this.n++ });
+    }
+  }
+  draw(v: Painter): void {
+    for (const { x, y, h, age, n } of this.torn) for (const side of [-1, 1]) for (let k = 0; k < 4; k++) {
+      const r = hash(n, k * 2 + side);
+      if (r < age * 1.15) continue;
+      const out = side * (6 + k * 1.3 + Math.sqrt(age) * (9 + r * 9)), c = Math.cos(h), s = Math.sin(h);
+      v.foam(x - s * out - c * r * 5, y + c * out - s * r * 5, P.foam[age < .35 ? 2 : age < .7 ? 1 : 0]);
+    }
+  }
+}

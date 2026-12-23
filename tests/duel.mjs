@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export async function testDuel(load) {
   const { Duel, Match, ARENA, TURN } = await load('duel');
   const { KINDS } = await load('swimmer');
+  const { laneOf, placeIn } = await load('lane');
   const { depthOf } = await load('ground');
   const dt = 1 / 60, { hammerhead, orange } = KINDS;
   const idle = { x: 0, y: 0, fast: false }, go = { x: 0, y: 0, fast: true };
@@ -61,6 +62,31 @@ export async function testDuel(load) {
   assert.ok(d.left === left && !d.events.length, 'the turn went on after the bite');
   d.drift(dt, idle, idle);
   assert.ok(d.over === 'caught' && d.left === left && !d.events.length);
+
+  // The lane shown before a lunge is where the lunge goes, whichever way that is, and from the moment the jaws begin to open.
+  let bent = 0;
+  for (const [x, y] of [[1170, 1180], [1200, 1290]]) for (let way = -3; way < 3.2; way += .3) {
+    d = later();
+    put(d.fish, 1400, 1080); put(d.hunter, x, y, way);
+    const ahead = { x: Math.cos(way), y: Math.sin(way), fast: false }, { hunter: h } = d;
+    run(d, .4, idle, ahead);
+    assert.equal(h.opened, 0);
+    d.tick(dt, idle, { ...ahead, fast: true });
+    const was = [h.x, h.y, h.stage, h.bubbles], lane = laneOf(h, d.fish.length);
+    assert.deepEqual([h.x, h.y, h.stage, h.bubbles], was, 'looking ahead moved it');
+    if (lane.reaches.length > 1) bent++;
+    let off = 0;
+    while (h.stage === 'warn' || h.stage === 'burst') {
+      const nose = { x: h.x + Math.cos(h.heading) * h.length * .41, y: h.y + Math.sin(h.heading) * h.length * .41 };
+      let least = Infinity;
+      for (let a = 0; a <= lane.long; a++) { const p = placeIn(lane, a); least = Math.min(least, Math.hypot(p.x - nose.x, p.y - nose.y)); }
+      off = Math.max(off, least);
+      d.tick(dt, idle, ahead);
+      if (d.over) break;
+    }
+    assert.ok(off < 3, `a lunge ${way.toFixed(1)} from ${x}, ${y} left its lane by ${off.toFixed(1)}`);
+  }
+  assert.ok(bent > 0, 'no lunge met a bank');
 
   // A miss, and what it costs. Holding the button is one lunge, not several.
   d = later();

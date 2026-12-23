@@ -100,6 +100,8 @@ export class Swimmer {
   get speed(): number { return Math.hypot(this.vx, this.vy); }
   get stage(): Stage { return this.now; }
   get bursting(): boolean { return this.now === 'burst'; }
+  /** Seconds since its jaws began to open for a lunge, until that is over. */
+  get opened(): number { const { warns, burst } = this.kind; return this.now === 'warn' ? warns - this.left : this.bursting ? warns + burst.lasts - this.left : 0; }
   /** Its air, 0 to 1. A burst takes one part in `kind.bubbles`. */
   get bubbles(): number { return Math.max(0, this.air) / this.kind.bubbles; }
 
@@ -115,6 +117,17 @@ export class Swimmer {
     this.moored = null;
     this.swim(dt, input);
     return did;
+  }
+
+  /** Where its nose will go until the lunge it has begun is over, a step at a time, if nobody steers it any other way: by the same rules, so along a bank as well. */
+  foresee(dt = 1 / 60): { x: number; y: number }[] {
+    const it = Object.assign(Object.create(Swimmer.prototype) as Swimmer, this), nose = this.length * .41, path: { x: number; y: number }[] = [];
+    for (;;) {
+      const cos = Math.cos(it.heading), sin = Math.sin(it.heading);
+      path.push({ x: it.x + cos * nose, y: it.y + sin * nose });
+      if (it.now !== 'warn' && it.now !== 'burst') return path;
+      it.tick(dt, { x: cos, y: sin, fast: false });
+    }
   }
 
   /** Outside a turn it turns the way it is steered at once, but goes no further than a nudge from where it is. */
