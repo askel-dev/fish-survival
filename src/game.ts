@@ -22,6 +22,9 @@ export class Game {
   private env: Env;
   elapsed = 0;
   killedBy = '';
+  /** It has eaten the hammerhead, which is what it is all for. */
+  won = false;
+  get over(): boolean { return this.won || !!this.killedBy; }
   private lastBite = -1;
   private effects: { x: number; y: number; born: number; meal: boolean }[] = [];
 
@@ -50,13 +53,13 @@ export class Game {
   }
 
   tick(dt: number, input: Steering): void {
-    if (this.killedBy) return;
+    if (this.over) return;
     this.t += dt;
     this.env = envAt(this.startHour + this.t / 45);
     const { camera: c, player: p, shoals } = this;
     if (this.elapsed || input.x || input.y || input.fast) this.elapsed += dt;
     p.tick(dt, input);
-    p.dive(dt, shoals.ahead(p));
+    p.dive(dt, this.shark.ahead(p) ?? shoals.ahead(p));
     this.breath.tick(dt, p, !this.elapsed);
     this.follow(1 - Math.exp(-dt * 9));
     const target = this.elapsed > 2 ? p : undefined;
@@ -73,7 +76,8 @@ export class Game {
     const killer = shoals.killer(p);
     if (this.shark.caught(p)) this.killedBy = 'hammerhead';
     else if (killer) this.killedBy = killer.school.sp.genome.variant?.replaceAll('-', ' ') ?? 'larger fish';
-    if (this.killedBy || this.t - this.lastBite < .08) return;
+    else if (this.shark.eaten(p)) this.won = true;
+    if (this.over || this.t - this.lastBite < .08) return;
     const meal = shoals.bite(p);
     if (meal) {
       p.eat(meal.above.len);
@@ -83,17 +87,17 @@ export class Game {
   }
 
   draw(view: Painter): void {
-    const { camera, t, player, shoals, shark, breath, env, effects, killedBy } = this;
+    const { camera, t, player, shoals, shark, breath, env, effects, killedBy, won } = this;
     const glows: Glow[] = [];
     if (env.night > .3) {
       shoals.glows(glows, t);
-      shark.glows(glows);
+      if (!won) shark.glows(glows);
       if (player.speed > 30) glows.push({ x: player.x, y: player.y, r: 12, k: player.speed / 130 });
     }
     view.paint({
       x: camera.x, y: camera.y, t, env, glows,
       under(v) {
-        shark.under(v);
+        if (!won) shark.under(v);
         shoals.draw(v);
         bubbles(v, t, false);
         if (!killedBy) player.draw(v);
@@ -114,8 +118,8 @@ export class Game {
         }
       },
       over(v) {
-        // Nothing left to say once it is caught.
-        if (killedBy) return;
+        // Nothing left to say once the run is over.
+        if (killedBy || won) return;
         breath.draw(v, player.stamina);
         shoals.warnings(v);
         shark.warning(v);

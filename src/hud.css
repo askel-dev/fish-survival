@@ -52,23 +52,11 @@ aside {
   gap: calc(2 * var(--u));
   pointer-events: none;
 }
-aside div:nth-child(2) { color: var(--pale); }
 #grew { position: fixed; top: 0; left: 0; color: #fde084; white-space: nowrap; opacity: 0; pointer-events: none; }
-#hint {
-  position: fixed;
-  bottom: var(--floor);
-  left: 0;
-  right: 0;
-  display: grid;
-  justify-items: center;
-  gap: calc(3 * var(--u));
-  padding: 0 calc(8 * var(--u));
-  text-align: center;
-  text-wrap: balance;
-  pointer-events: none;
-  transition: opacity .4s;
-}
-#hint.gone { opacity: 0; }
+/* What it is for (goal.ts): large over the fish until it has got going, then up in the corner. */
+#goal { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); left: var(--edge); transform-origin: 0 0; pointer-events: none; }
+#goal:not(.big) { transition: transform .6s steps(12); }
+#goal.big { transform: translate(calc(50vw - var(--edge) - 76 * var(--u)), max(calc(-6 * var(--u)), calc(50vh - 134 * var(--u)))) scale(2); }
 button {
   display: inline-flex;
   align-items: center;
@@ -136,16 +124,13 @@ body > .back.gone { opacity: 0; visibility: hidden; }
 h1 { margin: 0; font-size: inherit; }
 #pause-title { margin-bottom: calc(10 * var(--u)); }
 p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
-dl { display: flex; justify-content: center; gap: calc(10 * var(--u)); margin: 0 0 calc(9 * var(--u)); color: #9ce8d2; }
-dd { margin: 0; }
+#score.best { color: #fde084; }
 /* The jaw shuts on the sea as it was, then opens on it darkened, with the news in its mouth (jaw.ts has the times). */
 #end:not([hidden]) { background: #0a1c3ab8; animation: darken .1s .3s backwards; }
 #jaw { position: absolute; top: 0; left: 0; }
 #end section { animation: come .2s .6s backwards; }
 @keyframes come { from { opacity: 0; } }
 @keyframes darken { from { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } #goal:not(.big) { transition: none; } }
 /* Prompts for whatever the player last used; main.ts keeps data-device up to date. */
 body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }
-/* A drawn thumb says it there (thumbs.ts). */
-[data-device=touch] #hint { display: none; }

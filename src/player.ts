@@ -7,7 +7,8 @@ import { reefs } from './scene';
 
 export const DASH_COST = 25;
 export const START_LENGTH = 22;
-const MAX_LENGTH = 56;
+/** Long enough to have outgrown the hammerhead. */
+export const MAX_LENGTH = 60;
 
 /** The thinnest water the player can swim in, and so the thinnest a hunter sees and follows it through. */
 export const SHALLOW = 9;

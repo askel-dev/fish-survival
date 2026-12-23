@@ -12,14 +12,10 @@
 <body>
   <canvas aria-label="Swim with WASD, arrows, a controller, hold and point, or a thumb put down anywhere and pushed. Dash with Space. Eat smaller fish and evade hunters."></canvas>
   <aside aria-label="Run stats">
-    <div><b id="length">22</b> cm</div>
-    <div><b id="count">0</b> eaten</div>
     <div id="stamina" class="unseen" role="meter" aria-label="Dash stamina" aria-valuemin="0" aria-valuemax="100"></div>
   </aside>
   <div id="grew" aria-hidden="true"></div>
-  <div id="hint">
-    <strong>Eat smaller fish. Escape the big ones.</strong>
-  </div>
+  <div id="goal" class="big"></div>
   <div id="tips">
     <div class="keys swim" role="img" aria-label="W, A, S and D swim"><kbd data-key="KeyW">W</kbd><kbd data-key="KeyA">A</kbd><kbd data-key="KeyS">S</kbd><kbd data-key="KeyD">D</kbd></div>
     <div class="keys dash" role="img" aria-label="Space dashes, for a bubble"><kbd data-key="Space">Space</kbd><i class="bubble"></i></div>
@@ -43,12 +39,9 @@
     <canvas id="jaw" aria-hidden="true"></canvas>
     <section role="dialog" aria-modal="true" aria-labelledby="outcome" aria-describedby="cause">
       <h1 id="outcome"><span class="unseen">Gulp!</span></h1>
-      <p id="cause"></p>
-      <dl>
-        <div><dt class="unseen">Length</dt><dd id="size"></dd></div>
-        <div><dt class="unseen">Fish eaten</dt><dd id="total"></dd></div>
-        <div><dt class="unseen">Survived</dt><dd id="time"></dd></div>
-      </dl>
+      <p id="cause" class="unseen"></p>
+      <div id="reached"></div>
+      <p id="score"></p>
       <div class="picks">
         <button id="restart">Swim again <kbd class="keys" data-key="KeyR">R</kbd><i class="pad" data-prompt="start"></i></button>
         <button class="back" aria-label="Back to the start"><i data-prompt="back"></i><kbd class="keys" data-key="KeyQ">Q</kbd><i class="pad" data-prompt="east"></i></button>

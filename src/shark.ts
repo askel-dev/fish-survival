@@ -8,6 +8,13 @@ import type { Shoals } from './shoal';
 import type { Glow, Painter } from './painter';
 import { SHARK } from './shark-above';
 const { long: HALF, squash: SQUASH } = SHARK, SPEED = 25, TURN = CURVE;
+/** Who is longer than this eats it, as with every other fish here. */
+export const SHARK_LENGTH = HALF * 2;
+/** How near one that has outgrown it may come before it makes off; how fast it is then, fresh and worn out; and the seconds of flight that wear it out. */
+const WARY = 150, FRESH = 190, WORN = 72, WIND = 8;
+/** Keeps the hammerhead inside the sea the player can reach, treating the edge of the world like a bank. */
+const open = (x: number, y: number): number =>
+  x < WORLD.x0 + 24 || x > WORLD.x1 - 24 || y < WORLD.y0 + 24 || y > WORLD.y1 - 24 ? 0 : depthOf(x, y);
 interface Camera { x: number; y: number; w: number; h: number }
 /** Its round: where it goes, and how deep. The first is out of sight, down in the dark. */
 const ROUND: readonly (readonly [x: number, y: number, deep: number])[] = [
@@ -26,6 +33,8 @@ export class Shark {
   private hunt = new Hunt();
   private unseen = 0;
   private roaming = false;
+  /** How worn out its flight has left it, 0 to 1. */
+  private worn = 0;
 
   // Away from the home reef, let another hammerhead enter from open water.
   // Only recycle one that has been completely out of view for a while.
@@ -61,18 +70,21 @@ export class Shark {
       this.leg = (this.leg + 1) % ROUND.length;
     }
     if (player) {
-      this.hunt.tick(dt, this.x, this.y, player, 160, true);
+      this.hunt.tick(dt, this.x, this.y, player, 160, !this.outgrown(player));
       if (this.hunt.active || this.roaming) {
         gx = player.x; gy = player.y; low = this.hunt.active ? player.deep : 35;
       }
     }
     const { active, striking } = this.hunt;
-    const limit = striking ? 1.95 : active ? 4.8 : this.stopped ? 1.6 : TURN;
+    const fleeing = !!player && this.outgrown(player) && Math.hypot(player.x - this.x, player.y - this.y) < WARY;
+    if (fleeing) { gx = this.x * 2 - player.x; gy = this.y * 2 - player.y; low = 20; }
+    this.worn = clamp(this.worn + (fleeing ? dt : -dt * .5) / WIND);
+    const limit = striking ? 1.95 : active || fleeing ? 4.8 : this.stopped ? 1.6 : TURN;
     let want = Math.atan2((gy - this.y) / SQUASH, gx - this.x);
     if (!active) {
       // Follow the bank when the direct path to the next waypoint is too shallow.
       // It keeps to the side it chose for a while, or it would stay facing the bank.
-      const depth = (a: number) => depthOf(this.x + Math.cos(a) * 32, this.y + Math.sin(a) * 28);
+      const depth = (a: number) => open(this.x + Math.cos(a) * 32, this.y + Math.sin(a) * 28);
       if (this.stopped || depth(this.h) < 15) {
         const side = this.veer || depth(this.h + 1) - depth(this.h - 1);
         this.veer = side > 0 ? 1.5 : -1.5;
@@ -80,16 +92,16 @@ export class Shark {
       if (this.veer) want = this.h + Math.sign(this.veer);
     }
     const off = Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h));
-    this.turn = lerp(this.turn, clamp(off * (active ? 5 : 1.4), -limit, limit), 1 - Math.exp(-dt * (active ? 10 : 1.8)));
+    this.turn = lerp(this.turn, clamp(off * (active || fleeing ? 5 : 1.4), -limit, limit), 1 - Math.exp(-dt * (active || fleeing ? 10 : 1.8)));
     this.h += this.turn * dt;
     // Each sweep of its tail gives a little thrust. It loses speed in wide turns.
-    const pace = striking ? 124 : active ? 12 : this.roaming ? 49 : SPEED;
+    const pace = striking ? 124 : fleeing ? lerp(WORN, FRESH, (1 - this.worn) ** 2) : active ? 12 : this.roaming ? 49 : SPEED;
     const v = pace * (1 - .18 * clamp(Math.abs(this.turn) / limit)) * (1 + .07 * Math.cos(this.beat * 2));
-    this.beat += dt * (3.1 + Math.abs(this.turn) * 1.6 + (striking ? 7 : 0));
+    this.beat += dt * (3.1 + Math.abs(this.turn) * 1.6 + (striking ? 7 : fleeing ? lerp(2.5, 9, 1 - this.worn) : 0));
     const nx = this.x + Math.cos(this.h) * v * dt, ny = this.y + Math.sin(this.h) * v * SQUASH * dt;
     // It keeps off the shallows, but follows its prey in, and then has to be able to leave.
     const least = active || depthOf(this.x, this.y) < 15 ? SHALLOW : 15;
-    this.stopped = depthOf(nx, ny) < least || depthOf(nx + Math.cos(this.h) * 24, ny + Math.sin(this.h) * 20) < 5;
+    this.stopped = open(nx, ny) < least || open(nx + Math.cos(this.h) * 24, ny + Math.sin(this.h) * 20) < 5;
     if (!this.stopped) { this.x = nx; this.y = ny; }
     // Over a ledge it rises to clear it, and it begins to before it is there.
     const bed = Math.min(depthOf(this.x, this.y), depthOf(this.x + Math.cos(this.h) * 26, this.y + Math.sin(this.h) * 22));
@@ -97,8 +109,23 @@ export class Shark {
     this.deep = lerp(this.deep, to, 1 - Math.exp(-dt * (active || to < this.deep ? 3.4 : 1.3)));
     if (this.deep < 130) shoals.loom(this.x, this.y, 22, null, true); // Down in the dark it troubles nobody.
   }
+  outgrown(p: Player): boolean { return p.length > SHARK_LENGTH; }
+  /** In front of a fish that has outgrown it, so that fish dives to meet it like any other prey. */
+  ahead(p: Player): { deep: number } | undefined {
+    if (!this.outgrown(p) || this.deep >= 100) return undefined;
+    const dx = this.x - p.x, dy = this.y - p.y, gap = p.length + 60;
+    if (Math.abs(dx) >= gap || Math.abs(dy) >= gap) return undefined;
+    const d = Math.hypot(dx, dy);
+    return d < gap && dx * Math.cos(p.heading) + dy * Math.sin(p.heading) > d * .5 ? { deep: this.deep } : undefined;
+  }
+  /** Whether the player's jaws have shut on it. */
+  eaten(p: Player): boolean {
+    return this.outgrown(p) && level(p.deep, this.deep, p.length) && bites(p.x, p.y, p.heading, p.length, this.x, this.y, this.h, SHARK_LENGTH);
+  }
+  /** Where it is, for whoever is after it. */
+  get at(): { x: number; y: number; deep: number; h: number } { const { x, y, deep, h } = this; return { x, y, deep, h }; }
   caught(p: Player): boolean {
-    return this.hunt.striking && level(this.deep, p.deep, HALF * 2) && bites(this.x, this.y, this.h, HALF * 2, p.x, p.y, p.heading, p.length);
+    return !this.outgrown(p) && this.hunt.striking && level(this.deep, p.deep, HALF * 2) && bites(this.x, this.y, this.h, HALF * 2, p.x, p.y, p.heading, p.length);
   }
   warning(v: Painter): void { this.hunt.warn(v, this.x, this.y - 22 - Math.abs(Math.sin(this.h)) * 11); }
   under(v: Painter): void {

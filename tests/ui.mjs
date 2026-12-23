@@ -3,9 +3,12 @@ import { readFileSync } from 'node:fs';
 
 export async function testUi(load) {
   const { Breath } = await load('breath');
-  const { Player, DASH_COST } = await load('player');
+  const { Player, DASH_COST, START_LENGTH } = await load('player');
   const { mouth } = await load('jaw');
   const { species } = await load('species');
+  const { goalPixels, GOAL_SIZE, bestRun, record } = await load('goal');
+  const { P } = await load('palette');
+  const { SHARK_LENGTH } = await load('shark');
 
   // Stamina shows before the first stroke and while it is short, and goes once it is full again.
   const breath = new Breath(), p = new Player();
@@ -31,5 +34,84 @@ export async function testUi(load) {
   const names = species.map(s => s.genome.variant ?? '').join(' ').replaceAll('-', ' ');
   const missing = new Set([...page + names + '0123456789:+'].filter(c => c.trim() && !glyphs[c]));
   assert.deepEqual([...missing], [], 'letters the font lacks');
-  console.log('Passed stamina bubbles, the closing jaw and lettering.');
+
+  // Goal picture: foam outline up to 58 cm, gold outline from 59 cm, gold fill on win, dashed best line, unclipped fins.
+  const [gw, gh] = GOAL_SIZE;
+  const pxStart = goalPixels(START_LENGTH, 0);
+  const pxBest = goalPixels(START_LENGTH, 40);
+  const px58 = goalPixels(SHARK_LENGTH, 40);
+  const px59 = goalPixels(SHARK_LENGTH + 1, 40);
+  const pxWon = goalPixels(60, 40, true);
+  assert.ok(pxStart.includes(P.foam[1]) && !pxStart.includes(P.gold[4]), 'outline should be foam at start');
+  assert.ok(px58.includes(P.foam[1]) && !px58.includes(P.gold[4]), 'outline should still be foam at 58 cm');
+  assert.ok(px59.includes(P.gold[4]), 'outline should turn gold at 59 cm');
+  assert.ok(pxWon.includes(P.gold[4]) && pxWon.includes(P.gold[2]), 'won picture should be filled with gold');
+  for (let x = 0; x < gw; x++) {
+    assert.notEqual(pxStart[x], P.sea[8], 'shark fin clipped at top edge');
+    assert.notEqual(pxStart[(gh - 1) * gw + x], P.sea[8], 'shark fin clipped at bottom edge');
+  }
+  const col = 14 + 40;
+  let dashes = 0, dashesAtStart = 0;
+  for (let y = 2; y < gh - 2; y++) {
+    if (pxBest[y * gw + col] === P.foam[2]) dashes++;
+    if (pxStart[y * gw + col] === P.foam[2]) dashesAtStart++;
+  }
+  assert.ok(dashes > 8 && dashesAtStart === 0, 'best-length dashed line missing');
+
+  // Best run saved in localStorage: longest length until first win, then fastest win; resilient when storage is blocked.
+  const savedDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    const store = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: k => store.has(k) ? store.get(k) : null,
+        setItem: (k, v) => { store.set(k, String(v)); },
+      },
+    });
+    assert.deepEqual(bestRun(), { length: 0, time: 0 });
+    assert.equal(record(34, 45, false), true);
+    assert.deepEqual(bestRun(), { length: 34, time: 0 });
+    assert.ok(store.get('fish-survival.best')?.includes('34'));
+    assert.equal(record(30, 50, false), false);
+    assert.deepEqual(bestRun(), { length: 34, time: 0 });
+    assert.equal(record(48, 90, false), true);
+    assert.deepEqual(bestRun(), { length: 48, time: 0 });
+    assert.equal(record(59, 210, true), true);
+    assert.deepEqual(bestRun(), { length: 59, time: 210 });
+    assert.equal(record(60, 120, false), false);
+    assert.deepEqual(bestRun(), { length: 60, time: 210 });
+    assert.equal(record(60, 250, true), false);
+    assert.deepEqual(bestRun(), { length: 60, time: 210 });
+    assert.equal(record(59, 175, true), true);
+    assert.deepEqual(bestRun(), { length: 60, time: 175 });
+    store.set('fish-survival.best', '{broken');
+    assert.deepEqual(bestRun(), { length: 0, time: 0 });
+
+    // Blocked storage: getter throws SecurityError, and quota error on setItem.
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() { throw new Error('SecurityError: storage blocked'); },
+    });
+    assert.deepEqual(bestRun(), { length: 0, time: 0 });
+    assert.equal(record(41, 70, false), true);
+    assert.deepEqual(bestRun(), { length: 41, time: 0 });
+    assert.equal(record(59, 160, true), true);
+    assert.deepEqual(bestRun(), { length: 59, time: 160 });
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: () => null,
+        setItem: () => { throw new Error('QuotaExceededError'); },
+      },
+    });
+    assert.equal(record(60, 140, true), true);
+    assert.deepEqual(bestRun(), { length: 60, time: 140 });
+  } finally {
+    if (savedDescriptor) Object.defineProperty(globalThis, 'localStorage', savedDescriptor);
+    else delete globalThis.localStorage;
+  }
+
+  console.log('Passed stamina bubbles, the closing jaw, lettering, goal picture and best-run storage.');
 }

@@ -2,7 +2,9 @@ import { Game } from './game';
 import { warmTerrain } from './ground';
 import { Input } from './input';
 import { Jaw } from './jaw';
+import { bestRun, goalPicture, record } from './goal';
 import { lettering } from './lettering';
+import { START_LENGTH } from './player';
 import { Screen } from './screen';
 import { Thumbs } from './thumbs';
 import { Tips } from './tips';
@@ -28,7 +30,7 @@ function resize() {
   jaw.fit(Math.ceil(w / scale), Math.ceil(h / scale), 1 / ratio);
   view = screen.fit(w, h, dpr, scale);
   game.resize(view.w - 1, view.h - 1);
-  if (game.killedBy || paused) render();
+  if (game.over || paused) render();
 }
 resize();
 addEventListener('resize', resize);
@@ -38,15 +40,15 @@ const end = document.querySelector<HTMLElement>('#end')!;
 const pauseMenu = document.querySelector<HTMLElement>('#paused')!;
 const restart = document.querySelector<HTMLButtonElement>('#restart')!;
 const resume = document.querySelector<HTMLButtonElement>('#resume')!;
-const hint = document.querySelector<HTMLElement>('#hint')!;
+const goal = document.querySelector<HTMLElement>('#goal')!;
 const meter = document.querySelector<HTMLElement>('#stamina')!;
-const count = document.querySelector<HTMLElement>('#count')!;
-const length = document.querySelector<HTMLElement>('#length')!;
 const grew = document.querySelector<HTMLElement>('#grew')!;
 const tips = new Tips(document.querySelector('#tips')!, document.querySelector('#mouse')!);
 const thumbs = new Thumbs(document.querySelector('#stick')!, dash);
 /** Where in the sea the player last grew. */
 const grewAt = { x: 0, y: 0 };
+/** How long the fish in the corner is. */
+let shown = 0;
 const input = new Input(canvas, dash, matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys');
 
 document.querySelector('#pause-title')!.append(lettering('Paused'));
@@ -57,12 +59,13 @@ function playAgain() {
   game = new Game(startHour);
   game.resize(view.w - 1, view.h - 1);
   end.hidden = true;
+  shown = 0;
 }
 restart.onclick = playAgain;
 
 function setPaused(on: boolean) {
   // Before the first stroke and after the last there is nothing to pause.
-  if (on && (!game.elapsed || game.killedBy)) return;
+  if (on && (!game.elapsed || game.over)) return;
   paused = on;
   pauseMenu.hidden = !on;
   if (on) resume.focus({ preventScroll: true });
@@ -98,23 +101,23 @@ function updateHud() {
   const { player, killedBy, elapsed, camera } = game;
   document.documentElement.classList.toggle('night', game.night > .5);
   backs[0].classList.toggle('gone', elapsed > 0);
-  hint.classList.toggle('gone', elapsed > 3 || !!killedBy);
-  if (count.textContent !== String(player.eaten)) {
-    count.textContent = String(player.eaten);
-    const by = player.length - Number(length.textContent);
-    length.textContent = String(player.length);
-    if (by > 0) showGrowth(by);
+  goal.classList.toggle('big', elapsed < 1.5 && !game.over);
+  if (shown !== player.length) {
+    if (shown && player.length > START_LENGTH) showGrowth(player.length - shown);
+    shown = player.length;
+    goal.replaceChildren(goalPicture(shown, bestRun().length));
   }
-  tips.update(Math.round(player.x - camera.x) / ratio, Math.round(player.y - camera.y) / ratio, input.brand, elapsed, player.dashing, !!killedBy);
+  tips.update(Math.round(player.x - camera.x) / ratio, Math.round(player.y - camera.y) / ratio, input.brand, elapsed, player.dashing, game.over);
   const left = Math.round(grewAt.x - camera.x) - 16, top = Math.round(grewAt.y - camera.y) - 11;
   grew.style.transform = `translate(${left / ratio}px, ${top / ratio}px)`;
   const stamina = Math.floor(player.stamina);
   if (meter.getAttribute('aria-valuenow') !== String(stamina)) meter.setAttribute('aria-valuenow', String(stamina));
-  if (killedBy && end.hidden) {
-    document.querySelector('#cause')!.textContent = 'Caught by a' + (/^[aeiou]/.test(killedBy) ? 'n ' : ' ') + killedBy;
-    document.querySelector('#total')!.textContent = player.eaten + ' eaten';
-    document.querySelector('#size')!.textContent = player.length + ' cm';
-    document.querySelector('#time')!.textContent = Math.floor(elapsed / 60) + ':' + String(Math.floor(elapsed % 60)).padStart(2, '0');
+  if (game.over && end.hidden) {
+    const was = bestRun().length, best = record(player.length, elapsed, game.won), score = document.querySelector('#score')!;
+    document.querySelector('#cause')!.textContent = game.won ? 'Ate the hammerhead' : 'Caught by a' + (/^[aeiou]/.test(killedBy) ? 'n ' : ' ') + killedBy;
+    document.querySelector('#reached')!.replaceChildren(goalPicture(player.length, was, game.won));
+    score.textContent = game.won ? Math.floor(elapsed / 60) + ':' + String(Math.floor(elapsed % 60)).padStart(2, '0') : player.length + ' cm';
+    score.classList.toggle('best', best && (game.won || player.length > START_LENGTH));
     end.hidden = false;
     jaw.bite();
     restart.focus({ preventScroll: true });
@@ -134,7 +137,7 @@ function play(dt: number) {
   }
   updateHud();
   render();
-  if (!game.killedBy) warmTerrain(view.cx, view.cy, view.w, view.h);
+  if (!game.over) warmTerrain(view.cx, view.cy, view.w, view.h);
 }
 
 // One loop for the whole visit. It idles in the menus, where a controller still has to be read.
@@ -147,8 +150,8 @@ function frame(now: number) {
   if (document.body.dataset.device !== input.device) document.body.dataset.device = input.device;
   // While swimming nothing leads out: a slip of the finger would end the run.
   const leaving = input.pressed('back') || (input.pressed('confirm') && document.activeElement?.matches('.back'));
-  if (leaving && (game.killedBy || paused || !game.elapsed)) goBack();
-  else if (game.killedBy) {
+  if (leaving && (game.over || paused || !game.elapsed)) goBack();
+  else if (game.over) {
     jaw.tick(dt);
     if (input.pressed('restart', 'confirm')) playAgain();
   } else if (paused) {
@@ -157,7 +160,7 @@ function frame(now: number) {
     if (input.pressed('pause') || input.lost) setPaused(true);
     if (!paused) play(dt);
   }
-  thumbs.tick(dt, 1 / ratio, input, game.player, !paused && !game.killedBy, game.night > .5);
+  thumbs.tick(dt, 1 / ratio, input, game.player, !paused && !game.over, game.night > .5);
   input.drop();
 }
 requestAnimationFrame(frame);
