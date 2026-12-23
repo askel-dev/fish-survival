@@ -111,7 +111,6 @@ const CROWN = ['#.....#.....#', '##...###...##', '###.#####.###', '#############
 const LETTER_P = ['......', '#####.', '##..##', '##..##', '##..##', '#####.', '##....', '##....', '##....'], ONE_ = ['.....', '..##.', '.###.', '####.', '..##.', '..##.', '..##.', '..##.', '#####'], TWO_ = ['......', '.####.', '##..##', '....##', '..###.', '.##...', '##....', '##...#', '######'];
 const JAWS = ['.#############.', '###############', '#.#.#.#.#.#.#.#', '#.#...#.#...#.#', '#.............#', '#...#.....#...#', '#.#.#.#.#.#.#.#', '###############', '.#############.'];
 const AGAIN = ['....#####..#.', '..#########.#', '.###.....####', '.##.....#####', '##...........', '##...........', '##.........##', '.##.......##.', '.###.....###.', '..#########..', '....#####....'];
-const BACK = ['.....#.........', '...###.........', '.#####.........', '###############', '###############', '.#####.........', '...###.........', '.....#.........'];
 const SPEAKER = ['....##.......', '...###....#..', '..####..#..#.', '######..#..##', '######..#..##', '######..#..##', '..####..#..#.', '...###....#..', '....##.......'], HUSHED = ['....##.......', '...###.......', '..####.#...#.', '######..#.#..', '######...#...', '######..#.#..', '..####.#...#.', '...###.......', '....##.......'];
 const ON = ['##.......', '####.....', '######...', '########.', '#########', '########.', '######...', '####.....', '##.......'];
 /** Such a map drawn with a line round it: `at` gives the colour of each of its pixels. */
@@ -537,7 +536,7 @@ export class RoundUi {
       else if (won) this.after(.35 + most * step, () => line.classList.add('lost'));
       return line;
     });
-    const last = el('picks', this.pick('again', plain(AGAIN, ''), holders.map(goOf)), this.pick('back', plain(BACK, ''), holders.map(backOf)));
+    const last = el('picks', this.pick('again', plain(AGAIN, ''), holders.map(goOf)), this.pick('back', prompt('back'), holders.map(backOf)));
     this.news.className = `news result ${won ? '' : 'draw'}`;
     this.grow(228, 150);
     this.news.replaceChildren(rows[0], ...(won ? [] : [el('same', mapped(['############', '############', '............', '............', '############', '############'], 'A draw', () => P.foam[2]))]), rows[1], last);
@@ -577,7 +576,7 @@ export class RoundUi {
     const bars = lettering('ll');
     bars.role = 'img'; bars.ariaLabel = 'Paused'; bars.ariaHidden = 'false';
     const on = new Map((['fish', 'hunter'] as const).map(s => (holders[s].kind === 'pad' ? ['pad', prompt('start', holders[s].brand)] : ['keys', cap('KeyP', 'P')]) as [string, HTMLElement]));
-    this.news.replaceChildren(bars, el('picks', this.pick('on', plain(ON, ''), [...on.values()]), this.pick('back', plain(BACK, ''), [holders.hunter, holders.fish].sort((a, b) => a.n - b.n).map(backOf))));
+    this.news.replaceChildren(bars, el('picks', this.pick('on', plain(ON, ''), [...on.values()]), this.pick('back', prompt('back'), [holders.hunter, holders.fish].sort((a, b) => a.n - b.n).map(backOf))));
   }
 
   /** On again, from where it was. */

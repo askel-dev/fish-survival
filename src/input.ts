@@ -3,14 +3,14 @@ import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
 
 export type Device = 'keys' | 'touch' | 'pad';
-type Press = 'pause' | 'restart' | 'confirm';
+type Press = 'pause' | 'restart' | 'confirm' | 'back';
 
 const DASH_KEYS = ['Space', 'ShiftLeft', 'ShiftRight'];
-const KEY_PRESSES: Readonly<Record<string, Press>> = { KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm' };
+const KEY_PRESSES: Readonly<Record<string, Press>> = { KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm', KeyQ: 'back', Backspace: 'back' };
 
 // Button numbers of the browser's "standard" gamepad layout.
 export const DASH_BUTTONS = [0, 5, 7]; // A or Cross, the right bumper, the right trigger.
-export const START = 9;
+export const EAST = 1, START = 9;
 const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const DEAD_ZONE = .2;
 
@@ -46,7 +46,7 @@ export class Input {
   private dashPointer: number | null = null;
   /** A dash tapped since the last frame, even if it was let go again before this one. */
   private dashQueued = false;
-  private readonly pad = { x: 0, y: 0, dash: false, start: false, connected: false };
+  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, connected: false };
   /** A dash button held through a restart does nothing until it is let go. */
   private padHeld = false;
 
@@ -91,9 +91,9 @@ export class Input {
 
   /** Reads the controllers, which send no events for their sticks and buttons. */
   poll(): void {
-    const { pad } = this, before = { dash: pad.dash, start: pad.start, connected: pad.connected };
+    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, connected: pad.connected };
     pad.x = pad.y = 0;
-    pad.dash = pad.start = pad.connected = false;
+    pad.dash = pad.start = pad.back = pad.connected = false;
     let reach = 0;
     for (const p of navigator.getGamepads?.() ?? []) {
       const read = p && readPad(p);
@@ -101,15 +101,17 @@ export class Input {
       pad.connected = true;
       const down = (i: number) => p.buttons[i]?.pressed ?? false;
       const far = Math.hypot(read.x, read.y);
-      if (far || DASH_BUTTONS.some(down) || down(START)) this.brand = brandOf(p.id);
+      if (far || DASH_BUTTONS.some(down) || down(START) || down(EAST)) this.brand = brandOf(p.id);
       if (far > reach) { reach = far; pad.x = read.x; pad.y = read.y; }
       pad.dash ||= DASH_BUTTONS.some(down);
       pad.start ||= down(START);
+      pad.back ||= down(EAST);
     }
-    if (reach || pad.dash || pad.start) this.device = 'pad';
+    if (reach || pad.dash || pad.start || pad.back) this.device = 'pad';
     if (!pad.dash) this.padHeld = false;
     else if (!before.dash) this.dashQueued = true;
     if (pad.start && !before.start) this.presses.add('pause').add('confirm');
+    if (pad.back && !before.back) this.presses.add('back');
     // A controller that dies mid-swim stops the game, not the fish.
     if (before.connected && !pad.connected && this.device === 'pad') this.lost = true;
   }

@@ -1,4 +1,4 @@
-import { DASH_BUTTONS, START, readPad, type PadRead } from './input';
+import { DASH_BUTTONS, EAST, START, readPad, type PadRead } from './input';
 import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
 
@@ -17,7 +17,6 @@ const HALVES = {
 const KEYS = new Map<string, readonly [SeatId, SeatPress]>(
   (['left', 'right'] as const).flatMap(half => Object.entries(HALVES[half]).map(([code, what]) => [code, [half, what]] as const)));
 const PAUSE = ['KeyP', 'Escape'];
-const EAST = 1;
 /** How far a stick goes over before it counts as a press in a menu, and how far back before it can be one again. */
 const OVER = .5, BACK = .3;
 

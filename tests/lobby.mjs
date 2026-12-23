@@ -7,7 +7,7 @@ export async function testLobby(load) {
   const all = ['left', 'right', 'pad0', 'pad1'].map(seat);
   let j;
   /** Who is where, as `left:-1*` for a ready hunter on the left half. */
-  const now = () => j.players.map(p => `${p.n}${p.seat}:${p.side}${p.ready ? '*' : ''}`).join(' ');
+  const now = () => j.players.map(p => `${p.n}${p.seat}:${p.alone ? 'alone' : p.side}${p.ready ? '*' : ''}`).join(' ');
   /** One frame with these pressed, written `seat what`. */
   const frame = (presses = [], seats = all) => j.read({ all: seats, pressed: (id, what) => presses.includes(`${id} ${what}`) }).map(d => `${d.n} ${d.what}`);
   const after = (...presses) => { j = new Joining(); for (const p of presses) frame([p].flat()); return now(); };
@@ -27,7 +27,7 @@ export async function testLobby(load) {
   assert.equal(after('left go', 'left right'), '1left:1');
   assert.equal(after('left go', 'left left', 'left left'), '1left:-1', 'swam off the edge');
   assert.equal(after('left go', 'left left', 'left right'), '1left:0');
-  assert.equal(after('left go', 'left up', 'left down'), '1left:0');
+  assert.equal(after('left go', 'left up'), '1left:0');
   after('left go'); assert.deepEqual(frame(['left go']), ['1 no'], 'ready with nobody picked'); assert.equal(now(), '1left:0');
 
   // A taken side: a swap, unless whoever is there has settled.
@@ -46,6 +46,20 @@ export async function testLobby(load) {
   assert.deepEqual(frame(['left back']), ['1 leave']); assert.equal(now(), '');
   assert.equal(after('left go', 'left left', 'left go', 'left go'), '1left:-1', 'go did not take ready back');
   assert.equal(after('left go', ['left left', 'left go']), '1left:-1*');
+
+  // Alone: down there, and ready. Company calls it off, until then.
+  assert.equal(after('left go', 'left down'), '1left:alone'); assert.equal(j.solo, null, 'went off before they were ready');
+  assert.deepEqual(frame(['left go']), ['1 ready']); assert.equal(j.solo, 'left'); assert.equal(j.start, null);
+  assert.deepEqual(frame(['left back', 'right go']), [], 'a press after going off alone called it off'); assert.equal(j.solo, 'left');
+  j.again(); frame(); assert.equal(j.solo, null, 'off alone again right after coming back'); assert.equal(now(), '1left:alone');
+  assert.equal(after('left go', 'left down', 'left up'), '1left:0');
+  assert.equal(after('left go', 'left down', 'left left'), '1left:-1');
+  assert.equal(after('left go', 'left right', 'left down', 'left right'), '1left:1');
+  assert.equal(after('left go', 'left down', 'left back'), '1left:0');
+  assert.equal(after('left go', 'left down', 'left back', 'left back'), '');
+  assert.equal(after('left go', ['left left', 'left down']), '1left:-1', 'a stick pushed askew went down');
+  assert.equal(after('left go', 'left down', 'right go'), '1left:0 2right:0', 'still alone with company');
+  assert.equal(after('left go', 'right go', 'left down'), '1left:0 2right:0', 'alone with somebody there');
 
   // Off they go: only with both there, both ready.
   after('left go', 'left left', 'left go'); assert.equal(j.start, null, 'started alone');
@@ -76,15 +90,16 @@ export async function testLobby(load) {
   // Whatever they press, no two share a side or a number, and nobody is ready in the middle.
   let seed = 7;
   const pick = list => list[(seed = Math.imul(seed, 1103515245) + 12345 >>> 0) % 65536 % list.length];
-  let starts = 0;
+  let starts = 0, solos = 0;
   j = new Joining();
   for (let i = 0; i < 20000; i++) {
-    frame([1, 2].map(() => `${pick(all).id} ${pick(['left', 'right', 'go', 'go', 'back'])}`), pick([all, all, all, all, all, all, without]));
+    frame([1, 2].map(() => `${pick(all).id} ${pick(['left', 'right', 'down', 'go', 'go', 'back'])}`), pick([all, all, all, all, all, all, without]));
     const [a, b] = j.players;
-    assert.ok(j.players.length <= 2 && j.players.every(p => p.side || !p.ready) && (!b || (a.n !== b.n && a.seat !== b.seat && (!a.side || a.side !== b.side))), now());
+    assert.ok(j.players.length <= 2 && j.players.every(p => (p.side || p.alone || !p.ready) && !(p.alone && (p.side || b))) && (!b || (a.n !== b.n && a.seat !== b.seat && (!a.side || a.side !== b.side))), now());
     if (j.start) { starts++; j.again(); }
+    if (j.solo) { solos++; j.again(); }
   }
-  assert.ok(starts > 50, `only ${starts} starts`);
+  assert.ok(starts > 50 && solos > 50, `only ${starts} starts and ${solos} alone`);
 
   // With the real controls: two on one keyboard, and a controller taking over from one of them.
   const page = new EventTarget(), seats = new Seats(page);
@@ -116,5 +131,5 @@ export async function testLobby(load) {
   } finally {
     if (real) Object.defineProperty(navigator, 'getGamepads', real); else delete navigator.getGamepads;
   }
-  console.log('Passed joining, sides, getting ready and lost controllers.');
+  console.log('Passed joining, sides, playing alone, getting ready and lost controllers.');
 }

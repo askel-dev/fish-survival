@@ -8,7 +8,7 @@ Two players, one computer. One is the orange fish and eats as much as it can bef
 
 ## Two players
 
-Press your dash to join, pick a side and press it again when you’re ready.
+Press your dash to join, pick a side and press it again when you’re ready. Nobody to play with? Press down instead of picking a side.
 
 | Action | Left half of the keyboard | Right half | Controller |
 | --- | --- | --- | --- |
@@ -31,6 +31,7 @@ You’re the orange fish. Your first movement starts the clock. Aim your nose at
 | Dash | Space or Shift | Tap Dash on touchscreens | A / ✕, right bumper or trigger |
 | Pause | P or Escape | | Start |
 | Restart | R or Enter | Select **Swim again** | Start |
+| Back to the start | Q or Backspace | Select the arrow | B / ○ |
 
 The game also pauses when you switch away or your controller disconnects.
 

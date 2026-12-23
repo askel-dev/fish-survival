@@ -21,7 +21,7 @@ export async function testInput(load) {
   const frame = () => {
     input.poll();
     const s = input.steering((x, y) => ({ x: x - 100, y: y - 100 }));
-    const pressed = ['pause', 'restart', 'confirm'].filter(p => input.pressed(p)), { lost } = input;
+    const pressed = ['pause', 'restart', 'confirm', 'back'].filter(p => input.pressed(p)), { lost } = input;
     input.drop();
     return { ...s, pressed, lost };
   };
@@ -40,6 +40,8 @@ export async function testInput(load) {
     assert.ok(space.defaultPrevented && key('keyup', 'Space').defaultPrevented, 'dash can click a focused button');
     key('keydown', 'KeyR'); assert.deepEqual(frame().pressed, ['restart']);
     key('keydown', 'Escape'); assert.deepEqual(frame().pressed, ['pause']);
+    key('keydown', 'KeyQ'); assert.deepEqual(frame().pressed, ['back']);
+    key('keydown', 'Backspace'); assert.deepEqual(frame().pressed, ['back']);
     key('keydown', 'Escape', { repeat: true }); assert.deepEqual(frame().pressed, []);
     key('keydown', 'ShiftLeft'); input.clear();
     assert.ok(!frame().fast, 'a held key leaked into the next run');
@@ -71,6 +73,9 @@ export async function testInput(load) {
     pads = [pad([0, 0], [9])];
     assert.deepEqual(frame().pressed, ['pause', 'confirm']);
     assert.deepEqual(frame().pressed, [], 'holding Start pressed it again');
+    pads = [pad([0, 0], [1])];
+    assert.deepEqual(frame().pressed, ['back']);
+    assert.deepEqual(frame().pressed, [], 'holding B pressed it again');
     pads = [pad([0, 0], [0])]; frame(); input.clear();
     assert.ok(!frame().fast, 'a held dash button leaked into the next run');
     pads = [pad()]; frame();

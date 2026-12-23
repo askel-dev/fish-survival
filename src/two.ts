@@ -107,8 +107,9 @@ function turnTo(what: () => void): void {
   sound.jaw();
   ui.swallow(() => { busy = false; what(); });
 }
-/** Both are ready. */
+/** Both are ready, or the one who plays alone. That game has its own page. */
 function begin(): void {
+  if (lobby.solo) { turnTo(() => { lobby.close(); location.assign('one.html'); }); return; }
   const start = lobby.start!, { players } = lobby, all = seats.all;
   const hold = (n: 1 | 2): Hands => { const { seat } = players.find(p => p.n === n)!, { kind, brand } = all.find(s => s.id === seat)!; return { n, seat, kind, brand }; };
   hands = [hold(1), hold(2)];
@@ -201,6 +202,8 @@ function waits(): boolean {
 const leave = (): void => { if (swimming() && !busy) { if (!paused) pause(true); } else away = true; };
 addEventListener('blur', leave);
 addEventListener('focus', () => { away = false; });
+// A browser may keep this page as it was left for the game for one, and show it again.
+addEventListener('pageshow', e => { if (e.persisted && phase === 'lobby') { seats.clear(); lobby.open(); } });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) leave();
   sound.silence(document.hidden || paused);
@@ -317,7 +320,7 @@ function join(dt: number): void {
   lobby.tick(dt);
   for (const { what } of lobby.events) if (what === 'join') sound.join(); else if (what === 'ready') sound.ready();
   // Their animals surge ahead first.
-  if (!lobby.start) off = 0; else if (off < .45 && (off += dt) >= .45) begin();
+  if (!lobby.start && !lobby.solo) off = 0; else if (off < .45 && (off += dt) >= .45) begin();
   sound.sea(0, 0);
   backdrop.tick(dt, lobby.stands, innerWidth / u, innerHeight / u, false);
   backdrop.draw(view, lobby.stands, u, NOON);

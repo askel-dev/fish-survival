@@ -95,6 +95,13 @@ button:hover { filter: brightness(1.2); }
 button:active { translate: 0 var(--u); }
 button:focus-visible { outline: none; border-image-source: url(./pill-on.svg); }
 #dash { position: fixed; right: var(--edge); bottom: var(--floor); min-width: 64px; min-height: 64px; padding-inline: calc(8 * var(--u)); }
+/* Back to where players join: in the corner until the first stroke, then only in the menus. */
+.picks { display: flex; gap: calc(6 * var(--u)); }
+.back { padding-inline: calc(9 * var(--u)); }
+body > .back { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); right: var(--edge); transition: opacity .3s, visibility .3s; }
+body > .back.gone { opacity: 0; visibility: hidden; }
+/* With only a touchscreen there is no game for two to go back to (index.html). */
+@media (hover: none) and (pointer: coarse) { .back { display: none; } }
 /* The keys round the fish: each is set off from its middle by whole art pixels. */
 #tips, #mouse { position: fixed; top: 0; left: 0; pointer-events: none; }
 #tips div { position: absolute; display: flex; align-items: center; gap: calc(3 * var(--u)); transition: opacity .3s; }

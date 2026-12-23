@@ -66,6 +66,12 @@ function setPaused(on: boolean) {
   if (on) resume.focus({ preventScroll: true });
 }
 resume.onclick = () => setPaused(false);
+
+/** To the page where two players join, unless a touchscreen is all there is. */
+const twoCanPlay = !matchMedia('(hover: none) and (pointer: coarse)').matches;
+function goBack() { if (twoCanPlay) location.assign('index.html'); }
+const backs = document.querySelectorAll<HTMLButtonElement>('.back');
+for (const b of backs) b.onclick = goBack;
 addEventListener('blur', () => setPaused(true));
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 
@@ -89,6 +95,7 @@ function showGrowth(by: number) {
 function updateHud() {
   const { player, killedBy, elapsed, camera } = game;
   document.documentElement.classList.toggle('night', game.night > .5);
+  backs[0].classList.toggle('gone', elapsed > 0);
   hint.classList.toggle('gone', elapsed > 3 || !!killedBy);
   if (count.textContent !== String(player.eaten)) {
     count.textContent = String(player.eaten);
@@ -136,7 +143,10 @@ function frame(now: number) {
   last = now;
   input.poll();
   if (document.body.dataset.device !== input.device) document.body.dataset.device = input.device;
-  if (game.killedBy) {
+  // While swimming nothing leads out: a slip of the finger would end the run.
+  const leaving = input.pressed('back') || (input.pressed('confirm') && document.activeElement?.matches('.back'));
+  if (leaving && (game.killedBy || paused || !game.elapsed)) goBack();
+  else if (game.killedBy) {
     jaw.tick(dt);
     if (input.pressed('restart', 'confirm')) playAgain();
   } else if (paused) {

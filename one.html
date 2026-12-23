@@ -29,11 +29,15 @@
     <div class="pad dash"><i data-prompt="south"></i><i class="bubble"></i></div>
   </div>
   <div id="mouse" aria-hidden="true"><i data-prompt="mouse"></i></div>
+  <button class="back" aria-label="Back to the start"><i data-prompt="back"></i><kbd class="keys" data-key="KeyQ">Q</kbd><i class="pad" data-prompt="east"></i></button>
   <button id="dash" class="touch">Dash</button>
   <div id="paused" class="veil" hidden>
     <section role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h1 id="pause-title"><span class="unseen">Paused</span></h1>
-      <button id="resume">Keep swimming <kbd class="keys" data-key="KeyP">P</kbd><i class="pad" data-prompt="start"></i></button>
+      <div class="picks">
+        <button id="resume">Keep swimming <kbd class="keys" data-key="KeyP">P</kbd><i class="pad" data-prompt="start"></i></button>
+        <button class="back" aria-label="Back to the start"><i data-prompt="back"></i><kbd class="keys" data-key="KeyQ">Q</kbd><i class="pad" data-prompt="east"></i></button>
+      </div>
     </section>
   </div>
   <div id="end" class="veil" hidden>
@@ -46,7 +50,10 @@
         <div><dt class="unseen">Fish eaten</dt><dd id="total"></dd></div>
         <div><dt class="unseen">Survived</dt><dd id="time"></dd></div>
       </dl>
-      <button id="restart">Swim again <kbd class="keys" data-key="KeyR">R</kbd><i class="pad" data-prompt="start"></i></button>
+      <div class="picks">
+        <button id="restart">Swim again <kbd class="keys" data-key="KeyR">R</kbd><i class="pad" data-prompt="start"></i></button>
+        <button class="back" aria-label="Back to the start"><i data-prompt="back"></i><kbd class="keys" data-key="KeyQ">Q</kbd><i class="pad" data-prompt="east"></i></button>
+      </div>
     </section>
   </div>
   <script type="module" src="/src/main.ts"></script>

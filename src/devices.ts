@@ -73,17 +73,18 @@ export function controller(brand: Brand): HTMLCanvasElement {
 const PALE = P.birch[4];
 
 /** A keycap with an arrow on it, the way an arrow key has. */
-export function arrow(way: 'left' | 'right'): HTMLElement {
+export function arrow(way: 'left' | 'right' | 'down'): HTMLElement {
   const cap = document.createElement('kbd');
-  cap.dataset.key = way === 'left' ? 'ArrowLeft' : 'ArrowRight';
-  cap.append(picture(7, 11, way, (x, y) => { const i = way === 'left' ? x : 6 - x, j = Math.abs(y - 5); return j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0; }));
+  cap.dataset.key = { left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown' }[way];
+  cap.append(picture(7, 11, way, (x, y) => { const i = way === 'left' ? x : way === 'right' ? 6 - x : 8 - y, j = way === 'down' ? Math.abs(x - 3) : Math.abs(y - 5); if (i < 0 || i > 6) return 0; return j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0; }));
   cap.style.lineHeight = '0';
   return cap;
 }
 
 /** A thumb's push on a stick, one way. */
-export function push(way: 'left' | 'right'): HTMLCanvasElement {
-  return picture(17, 17, `Stick ${way}`, (x, y) => {
+export function push(way: 'left' | 'right' | 'down'): HTMLCanvasElement {
+  return picture(17, 17, `Stick ${way}`, (a, b) => {
+    const [x, y] = way === 'down' ? [16 - b, a] : [a, b];
     const i = way === 'right' ? x : 16 - x, d = Math.hypot(i - 6, y - 8), c = Math.hypot(i - 8, y - 8);
     if (i >= 13) { const j = Math.abs(y - 8), k = 16 - i; return j < k ? PALE : j <= k + 1 ? LINE : 0; }
     if (c <= 3.6) return c > 2.6 ? P.rock[4] : P.rock[3];

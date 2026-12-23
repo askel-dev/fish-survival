@@ -54,7 +54,7 @@ requestAnimationFrame(function frame(now) {
   last = now;
   seats.poll();
   lobby.tick(dt);
-  if (lobby.start) {
+  if (lobby.start || lobby.solo) {
     gone += dt;
     if (gone > .7) lobby.close();
     if (gone > 1.7) { gone = 0; lobby.open(); }

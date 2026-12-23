@@ -3,10 +3,10 @@ import { P } from './palette';
 
 /*
  * What to press, drawn as the thing itself: a controller's button as it looks on that make of controller, its stick,
- * a mouse. Keycaps are plain `kbd` elements (hud.css), since they hold text.
+ * a mouse, and the arrow back to the start. Keycaps are plain `kbd` elements (hud.css), since they hold text.
  */
 export type Brand = 'xbox' | 'playstation' | 'nintendo';
-export type Prompt = 'south' | 'east' | 'start' | 'stick' | 'mouse';
+export type Prompt = 'south' | 'east' | 'start' | 'stick' | 'mouse' | 'back';
 
 /** The make of a controller by the name the browser gives it. Those of other makers mostly copy the Xbox one. */
 export const brandOf = (id: string): Brand =>
@@ -80,9 +80,17 @@ function mouse(): HTMLCanvasElement {
   return picture(13, 17, 'Left mouse button', (x, y) => key[rows[y][x]] ?? 0);
 }
 
+const BACK = ['.....#.........', '...###.........', '.#####.........', '###############', '###############', '.#####.........', '...###.........', '.....#.........'];
+/** Out of here, back to where the players join. Whatever it is on has the name. */
+function back(): HTMLCanvasElement {
+  const on = (x: number, y: number) => BACK[y]?.[x] === '#', near = [-1, 0, 1];
+  return picture(17, 10, '', (x, y) => (on(x - 1, y - 1) ? P.foam[2] : near.some(j => near.some(i => on(x - 1 + i, y - 1 + j))) ? LINE : 0));
+}
+
 export function prompt(what: Prompt, brand: Brand = 'xbox'): HTMLCanvasElement {
   if (what === 'stick') return stick();
   if (what === 'mouse') return mouse();
+  if (what === 'back') return back();
   return button(LOOKS[brand][what], NAMES[brand][(['south', 'east', 'start'] as const).indexOf(what)]);
 }
 
