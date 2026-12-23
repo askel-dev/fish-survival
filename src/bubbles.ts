@@ -2,13 +2,13 @@ import { hash } from './grid';
 import { depthOf } from './ground';
 import { tableAt } from './map';
 import { P } from './palette';
-import type { View } from './view';
+import type { Painter } from './painter';
 
 const CELL = 30;
 /** Whether bubbles come up at a patch, once it has been asked. Only off the foot of a reef's wall: over dark water they show, over coral they don't. */
 const vents = new Map<number, boolean>();
 /** Bubbles off the reef, a few in a string, growing as they come up, that end as a ring no wider than a hand. */
-export function bubbles(v: View, t: number, skin: boolean): void {
+export function bubbles(v: Painter, t: number, skin: boolean): void {
   // Include vents just beyond the edges whose rising bubbles can drift into view.
   const left = Math.floor((v.cx - 6) / CELL), top = Math.floor((v.cy - 2) / CELL);
   for (let cy = top; cy * CELL < v.cy + v.h + 15; cy++) for (let cx = left; cx * CELL < v.cx + v.w + 4; cx++) {

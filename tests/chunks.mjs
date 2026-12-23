@@ -3,12 +3,9 @@ import assert from 'node:assert/strict';
 export async function testChunks(load) {
   const { CHUNK, Chunks } = await load('chunks');
   const { TILE, depthOf, tileAt, kept, warmTerrain } = await load('ground');
-  const { View } = await load('view');
-  const { envAt } = await load('light');
-  const { scenery } = await load('scene');
+  const { Ground } = await load('card-ground');
   const { Scenery } = await load('visibility');
   const { sprite } = await load('kit');
-  const { aglow } = await load('glow');
   const { WORLD } = await load('map');
 
   const box = (x0, y0, w, h) => ({ x0, y0, x1: x0 + w, y1: y0 + h });
@@ -24,59 +21,31 @@ export async function testChunks(load) {
   assert.deepEqual(grid.visible(box(5, 6, 1, 1)), ['wide']);
   assert.deepEqual(grid.visible(box(0, 0, 0, 1)), []);
 
-  // A collision lookup must not paint terrain. Exactly the visible pixels change as the camera moves.
-  const x = WORLD.x1 - CHUNK, y = WORLD.y1 - CHUNK;
+  // A collision lookup must not paint terrain. The card is sent the tiles in view, painted, each once, and no more of the rest than are ready.
+  const x = WORLD.x1 - CHUNK, y = WORLD.y1 - CHUNK, sent = [];
   depthOf(x, y);
-  const tile = tileAt(x, y);
+  const tile = tileAt(x, y), before = kept().tiles;
   assert.ok(tile.col.every(c => c === 0));
-  const env = envAt(13), tiny = new View(2, 2), before = kept().tiles;
-  tiny.begin(x + TILE - 2, y + TILE - 2, env);
+  const gl = new Proxy({}, { get: (_, name) => (name === 'texSubImage2D' ? (_w, _l, i, j) => sent.push(i + ',' + j) : /^[A-Z]/.test(name) ? 1 : () => ({})) });
+  const ground = new Ground(gl, 64, 64), look = (cx, cy) => { sent.length = 0; ground.show(cx, cy, 2, 2); return new Set(sent).size; };
+  assert.equal(look(x + TILE - 2, y + TILE - 2), 1);
   assert.equal(kept().tiles, before, 'loaded the next tile at an exclusive edge');
-  assert.equal(tile.col.filter(Boolean).length, 4);
-  tiny.begin(x + TILE - 1, y + TILE - 1, env);
+  assert.ok(tile.col.every(Boolean), 'sent a tile with holes in it');
+  assert.equal(look(x + TILE - 1, y + TILE - 1), 3);
   assert.equal(kept().tiles, before + 3);
-  assert.equal(tileAt(x + TILE, y + TILE).col.filter(Boolean).length, 1);
-  assert.equal(tile.col.filter(Boolean).length, 4);
+  assert.equal(look(x + TILE - 1, y + TILE - 1), 0, 'sent what the card has already');
 
   const size = kept().tiles;
   warmTerrain(x, y, TILE, TILE);
   assert.equal(kept().tiles, size + 1);
   assert.ok(tileAt(x - TILE, y - TILE).col.every(c => c === 0), 'painted a neighbouring tile');
 
-  const tower = { x: 120, y: 120, s: sprite(5, 40, 2, 39), mirror: true };
-  const coral = sprite(3, 3);
-  coral.px.fill(0xffffffff);
-  const scene = new Scenery([tower], [{ x: 121, y: 131, s: aglow(coral) }], []);
-  const edge = box(128, 128, 16, 16);
-  assert.deepEqual(scene.bodies.visible(edge), []);
+  // Of what is reflected and what is lit, a view asks for all that reaches into it, however far off it stands.
+  const tower = { x: 120, y: 120, s: sprite(5, 40, 2, 39), mirror: true }, dry = { ...tower, mirror: false }, lamp = { x: 200, y: 100, r: 40 };
+  const scene = new Scenery([tower, dry], [], [lamp]);
   assert.deepEqual(scene.mirrors.visible(box(119, 129, 2, 2)), [tower]);
-  let shadows = 0, halos = 0;
-  const spy = {
-    env: envAt(22), halo() { halos++; }, castShadow() { shadows++; },
-    underSprite() { assert.fail('an offscreen coral was drawn'); },
-  };
-  scene.castShadows(spy, edge, 0, envAt(5.6));
-  assert.equal(shadows, 0);
-  scene.castShadows(spy, edge, 0, envAt(19.6));
-  assert.equal(shadows, 1);
-  scene.drawBed(spy, edge, 0);
-  assert.equal(halos, 1);
-
-  // Compare clipped seabeds with drawing every bed, including large sprites anchored outside the camera.
-  const all = scenery.beds.visible(WORLD);
-  for (const [cx, cy] of [[500, 512], [950, 320], [767, 1100], [768, 1100], [769, 1100]]) {
-    const v = new View(186, 129), ref = new View(v.w, v.h);
-    v.begin(cx, cy, env);
-    ref.begin(cx, cy, env);
-    const view = box(cx, cy, v.w, v.h);
-    assert.ok(scenery.beds.visible(view).length < all.length);
-    scenery.drawBed(v, view, 1);
-    for (const b of all) {
-      const s = typeof b.s === 'function' ? b.s(1) : b.s;
-      ref.underSprite(s, b.x, b.y, b.deep ?? 40, b.sway ?? 0, 1, b.tuck);
-    }
-    assert.deepEqual(v.c, ref.c);
-    assert.deepEqual(v.z, ref.z);
-  }
-  console.log('Passed chunk boundaries, visible terrain, layering, shadows, reflections and glow.');
+  assert.deepEqual(scene.mirrors.visible(box(119, 110, 2, 8)), []);
+  assert.deepEqual(scene.lamps.visible(box(238, 100, 2, 2)), [lamp]);
+  assert.deepEqual(scene.lamps.visible(box(244, 100, 2, 2)), []);
+  console.log('Passed chunk boundaries, the ground the card is sent, reflections and lamps.');
 }

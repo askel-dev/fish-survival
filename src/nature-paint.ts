@@ -73,7 +73,8 @@ export class Paint {
         const i = y * w + x, m = mat[i];
         if (m < 0 || (only !== undefined && m !== only)) continue;
         let same = 0, sum = 0, count = 0;
-        for (const j of [i - 1, i + 1, i - w, i + w]) if (mat[j] === m) { count++; sum += was[j]; if (was[j] === was[i]) same++; }
+        const look = (j: number) => { if (mat[j] === m) { count++; sum += was[j]; if (was[j] === was[i]) same++; } };
+        look(i - 1); look(i + 1); look(i - w); look(i + w);
         if (count > 1 && !same) tone[i] = Math.round(sum / count);
       }
     }
@@ -83,8 +84,7 @@ export class Paint {
     const { w, h, mat, tone } = this, was = mat.slice();
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x;
-      const near = (dx: number, dy: number) => (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h ? was[i + dy * w + dx] : -1);
-      const round = [near(-1, 0), near(1, 0), near(0, -1), near(0, 1)], n = round.filter(k => k === m).length;
+      const n = +(x > 0 && was[i - 1] === m) + +(x + 1 < w && was[i + 1] === m) + +(y > 0 && was[i - w] === m) + +(y + 1 < h && was[i + w] === m);
       if (was[i] === m && n === 0) mat[i] = -1;
       if (was[i] < 0 && n === 4) { mat[i] = m; tone[i] = tone[i - 1]; }
     }
@@ -128,9 +128,9 @@ const L = [-.5, -.74, .45];
  * stands before it. `whole` is the crown's own middle and size, so the clumps on its lit side are lighter too.
  */
 export function crown(p: Paint, r: () => number, m: number, clumps: readonly Clump[], o: {
-  whole: Clump; dabs: readonly Dab[]; gap?: number; contrast?: number; base?: number; most?: number; share?: number; least?: number; crease?: number;
+  whole: Clump; dabs: readonly Dab[]; gap: number; contrast: number; base: number; most: number; share: number; least?: number; crease?: number;
 }): void {
-  const { w, h } = p, gap = o.gap ?? 2.6, most = o.most ?? p.ramps[m].length - 1, least = o.least ?? 0;
+  const { w, h } = p, { gap, most } = o, least = o.least ?? 0;
   const field = new Float32Array(w * h).fill(-9);
   const ball = (c: Clump, x: number, y: number): number => {
     const u = (x - c.x) / c.rx, v = (y - c.y) / c.ry, d = u * u + v * v;
@@ -147,9 +147,9 @@ export function crown(p: Paint, r: () => number, m: number, clumps: readonly Clu
     }
     const u = (x - o.whole.x) / o.whole.rx, v = (y - o.whole.y) / o.whole.ry;
     const all = u * L[0] + v * L[1] + .25;
-    field[y * w + x] = b * (1 - (o.share ?? .42)) + all * (o.share ?? .42) + (c.up ?? 0);
+    field[y * w + x] = b * (1 - o.share) + all * o.share + (c.up ?? 0);
   }
-  const shade = (f: number) => (o.base ?? 2.4) + f * (o.contrast ?? 3.1);
+  const shade = (f: number) => o.base + f * o.contrast;
   // What shows between the leaves: the same crown, darker.
   for (let i = 0; i < field.length; i++) if (field[i] > -5) p.put(i % w, Math.floor(i / w), m, Math.max(least, Math.min(most - 2, Math.round(shade(field[i]) - 1.2))));
   const marks: { x: number; y: number; t: number; d: Dab }[] = [];

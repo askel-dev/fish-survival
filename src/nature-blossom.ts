@@ -3,16 +3,13 @@ import { LEAVES, Paint, SMALL, crown, type Clump } from './nature-paint';
 import { P } from './palette';
 
 /*
- * What Axel's later pictures asked for: old fruit trees in blossom; kelp as it looks from a boat, its long gold-green
+ * What Axel's later pictures asked for: old fruit trees in blossom; kelp as it looks from above, its long gold-green
  * blades lying along the surface; and beds of big round stones under clear water.
  */
 const ramp = (...s: string[]): readonly Color[] => s.map(ink);
 const PETAL = ramp('#8a5470', '#c07e94', '#e6a9b0', '#f8cfc8', '#feeade', '#fffdf4');
 const BLADE = ramp('#24503c', '#3f7440', '#6c9a3e', '#a2c044', '#d6dc62', '#f6f3a0');
 const STONE = ramp('#2f4a66', '#4a6a80', '#6b8c98', '#93aeac', '#bccbbc', '#e2e4cc');
-
-/** The petals' colours, for what falls from it. */
-export const PETALS: readonly Color[] = [PETAL[3], PETAL[4], PETAL[5]];
 
 /** A crooked old fruit tree in blossom, young leaves showing through. */
 export function blossom(seed: number, size = 1): Sprite {
@@ -75,12 +72,4 @@ export function cobbles(seed: number): Sprite {
   }
   p.tidy(1, m);
   return p.sprite(31, 24, { flat: true });
-}
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  return [
-    ...[1, 2, 3].map(k => ({ name: `blossom ${k}`, sprite: blossom(k, k === 3 ? .8 : 1) })),
-    ...[1, 2, 3, 4].map(k => ({ name: `kelp ${k}`, sprite: kelpTop(k) })),
-    ...[1, 2, 3, 4].map(k => ({ name: `cobbles ${k}`, sprite: cobbles(k) })),
-  ];
 }

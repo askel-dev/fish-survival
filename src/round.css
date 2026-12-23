@@ -1,0 +1,108 @@
+/* What two players see during a match (round.ts), in art pixels like the rest (hud.css). All of it is under .round. */
+.round, .round .field { position: fixed; inset: 0; pointer-events: none; }
+.round { z-index: 1; }
+.round [hidden] { display: none !important; }
+.round .tag { color: var(--mine); font-size: calc(20 * var(--u)); line-height: calc(20 * var(--u)); }
+
+/* A player: what they hold, in their own colour. It lies by the animal they steer. */
+.round .token, .round .ring, .round .pop, .round .flying { position: absolute; top: 0; left: 0; }
+.round .token > * { position: absolute; }
+.round .holds {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(77 * var(--u));
+  height: calc(36 * var(--u));
+  left: calc(-38 * var(--u));
+  top: calc(-18 * var(--u));
+  border: solid transparent;
+  border-width: calc(8 * var(--u));
+  border-image: var(--pill) 8 fill / calc(8 * var(--u)) stretch;
+}
+.round .holds > canvas { margin: calc(-8 * var(--u)); }
+.round .token .tag { top: calc(-32 * var(--u)); left: calc(-42 * var(--u)); }
+/* The one whose controller is gone, over what could take its place. */
+.round .news .token { position: relative; width: calc(77 * var(--u)); height: calc(44 * var(--u)); margin-top: calc(14 * var(--u)); }
+.round .news .holds { left: 0; top: 0; }
+.round .news .token .tag { top: calc(-14 * var(--u)); left: calc(-6 * var(--u)); }
+.round .yes { top: calc(6 * var(--u)); left: calc(26 * var(--u)); visibility: hidden; }
+.round .ready .yes { visibility: visible; }
+.round .dive > * { animation: round-dive .3s steps(6) forwards; }
+.round .token.gone { display: none; }
+.round .lost .holds > canvas { filter: brightness(.45); animation: round-loose 1.6s steps(1) infinite; }
+@keyframes round-dive { to { translate: var(--dive); scale: 0; } }
+@keyframes round-loose { 0%, 70% { translate: 0 0; } 71%, 77%, 85%, 91% { translate: calc(-2 * var(--u)) 0; } 78%, 84%, 92%, 97% { translate: calc(2 * var(--u)) 0; } }
+
+/* Their keys, round the animal those move: --out to either side of its middle, --off above and below. */
+.round .ring > * { position: absolute; transition: opacity .3s; }
+.round .ring.gone > *, .round .ring.away > * { opacity: 0; }
+.round .ring > :nth-child(1) { left: calc(-8 * var(--u)); bottom: var(--off); }
+.round .ring > :nth-child(2) { right: var(--out); top: calc(-9 * var(--u)); }
+.round .ring > :nth-child(3) { left: calc(-8 * var(--u)); top: var(--off); }
+.round .ring > :nth-child(4) { left: var(--out); top: calc(-9 * var(--u)); }
+.round .ring > .go { display: flex; align-items: center; gap: calc(3 * var(--u)); right: auto; left: calc(13 * var(--u)); top: calc(var(--off) + 4 * var(--u)); }
+.round .stick > :nth-child(1) { left: auto; bottom: auto; right: var(--out); top: calc(-12 * var(--u)); }
+.round .stick > .go { left: var(--out); top: calc(-9 * var(--u)); }
+/* Too near the edge for that: together, on the side where there is room. */
+.round .beside.left { margin-left: calc(-55 * var(--u)); }
+.round .beside.caps > :nth-child(1) { left: calc(18 * var(--u)); top: calc(-27 * var(--u)); bottom: auto; }
+.round .beside.caps > :nth-child(2) { left: 0; right: auto; }
+.round .beside.caps > :nth-child(3) { left: calc(18 * var(--u)); top: calc(-9 * var(--u)); }
+.round .beside.caps > :nth-child(4) { left: calc(36 * var(--u)); }
+.round .beside.caps > .go { left: 0; top: calc(11 * var(--u)); }
+.round .beside.stick > :nth-child(1) { left: 0; right: auto; }
+.round .beside.stick > .go { left: calc(27 * var(--u)); }
+
+/* The count, off the spot where the fish has eaten. */
+.round .pop { margin: calc(-10 * var(--u)) 0 0 calc(-6 * var(--u)); font-size: calc(20 * var(--u)); line-height: calc(20 * var(--u)); color: var(--foam); }
+
+/* How a turn ends, and a match. */
+.round .dark { position: fixed; inset: 0; pointer-events: auto; background: #0a1c3ab8; animation: round-darken .1s .3s backwards; }
+.round .dark.dusk { background: #0a0f2ea0; animation: round-darken .8s; }
+.round .dark.lift { background: transparent; pointer-events: none; transition: background .5s; }
+.round .dark.plain { z-index: 5; background: var(--deep); animation: none; }
+@keyframes round-darken { from { background-color: transparent; } }
+.round .jaw, .round .gulp { position: absolute; top: 0; left: 0; }
+.round .news { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; color: #fbfff4; font-size: calc(10 * var(--u)); line-height: calc(11 * var(--u)); text-shadow: var(--line);
+  /* Its own, since what is in here may be larger than the rest of the page. */
+  --line: var(--u) 0 var(--deep), calc(-1 * var(--u)) 0 var(--deep), 0 calc(-1 * var(--u)) var(--deep), 0 var(--u) var(--deep),
+    var(--u) var(--u) var(--deep), calc(-1 * var(--u)) var(--u) var(--deep), var(--u) calc(-1 * var(--u)) var(--deep), calc(-1 * var(--u)) calc(-1 * var(--u)) var(--deep), 0 calc(2 * var(--u)) var(--deep);
+}
+/* Paused, whatever lay by the animals makes room for what is in the middle. */
+.round.stopped .field { visibility: hidden; }
+.round .caught > * { animation: round-come .2s .6s backwards; }
+@keyframes round-come { from { opacity: 0; } }
+.round .news.caught, .round .news.dusk { grid-auto-flow: column; }
+.round .caught > .tag, .round .dusk > .tag { position: absolute; left: 50%; top: 50%; translate: calc((-38 - var(--half)) * var(--u)) calc(-66 * var(--u)); font-size: calc(30 * var(--u)); line-height: calc(30 * var(--u)); }
+.round .moon { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
+.round .numeral { position: relative; }
+.round .line { display: grid; grid-template-columns: calc(26 * var(--u)) calc(138 * var(--u)) calc(56 * var(--u)); align-items: center; gap: calc(4 * var(--u)); height: calc(50 * var(--u)); }
+.round .fry { overflow: hidden; width: 0; }
+.round .sum { position: relative; display: grid; justify-content: start; }
+.round .crown { position: absolute; top: calc(-7 * var(--u)); left: calc(3 * var(--u)); animation: round-crown .3s steps(5) backwards; }
+@keyframes round-crown { from { translate: 0 calc(-20 * var(--u)); opacity: 0; } }
+.round .line.won { animation: round-won .5s steps(2) 3; }
+@keyframes round-won { 50% { translate: 0 calc(-2 * var(--u)); } }
+.round .line.lost { filter: brightness(.62); }
+.round .same { justify-self: end; margin: calc(-1 * var(--u)) calc(30 * var(--u)); }
+.round .picks { display: flex; gap: calc(10 * var(--u)); margin-top: calc(8 * var(--u)); pointer-events: auto; }
+.round .picks.wait { visibility: hidden; }
+.round .paused .picks { margin-top: calc(12 * var(--u)); }
+.round .offer { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; align-items: center; gap: calc(6 * var(--u)); height: calc(36 * var(--u)); }
+.round .offer > :last-child { justify-self: start; }
+/* A press shown on the picture of the key itself, until it is made. */
+.round .nudge { animation: round-nudge 1.4s steps(1) infinite; }
+.round .offer:nth-child(2) .nudge { animation-delay: -.6s; }
+@keyframes round-nudge { 0%, 62% { translate: 0 0; } 63%, 82% { translate: 0 calc(2 * var(--u)); } 83%, 100% { translate: 0 0; } }
+
+/* The speaker. During a turn it steps back. */
+.round .sound { position: absolute; z-index: 3; top: calc(5 * var(--u)); right: calc(5 * var(--u)); min-height: 0; padding: 0; border: 0; gap: calc(3 * var(--u)); pointer-events: auto; transition: opacity .4s; }
+.round.calm .sound { opacity: .45; }
+.round.calm .sound:hover { opacity: 1; }
+/* The jaws between two screens, over everything. */
+.round .gulp { z-index: 4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .round .nudge, .round .token > *, .round .token .holds > canvas, .round .line.won, .round .crown, .round .news > *, .round .dark { animation: none; }
+  .round .dive { display: none; }
+}

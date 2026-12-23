@@ -1,5 +1,14 @@
 import { testChunks } from './chunks.mjs';
+import { testDuel } from './duel.mjs';
+import { testGround } from './ground.mjs';
+import { testInput } from './input.mjs';
+import { testLobby } from './lobby.mjs';
+import { testPicture } from './picture.mjs';
+import { testScreen } from './screen.mjs';
+import { testSeats } from './seats.mjs';
+import { testSound } from './sound.mjs';
 import { testSurvival } from './survival.mjs';
+import { testUi } from './ui.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
@@ -10,10 +19,18 @@ const vite = await createServer({
 const load = name => vite.ssrLoadModule('/src/' + name + '.ts');
 
 try {
+  await testGround(load);
   await testChunks(load);
+  await testInput(load);
+  await testScreen(load);
   await testSurvival(load);
+  await testUi(load);
+  await testSeats(load);
+  await testLobby(load);
+  await testDuel(load);
+  await testSound(load);
+  await testPicture();
   const { Game } = await load('game');
-  const { View } = await load('view');
   const { Player, navigable } = await load('player');
   const { species } = await load('species');
   const { aboveOf, drawAbove } = await load('fish-above');
@@ -88,20 +105,7 @@ try {
   assert.ok(edge.x <= WORLD.x1 - 16 && edge.y <= WORLD.y1 - 16);
   assert.equal(edge.speed, 0, 'kept momentum against the boundary');
 
-  for (const [hour, w, h] of [[13, 440, 248], [22, 200, 320]]) {
-    const scene = new Game(hour);
-    scene.resize(w, h);
-    const view = new View(w, h);
-    for (let i = 0; i < 480; i++) scene.tick(1 / 60, step(0, 0));
-    scene.draw(view);
-    assert.ok(new Set(view.out).size > 100, 'empty frame');
-    assert.ok(view.env.dark === (hour === 13 ? 0 : 1));
-    const withPlayer = view.out.slice();
-    scene.player.draw = () => {};
-    scene.draw(view);
-    assert.ok(withPlayer.some((pixel, i) => pixel !== view.out[i]), 'missing player');
-  }
-  console.log('Passed swimming, collisions, camera, schools, day/night rendering and ' + species.length + ' species.');
+  console.log('Passed swimming, collisions, camera, schools and ' + species.length + ' species.');
 } finally {
   await vite.close();
 }

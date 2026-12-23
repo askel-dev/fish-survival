@@ -14,7 +14,6 @@ const HONEY = ramp('#6e3d22', '#b06c26', '#e39a34', '#f9c654', '#fee694', '#fffb
 const LETTUCE = ramp('#2a5248', '#4a7c56', '#7aa866', '#aece80', '#d6e8a6', '#f4fbd4');
 const PLUM = ramp('#33225a', '#54398a', '#7e5cb8', '#ac8cdc', '#d6c0f2', '#f6ecff');
 const TANG = ramp('#6a2430', '#b0402f', '#e36a3c', '#f99a5a', '#fdc88c', '#fff0cc');
-export const CORALS = 6;
 
 /** Coral of one of six kinds. `frame` 0–3 moves the arms of the one that has them. */
 export function coral(kind: number, seed: number, frame = 0): Sprite {
@@ -131,12 +130,4 @@ export function palm(seed: number): Sprite {
   fronds.slice(5).forEach(draw);
   p.tidy(1, leaf); p.prune(leaf);
   return p.sprite(fx, fy);
-}
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  const out: { name: string; sprite: Sprite }[] = [];
-  for (let k = 0; k < CORALS; k++) for (let s = 1; s <= 4; s++) out.push({ name: `coral${k} ${s}`, sprite: coral(k, s, s) });
-  for (let s = 1; s <= 4; s++) out.push({ name: `star ${s}`, sprite: starfish(s) });
-  for (let s = 1; s <= 2; s++) out.push({ name: `clam ${s}`, sprite: clam(s) }, { name: `palm ${s}`, sprite: palm(s) });
-  return out;
 }

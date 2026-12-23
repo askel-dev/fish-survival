@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: who is who</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <link rel="stylesheet" href="./players.css">
+</head>
+<body>
+  <canvas id="sea" aria-label="A hammerhead in the deep on the left, an orange fish by the reef on the right"></canvas>
+  <main>
+    <section aria-label="Shark"><div class="stage"></div><div class="dock"></div></section>
+    <section aria-label="Waiting"><div class="lanes"></div><ul id="waiting"></ul></section>
+    <section aria-label="Fish"><div class="stage"></div><div class="dock"></div></section>
+  </main>
+  <canvas id="jaw" aria-hidden="true"></canvas>
+  <!-- Only for trying the mock-up without the real thing plugged in. -->
+  <nav aria-label="Pretend controllers"><button data-pretend="xbox"></button><button data-pretend="playstation"></button><button data-pretend="nintendo"></button></nav>
+  <script type="module" src="./players.ts"></script>
+</body>
+</html>

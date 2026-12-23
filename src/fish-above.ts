@@ -6,6 +6,8 @@ import { clamp, hash, noise } from './grid';
 import { MAT, plan, type Plan } from './fish-above-plans';
 import { tonesOf } from './fish-clay';
 import { shining, type Halo } from './glow';
+import { P } from './palette';
+
 export interface Above {
   /** Nose to the tail's tip, and the widest across, in art pixels. */
   len: number;
@@ -35,10 +37,11 @@ export interface Lights { by: Readonly<Record<number, number>>; halo: Halo; at: 
 /* ------------------------------------------------------------------ colour */
 
 /** Tones to a colour: 0 a glint, 1 and 2 lit, 3 itself, 4 and 5 in shade, 6 the line under it. A power of two apart, to take apart quickly. */
-const TONES = 8, STEP = 3, TONE = TONES - 1, LINE = 6;
+export const TONES = 8;
+const STEP = 3, TONE = TONES - 1, LINE = 6;
 const packed = (c: HSL): Color => pack(toRgb(c));
 const glowing = (c: Color): Color => ((c & 0xffffff) | (254 << 24)) >>> 0;
-const shades = (c: HSL): Color[] => { const t = tonesOf(c, true); return [6, 5, 4, 3, 2, 1, 0, 0].map(i => t[i]); };
+const shades = (c: HSL): Color[] => { const t = tonesOf(c); return [6, 5, 4, 3, 2, 1, 0, 0].map(i => t[i]); };
 
 
 function toneTable(g: FishGenome, p: Plan): Uint32Array {
@@ -66,7 +69,7 @@ function toneTable(g: FishGenome, p: Plan): Uint32Array {
 }
 /* ------------------------------------------------------------------ the fish */
 
-/** The kinds that shine after dark, known or not: a jelly's rim, clover and threads, a lamp on its stalk, a belly, a ring of moons. */
+/** The kinds that shine after dark: a jelly's rim, clover and threads, a lamp on its stalk, a belly, a ring of moons. */
 const SHINE: Readonly<Record<string, readonly [by: Lights['by'], halo: Halo]>> = {
   jellyfish: [{ [MAT.pale]: .9, [MAT.belly]: 1, [MAT.mark]: 1, [MAT.fin]: .6, [MAT.base]: .38 }, { rgb: [.72, .5, 1], r: 24, k: .5 }],
   anglerfish: [{ [MAT.glow]: 1, [MAT.heart]: 1 }, { rgb: [.4, 1, .85], r: 30, k: 1.6 }],
@@ -94,24 +97,40 @@ export function aboveOf({ genome: g }: Species, len: number): Above {
   return {
     radius, len: p.len, wide: p.wide, plan: p, tones: toneTable(g, p), seed: g.seed, lights: shine ? { by: shine[0], halo: shine[1], at: p.len / 2 - (p.dots.find(d => d.mat === MAT.glow)?.x ?? p.len * .2) } : null,
     swing, waves, early, edged: p.len >= 15,
-    grain: clamp((p.len - 13) / 9) * (p.wide > 5 ? 1 : .5), bare: /^(axolotl|cave|reef-shark|sailfish|upside|eel|zipper|anglerfish|candlejaw)/.test(g.variant ?? '') || g.family === 'long' || g.family === 'ribbon' || (g.plan !== undefined && g.plan !== 'fish'),
+    grain: clamp((p.len - 13) / 9) * (p.wide > 5 ? 1 : .5), bare: /^(axolotl|reef-shark|sailfish|upside|eel|zipper|anglerfish|candlejaw)/.test(g.variant ?? '') || g.family === 'long' || g.family === 'ribbon' || g.plan !== 'fish',
   };
 }
 
 /* ------------------------------------------------------------------ drawing */
 
+/** What the water over a fish does to it, `down` deep: how far it bends it, how much of its own blue goes into it, and which. */
+export const BLUES = [P.sea[2], P.sea[3], P.sea[4]] as const;
+export const seenThrough = (down: number): { much: number; wash: number; blue: number } => ({ much: Math.min(1.2, .5 + down * .012), wash: 18 + Math.min(down, 90) * .35, blue: down < 24 ? 0 : down < 60 ? 1 : 2 });
+
 /** The scratch the fish is laid out on before it is handed over: its material and tone, and how far along it lies. */
 const S = 112, HALF = S >> 1;
 const cell = new Uint8Array(S * S);
 /** The spine under the fish: how far off its straight line it is, and how steep, at each half pixel along it. */
-const FORE = 24, SPINE = (FORE + 120) * 2;
+export const FORE = 24;
+const SPINE = (FORE + 120) * 2;
 const off = new Float32Array(SPINE), lean = new Float32Array(SPINE);
-const LX = -.55, LY = -.835;
+/** Where the light comes from. */
+export const LIGHT = [-.55, -.835] as const;
+const [LX, LY] = LIGHT;
 
-export function drawAbove(
-  a: Above, heading: number, phase: number, bend: number, put: (dx: number, dy: number, c: Color) => void, dark = 0, stroke = 1,
-): void {
-  const { plan: p, len } = a, mid = len / 2;
+/** How a fish lies at one moment: which way it faces, whether it is mirrored, which of its frames it shows, how high its wave is and how far a turn bends it. Then the box its body and what trails from it can reach. */
+export interface Pose { cos: number; sin: number; way: number; phase: number; beat: number; frame: number; amp: number; curve: number; x0: number; y0: number; x1: number; y1: number }
+
+/** How far off its straight line the spine is, `i` half pixels along it. */
+function bow({ len, waves, early }: Above, { phase, amp, curve }: Pose, i: number): number {
+  const x = i / 2 - FORE, m = (x - len / 2) / (len / 2);
+  return Math.fround(amp * Math.pow(clamp(x / len, 0, 1.4), early) * Math.sin(phase - waves * Math.PI * 2 / len * x) + curve * m * m);
+}
+/** The ends of the spine, in half pixels along it. */
+const ends = ({ plan: p, len }: Above): readonly [number, number] => [Math.max(0, (FORE - p.fore) * 2 - 2), Math.min(SPINE - 1, (FORE + len + p.trail) * 2 + 2)];
+
+export function poseOf(a: Above, heading: number, phase: number, bend: number, stroke: number): Pose {
+  const { plan: p, len } = a;
   if (p.upright) {
     // It never lies over: it faces left or right and leans a little up or down the page.
     const tilt = clamp(Math.sin(heading), -1, 1) * (p.tilt ?? 0);
@@ -121,32 +140,67 @@ export function drawAbove(
   const cos = Math.cos(heading), sin = Math.sin(heading);
   // An animal with a right way up (the seahorse, the crab) keeps it: mirrored, not turned over.
   const way = p.upright && cos < 0 ? -1 : 1;
-  const beat = ((phase / (Math.PI * 2)) % 1 + 1) % 1, f = p.frames[Math.min(p.frames.length - 1, Math.floor(beat * p.frames.length))];
-  const { q: Q, tw, th, fore, half } = p, { mat, side, end } = f;
+  const beat = ((phase / (Math.PI * 2)) % 1 + 1) % 1, frame = Math.min(p.frames.length - 1, Math.floor(beat * p.frames.length));
+  const amp = a.swing * stroke, curve = clamp(bend, -1, 1) * len * .17 * way;
+  return { cos, sin, way, phase, beat, frame, amp, curve, x0: 0, y0: 0, x1: 0, y1: 0 };
+}
+/** The box of a fish whose spine is at most `reach` off its line, `more` round it for what trails. */
+export function boxOf(a: Above, q: Pose, reach: number, more: number): void {
+  const { cos, sin } = q, { half, fore } = a.plan, mid = a.len / 2, wide = half + reach, fr = mid + fore, xs = Math.abs(sin) * wide, ys = Math.abs(cos) * wide;
+  q.x0 = Math.max(-HALF + 1, Math.floor(Math.min(cos * fr, -cos * mid) - xs) - 1 - more); q.x1 = Math.min(HALF - 2, Math.ceil(Math.max(cos * fr, -cos * mid) + xs) + 1 + more);
+  q.y0 = Math.max(-HALF + 1, Math.floor(Math.min(sin * fr, -sin * mid) - ys) - 1 - more); q.y1 = Math.min(HALF - 2, Math.ceil(Math.max(sin * fr, -sin * mid) + ys) + 1 + more);
+}
+/** The room its lines need round its body. */
+export const roomOf = ({ plan: p }: Above): number => (p.lines.length || p.trail ? p.trail : 0) + 2;
+
+/** The thin things of a fish, one pixel after another: lines, under the body or `over` it, then dots: eyes, a tooth, a lure's glow, which after `dark` is a small round lamp. `what` is material and tone. */
+export function threads(a: Above, q: Pose, dark: number, put: (x: number, y: number, what: number, over: boolean) => void): void {
+  const { plan: p } = a, { cos, sin, way, phase, beat } = q, mid = a.len / 2, [from, to] = ends(a), at = (x: number): number => clamp((x + FORE) * 2, from, to) | 0;
+  const inside = (x: number, y: number, what: number, over: boolean): void => { if (x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1) put(x, y, what, over); };
+  for (const { pts, mat: m, over, sway, wag, beat: shown } of p.lines) {
+    if (shown !== undefined && shown !== (Math.floor(beat * 4) & 3)) continue;
+    let px = 0, py = 0;
+    for (let n = 0; n < pts.length; n += 2) {
+      const x = pts[n], v = pts[n + 1] + bow(a, q, at(x)) + (sway ? Math.sin(phase * sway - x * .55 + pts[1]) * wag : 0);
+      const wx = (mid - x) * cos - v * way * sin, wy = (mid - x) * sin + v * way * cos;
+      if (n) {
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(wx - px), Math.abs(wy - py))));
+        for (let s = n === 2 ? 0 : 1; s <= steps; s++) inside(Math.round(px + (wx - px) * s / steps), Math.round(py + (wy - py) * s / steps), m * TONES + 3, !!over);
+      }
+      px = wx; py = wy;
+    }
+  }
+  for (const d of p.dots) {
+    const i = at(d.x), slope = i > from && i < to ? bow(a, q, i + 1) - bow(a, q, i - 1) : 0, v = d.y * Math.fround(1 / Math.sqrt(1 + slope * slope)) + bow(a, q, i);
+    const wx = Math.round((mid - d.x) * cos - v * way * sin), wy = Math.round((mid - d.x) * sin + v * way * cos);
+    const n = d.big ? 1 : 0, lamp = dark > .4 && d.mat === MAT.glow && a.lights !== null;
+    if (lamp) for (let j = -1; j <= n + 1; j++) for (let i = -1; i <= n + 1; i++) if (+(i < 0 || i > n) + +(j < 0 || j > n) === 1) inside(wx + i, wy + j, MAT.glow * TONES + 3, true);
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) inside(wx + i, wy + j, ((n && !i && !j && d.glint) || lamp ? d.glint ?? d.mat : d.mat) * TONES + 3, true);
+  }
+}
+
+/** A whole fish in plain code, a pixel at a time, in rows from the top, for one that isn't drawn as the game's are (backdrop.ts). shaders-fish.ts does the same on the card. */
+export function drawAbove(
+  a: Above, heading: number, phase: number, bend: number, put: (dx: number, dy: number, c: Color) => void, dark = 0, stroke = 1,
+): void {
+  const { plan: p, len } = a, mid = len / 2, pose = poseOf(a, heading, phase, bend, stroke), { cos, sin, way } = pose;
+  const { q: Q, tw, th, fore, half } = p, { mat, side, end } = p.frames[pose.frame];
 
   /* The spine: the wave that runs down it, and the curve of a turn. */
-  const from = Math.max(0, (FORE - fore) * 2 - 2), to = Math.min(SPINE - 1, (FORE + len + p.trail) * 2 + 2);
-  const k = a.waves * Math.PI * 2 / len, curve = clamp(bend, -1, 1) * len * .17 * way;
+  const [from, to] = ends(a);
   let reach = 0;
-  for (let i = from; i <= to; i++) {
-    const x = i / 2 - FORE, d = clamp(x / len, 0, 1.4), m = (x - mid) / mid;
-    const c = a.swing * stroke * Math.pow(d, a.early) * Math.sin(phase - k * x) + curve * m * m;
-    off[i] = c;
-    if (c > reach) reach = c; else if (-c > reach) reach = -c;
-  }
+  for (let i = from; i <= to; i++) reach = Math.max(reach, Math.abs(off[i] = bow(a, pose, i)));
   for (let i = from; i <= to; i++) {
     const slope = i > from && i < to ? off[i + 1] - off[i - 1] : 0;
     lean[i] = 1 / Math.sqrt(1 + slope * slope);
   }
 
   /* The body: every pixel under it asks where it lies on the fish. */
-  const wideR = half + reach, fr = mid + fore, bk = mid;
-  const xs = Math.abs(sin) * wideR, ys = Math.abs(cos) * wideR;
-  const bx = p.lines.length || p.trail ? p.trail : 0;
-  const x0 = Math.max(-HALF + 1, Math.floor(Math.min(cos * fr, -cos * bk) - xs) - 1), x1 = Math.min(HALF - 2, Math.ceil(Math.max(cos * fr, -cos * bk) + xs) + 1);
-  const y0 = Math.max(-HALF + 1, Math.floor(Math.min(sin * fr, -sin * bk) - ys) - 1), y1 = Math.min(HALF - 2, Math.ceil(Math.max(sin * fr, -sin * bk) + ys) + 1);
+  boxOf(a, pose, reach, 0);
+  const { x0, y0, x1, y1 } = pose;
   // The room the lines may need as well: cleared, and read back at the end.
-  const cx0 = Math.max(-HALF + 1, x0 - bx - 2), cx1 = Math.min(HALF - 2, x1 + bx + 2), cy0 = Math.max(-HALF + 1, y0 - bx - 2), cy1 = Math.min(HALF - 2, y1 + bx + 2);
+  boxOf(a, pose, reach, roomOf(a));
+  const { x0: cx0, y0: cy0, x1: cx1, y1: cy1 } = pose;
   for (let y = cy0; y <= cy1 + 1; y++) cell.fill(0, (y + HALF) * S + cx0 + HALF, (y + HALF) * S + cx1 + HALF + 2);
 
   const { grain, bare } = a, stalk = len * .68, rays = 5 + len * .12;
@@ -188,40 +242,7 @@ export function drawAbove(
   }
 
   /* The thin things, under the body or over it. */
-  for (const line of p.lines) {
-    if (line.beat !== undefined && line.beat !== (Math.floor(beat * 4) & 3)) continue;
-    const { pts, mat: m, over } = line;
-    let px = 0, py = 0;
-    for (let n = 0; n < pts.length; n += 2) {
-      const x = pts[n], v = pts[n + 1] + off[clamp((x + FORE) * 2, from, to) | 0] + (line.sway ? Math.sin(phase * line.sway - x * .55 + pts[1]) * line.wag : 0);
-      const wx = (mid - x) * cos - v * way * sin, wy = (mid - x) * sin + v * way * cos;
-      if (n) {
-        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(wx - px), Math.abs(wy - py))));
-        for (let s = n === 2 ? 0 : 1; s <= steps; s++) {
-          const ix = Math.round(px + (wx - px) * s / steps), iy = Math.round(py + (wy - py) * s / steps);
-          if (ix < cx0 || ix > cx1 || iy < cy0 || iy > cy1) continue;
-          const o = (iy + HALF) * S + ix + HALF;
-          if (over || !cell[o]) { cell[o] = m * TONES + 3; }
-        }
-      }
-      px = wx; py = wy;
-    }
-  }
-  /* The dots: eyes, a lure's glow, a tooth. */
-  for (const d of p.dots) {
-    const v = d.y * lean[clamp((d.x + FORE) * 2, from, to) | 0] + off[clamp((d.x + FORE) * 2, from, to) | 0];
-    const wx = Math.round((mid - d.x) * cos - v * way * sin), wy = Math.round((mid - d.x) * sin + v * way * cos);
-    const n = d.big ? 1 : 0;
-    // After dark a lure is a small round lamp.
-    if (dark > .4 && d.mat === MAT.glow && a.lights) for (let j = -1; j <= n + 1; j++) for (let i = -1; i <= n + 1; i++) {
-      const ix = wx + i, iy = wy + j, edge = +(i < 0 || i > n) + +(j < 0 || j > n);
-      if (edge === 1 && ix >= cx0 && ix <= cx1 && iy >= cy0 && iy <= cy1) { const o = (iy + HALF) * S + ix + HALF; cell[o] = MAT.glow * TONES + 3; }
-    }
-    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-      const ix = wx + i, iy = wy + j;
-      if (ix >= cx0 && ix <= cx1 && iy >= cy0 && iy <= cy1) { const o = (iy + HALF) * S + ix + HALF; cell[o] = ((n && !i && !j && d.glint) || (dark > .4 && d.mat === MAT.glow && a.lights) ? d.glint ?? d.mat : d.mat) * TONES + 3; }
-    }
-  }
+  threads(a, pose, dark, (x, y, what, over) => { const o = (y + HALF) * S + x + HALF; if (over || !cell[o]) cell[o] = what; });
 
   const by = dark > 0 && a.lights ? a.lights.by : null;
   const { tones, edged } = a;

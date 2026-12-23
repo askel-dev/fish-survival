@@ -1,0 +1,69 @@
+/* The joining screen (lobby.ts), in art pixels like the rest (hud.css). All of it is under .lobby. */
+.lobby:not([hidden]) {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: "shark middle fish" round(58%, var(--u)) "hunts middle flees" minmax(0, 1fr) / minmax(0, 1fr) calc(130 * var(--u)) minmax(0, 1fr);
+  pointer-events: none;
+}
+.lobby .stage:nth-child(1) { grid-area: shark; }
+.lobby .dock:nth-child(2) { grid-area: hunts; }
+.lobby .stage:nth-child(4) { grid-area: fish; }
+.lobby .dock:nth-child(5) { grid-area: flees; }
+.lobby .dock { display: grid; align-content: start; justify-items: center; }
+.lobby .middle { grid-area: middle; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--u)); }
+.lobby .lanes { display: grid; gap: calc(10 * var(--u)); justify-items: center; }
+.lobby .lanes:empty, .lobby ul:empty { display: none; }
+
+/* The pictures are the buttons, without the pill round them. */
+.lobby .press { min-height: 0; padding: 0; border: 0; pointer-events: auto; }
+
+/* What could still join: the thing itself, and the button on it to press. */
+.lobby ul { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(9 * var(--u)); }
+.lobby li .press { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; gap: calc(6 * var(--u)); }
+.lobby li .nudge { justify-self: start; }
+
+/* A player: what they hold, in their own colour. */
+.lobby .token { display: grid; grid-template-columns: calc(17 * var(--u)) auto calc(17 * var(--u)); align-items: center; justify-items: center; gap: calc(4 * var(--u)); }
+.lobby .holds {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(77 * var(--u));
+  height: calc(36 * var(--u));
+  border: solid transparent;
+  border-width: calc(8 * var(--u));
+  border-image: var(--pill) 8 fill / calc(8 * var(--u)) stretch;
+}
+.lobby .holds > canvas { margin: calc(-8 * var(--u)); }
+.lobby .who { position: absolute; top: calc(-14 * var(--u)); left: calc(-6 * var(--u)); color: var(--mine); }
+.lobby .go { grid-column: 2; min-height: calc(17 * var(--u)); }
+.lobby [data-side="0"] .go, .lobby [data-side="-1"] .left, .lobby [data-side="1"] .right, .lobby .ready .way { visibility: hidden; }
+.lobby .ready .holds { translate: 0 var(--u); }
+
+/* A press shown on the picture of the key itself, over and over until it is made. */
+.lobby .nudge { animation: lobby-nudge 1.4s steps(1) infinite; }
+@keyframes lobby-nudge { 0%, 62% { translate: 0 0; } 63%, 82% { translate: 0 calc(2 * var(--u)); } 83%, 100% { translate: 0 0; } }
+.lobby li:nth-child(2) .nudge { animation-delay: -.45s; }
+.lobby li:nth-child(3) .nudge { animation-delay: -.9s; }
+@media (prefers-reduced-motion: reduce) { .lobby .nudge { animation: none; } }
+
+/* Less room: beside an animal, the way back goes down next to the button. */
+.lobby:not([data-fit=wide]) .dock .token { grid-template-columns: calc(17 * var(--u)) calc(35 * var(--u)) calc(17 * var(--u)); }
+.lobby:not([data-fit=wide]) .dock .holds { grid-column: 1 / -1; grid-row: 1; }
+.lobby:not([data-fit=wide]) .dock .left { grid-area: 2 / 1; }
+.lobby:not([data-fit=wide]) .dock .go { grid-area: 2 / 2; }
+.lobby:not([data-fit=wide]) .dock .right { grid-area: 2 / 3; }
+
+/* A tall window: the animals above, whoever is still choosing in the middle, each player at the bottom. */
+.lobby[data-fit=tall] {
+  grid-template: "shark fish" minmax(calc(40 * var(--u)), 1fr) "middle middle" minmax(0, calc(var(--room, 150) * var(--u))) "hunts flees" calc(80 * var(--u)) / minmax(0, 1fr) minmax(0, 1fr);
+}
+.lobby[data-fit=tall] .dock { align-content: end; padding-bottom: calc(6 * var(--u)); }
+/* Side by side they would touch, so one swims above the other. */
+@media (max-aspect-ratio: 3/4) {
+  .lobby[data-fit=tall] { --room: 212; }
+  .lobby[data-fit=tall] .stage:nth-child(1) { margin-bottom: 50%; }
+  .lobby[data-fit=tall] .stage:nth-child(4) { margin-top: 50%; }
+}

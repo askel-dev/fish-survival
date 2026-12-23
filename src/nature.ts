@@ -4,5 +4,5 @@
  */
 export { birch, oak, pine, spruce, willow } from './nature-trees';
 export {
-  bush, coralHead, driftwood, fern, flower, foxglove, kelp, lily, log, mushroom, reeds, rock, seagrass, shell, stump, tuft, urchin,
+  bush, coralHead, driftwood, fern, flower, foxglove, kelp, lily, mushroom, reeds, rock, seagrass, shell, tuft, urchin,
 } from './nature-ground';

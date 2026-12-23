@@ -12,18 +12,16 @@ import { hash } from './grid';
  *  - The light comes from the upper left. Tops and left edges take a ramp's light tones, undersides and right edges
  *    its dark ones. Three to five tones a material, in clusters of three pixels or more; a lone pixel is a mistake
  *    unless it is a glint, a flower or a nail.
- *  - The view is from above and a little in front: we see a thing's top and its south face. A house shows its roof
- *    and its front wall, a barrel its lid and its side, a person mostly their hat.
+ *  - The view is from above and a little in front: we see a thing's top and its south face.
  *  - No black outlines. A thing's edge is its own darkest tone, along the right and the foot, and may be left out
  *    where the light hits.
  *  - Shadows lean to blue and violet, lights to yellow. All colours come from palette.ts.
  */
 
 export type Color = number;
-export const CLEAR: Color = 0;
 /** A packed colour from `#rrggbb`. */
 export const ink = (s: string): Color => pack(hex(s));
-/** The same colour, glowing by itself after dark: a window, a lantern's glass, a firefly. */
+/** The same colour, glowing by itself after dark: a window, a lamp's glass. */
 export const lit = (c: Color): Color => ((c & 0xffffff) | (254 << 24)) >>> 0;
 export const rgbOf = (c: Color): RGB => [c & 255, (c >> 8) & 255, (c >> 16) & 255];
 
@@ -35,16 +33,20 @@ export interface Sprite {
   ay: number;
   px: Uint32Array;
   /**
-   * A house's shadow is its box's, not its silhouette's: from column x0 to x1, `depth` rows of ground behind its foot
+   * A building's shadow is its box's, not its silhouette's: from column x0 to x1, `depth` rows of ground behind its foot
    * row and `height` tall. Over its `eave` it draws in on every side, `pitch` pixels a row: a roof. Left out, the silhouette
    * casts it.
    */
-  box?: { x0: number; x1: number; depth: number; height: number; eave?: number; pitch?: number };
+  box?: { x0: number; x1: number; depth: number; height: number; eave: number; pitch: number };
   /** Casts no shadow (a flower, a decal on the ground). */
   flat?: boolean;
-  /** A net: gaps up to this many pixels wide are left out of its shadow, where they would only come and go as specks. */
-  mesh?: number;
 }
+
+/** A picture that moves by itself: its frames in turn, a power of two of them, `rate` a second, from `first` on. */
+export interface Moving { readonly frames: readonly Sprite[]; readonly rate: number; readonly first: number }
+export const moving = (frames: readonly Sprite[], rate: number, first = 0): Moving => ({ frames, rate, first });
+/** All the pictures of what stands still or moves. */
+export const framesOf = (s: Sprite | Moving): readonly Sprite[] => ('frames' in s ? s.frames : [s]);
 
 export function sprite(w: number, h: number, ax = w >> 1, ay = h - 1, extra: Partial<Sprite> = {}): Sprite {
   return { w, h, ax, ay, px: new Uint32Array(w * h), ...extra };
@@ -66,13 +68,6 @@ export function fromMap(rows: readonly string[], key: Readonly<Record<string, Co
   return s;
 }
 
-/** Turned left to right. */
-export function flip(s: Sprite): Sprite {
-  const out = sprite(s.w, s.h, s.w - 1 - s.ax, s.ay, { flat: s.flat, box: s.box && { ...s.box, x0: s.w - 1 - s.box.x1, x1: s.w - 1 - s.box.x0 } });
-  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) out.px[y * s.w + x] = s.px[y * s.w + s.w - 1 - x];
-  return out;
-}
-
 export const put = (s: Sprite, x: number, y: number, c: Color): void => {
   if (x >= 0 && y >= 0 && x < s.w && y < s.h) s.px[y * s.w + x] = c;
 };
@@ -80,12 +75,6 @@ export const at = (s: Sprite, x: number, y: number): Color => (x >= 0 && y >= 0 
 
 export function rect(s: Sprite, x: number, y: number, w: number, h: number, c: Color): void {
   for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) put(s, i, j, c);
-}
-
-/** A straight line a pixel wide. */
-export function line(s: Sprite, x0: number, y0: number, x1: number, y1: number, c: Color): void {
-  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-  for (let i = 0; i <= n; i++) put(s, Math.round(x0 + ((x1 - x0) * i) / n), Math.round(y0 + ((y1 - y0) * i) / n), c);
 }
 
 /** Every pixel of an ellipse, with where it is in it: (-1…1, -1…1). */

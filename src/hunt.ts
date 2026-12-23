@@ -1,8 +1,8 @@
 import { clamp } from './grid';
 import { depthOf } from './ground';
 import { ink, lit } from './kit';
-import type { Player } from './player';
-import type { View } from './view';
+import type { Painter } from './painter';
+import { SHALLOW, type Player } from './player';
 
 // A bite connects at the nose, against the fleshy part of the target.
 // Passing over a tail or brushing a predator's flank is safe.
@@ -16,6 +16,10 @@ export function bites(x: number, y: number, heading: number, length: number,
   const along = clamp(dx * c + dy * s, -size * .2, size * .27);
   return Math.hypot(dx - along * c, dy - along * s) < radius;
 }
+
+// And only at about the same depth: the longer the biter, the further its jaws reach.
+export const level = (deep: number, other: number, length: number): boolean =>
+  Math.abs(deep - other) < 10 + length * .15;
 
 const red = lit(ink('#ff624d')), gold = lit(ink('#ffdd7a')), shadow = ink('#361e35');
 
@@ -48,12 +52,12 @@ export class Hunt {
   private clear(x: number, y: number, dx: number, dy: number, distance: number): boolean {
     const steps = Math.ceil(distance / 8);
     for (let i = 1; i <= steps; i++) {
-      if (depthOf(x + dx * i / steps, y + dy * i / steps) < 15) return false;
+      if (depthOf(x + dx * i / steps, y + dy * i / steps) < SHALLOW) return false;
     }
     return true;
   }
 
-  warn(v: View, x: number, y: number): void {
+  warn(v: Painter, x: number, y: number): void {
     if (!this.active) return;
     const color = this.striking ? red : gold;
     for (let j = 0; j < 11; j++) for (let i = -2; i <= 2; i++) {

@@ -1,0 +1,6 @@
+/* Only the mock-up's own: the small pictures to go through its moments with. */
+nav { position: fixed; z-index: 2; right: 6px; bottom: 6px; display: flex; opacity: .7; --u: 2px; }
+nav:hover, nav:focus-within { opacity: 1; }
+nav button { min-height: 0; width: 34px; height: 30px; padding: 0; border: 0; border-radius: 4px; }
+nav button:hover, nav button.on { background: #142a4ccc; }
+nav button:focus-visible { outline: 2px solid var(--key); }

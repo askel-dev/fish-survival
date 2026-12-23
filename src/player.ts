@@ -1,35 +1,25 @@
-import { aboveOf, drawAbove } from './fish-above';
+import { drawOrange, orangeFish } from './cast';
 import { clamp, lerp } from './grid';
-import { depthOf, bedOf } from './ground';
-import { shining } from './glow';
-import { hsl } from './hsl';
+import { depthOf } from './ground';
 import { WORLD } from './map';
+import type { Painter } from './painter';
 import { reefs } from './scene';
-import { species, type Species } from './species';
-import type { View } from './view';
-
-// The long fins make the player easy to follow against schools of small fish.
-const base = species.find(s => s.id === 'dropoff-2')!;
-const orange: Species = {
-  ...base, genome: {
-    ...base.genome, family: 'classic', pattern: 'bands', patternCount: 3,
-    colors: {
-      base: hsl(23, 98, 58), fin: hsl(9, 94, 55), belly: hsl(45, 98, 82),
-      pattern: hsl(46, 90, 93), eye: hsl(224, 52, 16),
-    },
-  },
-};
 
 export const DASH_COST = 25;
 export const START_LENGTH = 22;
 const MAX_LENGTH = 56;
+
+/** The thinnest water the player can swim in, and so the thinnest a hunter sees and follows it through. */
+export const SHALLOW = 9;
+/** How deep the player swims when it is after nothing. */
+const SURFACE = 5;
 
 export interface Steering { x: number; y: number; fast: boolean }
 
 export function navigable(x: number, y: number): boolean {
   const margin = 16;
   if (x < WORLD.x0 + margin || y < WORLD.y0 + margin || x > WORLD.x1 - margin || y > WORLD.y1 - margin) return false;
-  if (depthOf(x, y) < 9 || depthOf(x - 8, y) < 5 || depthOf(x + 8, y) < 5 ||
+  if (depthOf(x, y) < SHALLOW || depthOf(x - 8, y) < 5 || depthOf(x + 8, y) < 5 ||
       depthOf(x, y - 7) < 5 || depthOf(x, y + 7) < 5) return false;
   return !reefs.some(r => x > r.x0 - 8 && x < r.x1 + 8 && y > r.y0 - 7 && y < r.y1 + 7);
 }
@@ -38,11 +28,12 @@ export class Player {
   x = 1266;
   y = 1198;
   heading = -.25;
+  deep = SURFACE;
   vx = 0;
   vy = 0;
   eaten = 0;
   stamina = 100;
-  private art = aboveOf(orange, START_LENGTH);
+  private art = orangeFish(START_LENGTH);
   private growth = .5;
   private burst = 0;
   private recovery = 0;
@@ -62,7 +53,7 @@ export class Player {
     // Larger meals matter more as the fish grows. Keep fractional gains.
     this.growth += 1.8 * size / this.length * (START_LENGTH / this.length) ** 2;
     const length = Math.min(MAX_LENGTH, START_LENGTH + Math.floor(this.growth));
-    if (length !== this.length) this.art = aboveOf(orange, length);
+    if (length !== this.length) this.art = orangeFish(length);
   }
 
   private dash(dt: number, pressed: boolean): void {
@@ -125,14 +116,14 @@ export class Player {
     }
   }
 
-  draw(view: View, t: number): void {
-    const { x, y, heading, art: playerArt } = this;
-    if (!view.sees(x, y, Math.max(playerArt.radius, 28))) return;
-    const depth = 5;
-    view.fishShade(x, y, heading, playerArt.len, playerArt.wide, bedOf(x, y) - depth);
-    const put = view.swimmer(x, y, depth, t, depth, false);
-    drawAbove(playerArt, heading, this.phase, this.bend, (dx, dy, c) =>
-      put(dx, dy, shining(c, view.env.dark * .55)), 0, .18 + this.effort);
-    view.halo(x, y, { rgb: [1, .6, .24], r: 24, k: .7 });
+  /** Eases down to the fish it is about to eat, or back up, and never into the bed. */
+  dive(dt: number, prey?: { deep: number }): void {
+    const deep = lerp(this.deep, prey ? prey.deep : SURFACE, 1 - Math.exp(-dt * (prey ? 7 : 2.5)));
+    this.deep = Math.max(SURFACE, Math.min(deep, depthOf(this.x, this.y) - 4));
+  }
+
+  draw(view: Painter): void {
+    const { x, y, heading, deep, phase, bend, effort } = this;
+    drawOrange(view, { x, y, heading, deep, phase, bend, effort }, this.art, SURFACE);
   }
 }

@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+
+export async function testDuel(load) {
+  const { Duel, Match, ARENA, TURN } = await load('duel');
+  const { KINDS } = await load('swimmer');
+  const { depthOf } = await load('ground');
+  const dt = 1 / 60, { hammerhead, orange } = KINDS;
+  const idle = { x: 0, y: 0, fast: false }, go = { x: 0, y: 0, fast: true };
+  const to = (a, b, fast = false) => { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { x: (b.x - a.x) / d, y: (b.y - a.y) / d, fast }; };
+  const put = (s, x, y, heading = 0) => { assert.ok(s.fits(x, y), `no room at ${x}, ${y}`); Object.assign(s, { x, y, heading, vx: 0, vy: 0 }); };
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) < dt * 1.5, `${what}: ${a.toFixed(3)}, not ${b}`);
+  const kinds = d => d.events.map(e => e.kind);
+  /** A turn well under way: the hunter has its breath. */
+  const later = () => { const d = new Duel(); d.hunter.air = hammerhead.bubbles; return d; };
+  /** Ticks for some seconds, and gives when each thing happened. */
+  const run = (d, secs, fish, hunter) => {
+    const seen = [];
+    for (let i = 1; i <= Math.round(secs / dt); i++) {
+      d.tick(dt, typeof fish === 'function' ? fish(i) : fish, typeof hunter === 'function' ? hunter(i) : hunter);
+      for (const e of d.events) seen.push({ ...e, at: i * dt });
+    }
+    return seen;
+  };
+
+  // The start, in views of every size: room for both, and nothing can happen before they have looked round.
+  let d;
+  for (const [w, h] of [[545, 300], [600, 330], [700, 380], [545, 380], [700, 300]]) {
+    d = new Duel(31, { x0: 1200 - w / 2, x1: 1200 + w / 2, y0: 1165 - h / 2, y1: 1165 + h / 2 });
+    assert.ok(d.fish.fits(d.fish.x, d.fish.y) && d.hunter.fits(d.hunter.x, d.hunter.y), `no room to start in ${w} x ${h}`);
+    const rush = run(d, 25, idle, i => {
+      // Close in, then only turn to face it: its jaws can't reach what is under its belly.
+      const far = Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y), { x, y } = to(d.hunter, d.fish), k = far > 90 ? 1 : .02;
+      return { x: x * k, y: y * k, fast: i % 30 === 0 && far < 100 };
+    });
+    const caught = rush.find(e => e.kind === 'caught');
+    assert.ok(caught, 'a hunter who lines up on a resting fish should catch it');
+    assert.ok(caught.at > 10, `caught ${caught.at.toFixed(1)} s after the start`);
+  }
+
+  // Outside the turn both answer at once, stay about where they are, and nothing counts.
+  d = new Duel();
+  const still = { x: d.fish.x, y: d.fish.y }, hx = d.hunter.x, ate = d.shoals.schools.flatMap(s => s.fish)[0], swam = ate.phase;
+  for (let i = 0; i < 360; i++) d.drift(dt, { x: 0, y: 1, fast: i % 20 === 0 }, { x: 1, y: 0, fast: i % 20 === 0 });
+  assert.ok(d.fish.y > still.y + 8 && d.hunter.x > hx + 8, 'did not answer its player');
+  assert.ok(Math.hypot(d.fish.x - still.x, d.fish.y - still.y) < 40 && d.hunter.x < hx + 40, 'swam off before the turn');
+  assert.ok(d.left === TURN && d.fish.bubbles === 1 && !d.events.length && !d.eaten && d.hunter.stage === 'swim', 'something counted outside the turn');
+  assert.ok(ate.phase > swam, 'the sea stood still');
+  d.tick(dt, { x: 0, y: 1, fast: true }, idle);
+  assert.ok(d.left < TURN);
+
+  // Jaws resting on the fish do nothing until they have opened and it has lunged.
+  d = later();
+  put(d.hunter, 1100, 1110); put(d.fish, 1124, 1110);
+  assert.ok(!run(d, 2, idle, idle).some(e => e.kind === 'caught'), 'bitten without a lunge');
+  const bite = run(d, 1, idle, go);
+  assert.deepEqual(bite.filter(e => e.kind !== 'eat').map(e => e.kind), ['warn', 'lunge', 'caught']);
+  near(bite.find(e => e.kind === 'caught').at - bite[0].at, hammerhead.warns, 'warning before a bite');
+  assert.equal(d.over, 'caught');
+  const { left } = d;
+  d.tick(dt, go, go);
+  assert.ok(d.left === left && !d.events.length, 'the turn went on after the bite');
+  d.drift(dt, idle, idle);
+  assert.ok(d.over === 'caught' && d.left === left && !d.events.length);
+
+  // A miss, and what it costs. Holding the button is one lunge, not several.
+  d = later();
+  put(d.fish, 1450, 1050); put(d.hunter, 1000, 1110);
+  const east = fast => ({ x: 1, y: 0, fast });
+  const lunge = run(d, hammerhead.warns, idle, east(true));
+  assert.ok(d.hunter.jaws === 1, 'jaws not open as the lunge begins');
+  lunge.push(...run(d, hammerhead.burst.lasts, idle, east(true)).map(e => ({ ...e, at: e.at + hammerhead.warns })));
+  lunge.push(...run(d, .1, idle, east(true)).map(e => ({ ...e, at: e.at + hammerhead.warns + hammerhead.burst.lasts })));
+  assert.deepEqual(lunge.map(e => e.kind), ['warn', 'lunge', 'miss']);
+  near(lunge[2].at - lunge[1].at, hammerhead.burst.lasts, 'length of a lunge');
+  assert.ok(run(d, hammerhead.spent - .15, idle, east(false)).length === 0);
+  assert.ok(d.hunter.stage === 'spent' && d.hunter.speed < hammerhead.cruise * .75, `${d.hunter.speed.toFixed(0)} after a miss`);
+  assert.equal(d.hunter.jaws, 0, 'jaws still open after a miss');
+  run(d, 1.6, idle, east(false));
+  assert.ok(d.hunter.stage === 'swim' && d.hunter.speed > hammerhead.cruise * .8, 'never got its speed back');
+
+  // Bubbles: one each, none left, and one back after a while.
+  d = new Duel();
+  put(d.hunter, 950, 1280); put(d.fish, 1200, 1110);
+  assert.equal(d.fish.bubbles, 1);
+  const spend = orange.bubbles + 1, taps = run(d, spend * .3, i => ({ x: Math.floor(i / 18) % 2 ? 1 : -1, y: 0, fast: i % 18 === 1 }), idle).filter(e => e.who === 'fish');
+  assert.deepEqual(taps.map(e => e.kind), [...Array(orange.bubbles).fill('dash'), 'tired']);
+  assert.ok(d.fish.bubbles < 1 / orange.bubbles);
+  run(d, orange.refill, idle, idle);
+  assert.ok(run(d, .1, go, idle).some(e => e.kind === 'dash'), 'no bubble came back');
+  run(d, orange.refill * orange.bubbles + 1, idle, idle);
+  assert.equal(d.fish.bubbles, 1, 'bubbles did not fill up');
+
+  // Thin water lets the fish in and keeps the hunter out, without holding on to it.
+  d = new Duel();
+  put(d.hunter, 1240, 1190); put(d.fish, 1300, 1190);
+  let thin = 99;
+  for (let i = 0; i < 300; i++) {
+    d.tick(dt, to(d.fish, { x: 1420, y: 1190 }), to(d.hunter, { x: 1420, y: 1190 }));
+    thin = Math.min(thin, depthOf(d.fish.x, d.fish.y));
+    assert.ok(depthOf(d.hunter.x, d.hunter.y) >= hammerhead.least, 'the hammerhead swam into thin water');
+  }
+  assert.ok(thin < hammerhead.least, 'the fish could not get into thin water');
+  const bank = d.hunter.x;
+  run(d, 2, idle, { x: -1, y: 0, fast: false });
+  assert.ok(d.hunter.x < bank - 40, 'the hammerhead stuck to the bank');
+
+  // Pushed every way there is, neither leaves the view or its water.
+  d = new Duel();
+  for (let i = 0; i < 1200 && !d.over; i++) {
+    const a = Math.floor(i / 70) * 2.4;
+    d.tick(dt, { x: Math.cos(a), y: Math.sin(a), fast: i % 40 === 0 }, { x: Math.cos(a + 2), y: Math.sin(a + 2), fast: i % 90 === 0 });
+    for (const s of [d.fish, d.hunter]) assert.ok(s.fits(s.x, s.y), 'somewhere it cannot be');
+  }
+
+  // Eating.
+  d = new Duel();
+  const prey = d.shoals.schools.flatMap(s => s.fish).find(f => f.above.len < orange.length && d.fish.fits(f.x - 9, f.y));
+  assert.ok(prey, 'nothing to eat at the start');
+  put(d.fish, prey.x - 9, prey.y);
+  d.fish.deep = prey.deep;
+  d.tick(dt, idle, idle);
+  assert.deepEqual([kinds(d), d.eaten], [['eat'], 1]);
+
+  // Food comes back in a view that never moves, and swims in rather than appearing.
+  d = new Duel();
+  const known = new Set();
+  d.shoals.schools.length = 0;
+  put(d.hunter, 945, 1285);
+  for (let i = 0; i < 1200; i++) {
+    d.tick(dt, idle, idle);
+    for (const s of d.shoals.schools) if (!known.has(s)) {
+      known.add(s);
+      assert.ok(s.x < ARENA.x0 || s.x > ARENA.x1 || s.y < ARENA.y0 || s.y > ARENA.y1, 'a school appeared in plain sight');
+    }
+  }
+  const back = d.shoals.schools.flatMap(s => s.fish).filter(f => f.above.len < orange.length && d.fish.fits(f.x, f.y)).length;
+  assert.ok(back >= 5, `only ${back} fish came back`);
+
+  // Dusk.
+  d = new Duel();
+  const day = run(d, TURN + 1, idle, idle).filter(e => e.kind === 'dusk');
+  assert.equal(day.length, 1);
+  near(day[0].at, TURN, 'dusk');
+  assert.deepEqual([d.over, d.left], ['dusk', 0]);
+
+  // A match. Ends each turn at once, with a count of its own.
+  const play = (m, eaten) => { m.duel.count = eaten; m.duel.elapsed = TURN; m.tick(dt, [idle, idle]); assert.equal(m.duel.over, 'dusk'); };
+  const m = new Match();
+  assert.deepEqual([m.turn, m.fish, m.hunter, m.mark, m.winner], [1, 0, 1, null, null]);
+  m.next();
+  assert.equal(m.turn, 1, 'swapped sides in the middle of a turn');
+  const was = m.duel.fish.x;
+  for (let i = 0; i < 60; i++) m.tick(dt, [{ x: 0, y: 1, fast: false }, idle]);
+  assert.ok(m.duel.fish.speed > 30 && m.duel.hunter.speed === 0 && Math.abs(m.duel.fish.x - was) < 60, 'player 0 should steer the fish');
+  play(m, 7);
+  assert.ok(!m.done && m.winner === null);
+  m.next();
+  assert.deepEqual([m.turn, m.fish, m.hunter, m.mark, m.counts], [2, 1, 0, 7, [7, 0]]);
+  play(m, 9);
+  assert.deepEqual([m.done, m.winner, m.counts], [true, 1, [7, 9]]);
+  m.next();
+  assert.deepEqual([m.turn, m.fish, m.counts, m.done], [1, 1, [0, 0], false], 'the other player should start the next match');
+  play(m, 4); m.next(); play(m, 4);
+  assert.equal(m.winner, 'draw');
+  console.log('Passed two-player turns, lunges, bubbles, thin water, returning schools and matches.');
+}

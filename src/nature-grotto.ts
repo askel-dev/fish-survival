@@ -95,10 +95,3 @@ export function falls(frame: number): Sprite {
   }
   return s;
 }
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  return [
-    { name: 'grotto', sprite: grotto() }, { name: 'leaner', sprite: leaner() }, ...[0, 2, 4, 6].map(k => ({ name: `falls ${k}`, sprite: falls(k) })),
-    ...[1, 2, 3, 4].map(k => ({ name: `thrift ${k}`, sprite: thrift(k) })),
-  ];
-}

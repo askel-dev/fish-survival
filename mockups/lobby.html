@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: joining screen preview</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    /* Only for trying it without the real thing plugged in. */
+    nav { position: fixed; z-index: 1; right: calc(4 * var(--u)); top: calc(4 * var(--u)); display: flex; gap: calc(4 * var(--u)); opacity: .55; }
+    nav button { min-height: 0; padding: 0; border: 0; }
+    nav button.out { opacity: .4; }
+    nav canvas { zoom: .5; }
+  </style>
+</head>
+<body>
+  <canvas id="sea" aria-label="The home reef from above, with a hammerhead and an orange fish"></canvas>
+  <div id="lobby"></div>
+  <nav aria-label="Pretend controllers"><button data-pretend="xbox" class="out"></button><button data-pretend="playstation" class="out"></button><button data-pretend="nintendo" class="out"></button></nav>
+  <script type="module" src="./lobby.ts"></script>
+</body>
+</html>

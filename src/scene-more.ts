@@ -1,6 +1,6 @@
 import { noise } from './grid';
 import { aglow } from './glow';
-import type { Sprite } from './kit';
+import { moving, type Sprite } from './kit';
 import { HOME, PLACES, RUIN, WRECK, cellDice, coastAt, depthAt, gardenAt, ledgeAt, pondAt, reefAt, tableAt, weedAt, type Pt } from './map';
 import { blossom, cobbles, kelpTop } from './nature-blossom';
 import { falls, grotto, leaner, thrift } from './nature-grotto';
@@ -9,7 +9,7 @@ import { kelp } from './nature-ground';
 import { coral, palm } from './nature-reef';
 import { flatStone, type Flat } from './nature-stones';
 import { ruin, wreck } from './nature-wreck';
-import type { Thing } from './view';
+import type { Thing } from './things';
 
 /*
  * More to find, set down after the rest of the island (scene.ts calls `more`): the grotto and its fall on the cove's
@@ -30,7 +30,7 @@ const STONES: readonly (Flat & { x: number; y: number })[] = ([[1, 34, 19, 7, 77
   .map(([seed, w, d, side, x, y]) => ({ ...flatStone(seed, w, d, side), x, y }));
 /** Nothing is sown on the bed here. */
 export const sunkAt = (x: number, y: number): boolean => Math.hypot((x - RUIN[0]) / 62, (y - RUIN[1] + 4) / 46) < 1 || Math.hypot((x - WRECK[0] - 6) / 74, (y - WRECK[1] - 8) / 46) < 1;
-/** Trees that drop petals: where, and how high their crowns are. */
+/** Trees in blossom: where, and how big. */
 export const BLOSSOMS: readonly { at: Pt; seed: number; size: number }[] = [{ at: [816, 838], seed: 1, size: 1 }, { at: [712, 552], seed: 3, size: .9 }];
 
 /** Nothing else is sown here. */
@@ -39,7 +39,7 @@ export const MORE_CLEAR: readonly (readonly [Pt, number])[] = [
 ];
 
 export function more({ stand, oneOf, beds }: Hands): void {
-  // The pond's stones: whoever stands on one is drawn over it, so each is sorted by its back edge.
+  // The pond's stones, each sorted by its back edge.
   for (const s of STONES) {
     stand(s.top, s.x, s.y, { noShadow: true, over: -(s.d + s.side) });
     beds.push({ x: s.x, y: s.y, s: s.foot, deep: 18 });
@@ -49,7 +49,7 @@ export function more({ stand, oneOf, beds }: Hands): void {
   const [gx, gy] = GROTTO, fall = Array.from({ length: 8 }, (_, f) => falls(f));
   stand(grotto(), gx, gy, { mirror: true });
   stand(leaner(), gx + 34, gy - 4, { sway: 1.4, mirror: true });
-  stand(Object.assign((t: number) => fall[Math.floor(t * 9) & 7], { frames: fall }), gx + 16, gy + 3, { noShadow: true });
+  stand(moving(fall, 9), gx + 16, gy + 3, { noShadow: true });
   for (const [x, y, k] of [[-40, 6, 1], [-52, -3, 3], [40, 9, 4], [56, 3, 2]] as const) stand(oneOf('thrift', k / 6, 6, thrift), gx + x, gy + y, { noShadow: true, sway: 1.3 });
 
 

@@ -1,0 +1,103 @@
+import { ink, type Color } from './kit';
+import { P } from './palette';
+import { picture, type Brand } from './prompts';
+
+/* What a player holds, drawn whole: half a keyboard, with the keys that are theirs lit, or a controller of their make. */
+const LINE = P.sea[8], LIT = ink('#ffbe70'), LIT_LOW = ink('#d9772f'), KEY = P.rock[4], KEY_LOW = P.rock[2], BOARD = P.rock[0], RIM = P.rock[1];
+
+/** Its keys by row, each a place along the board and a width. `left` and `right` belong to the left and the right player. */
+const KEYS: readonly (readonly [x: number, row: number, wide: number, whose?: 'left' | 'right'])[] = [
+  ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 0, 3] as const),
+  ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 1, 3, i === 1 ? 'left' : undefined] as const),
+  ...Array.from({ length: 8 }, (_, i) => [3 + i * 4, 2, 3, i < 3 ? 'left' : undefined] as const), [35, 2, 7, 'right'],
+  [3, 3, 3], [7, 3, 3], [11, 3, 19, 'left'], [31, 3, 3], [35, 3, 7],
+  [49, 2, 3, 'right'], [45, 3, 3, 'right'], [49, 3, 3, 'right'], [53, 3, 3, 'right'],
+];
+
+export function keyboard(whose: 'left' | 'right'): HTMLCanvasElement {
+  return picture(59, 22, whose === 'left' ? 'Left half of the keyboard' : 'Right half of the keyboard', (x, y) => {
+    const edge = Math.min(x, 58 - x, y, 21 - y);
+    if (edge === 0) return Math.min(x, 58 - x) + Math.min(y, 21 - y) < 2 ? 0 : LINE;
+    if (y === 20) return LINE;
+    for (const [at, row, wide, mine] of KEYS) {
+      const top = 2 + row * 4 + (row > 0 ? 1 : 0);
+      if (x < at || x >= at + wide || y < top || y > top + 2) continue;
+      return mine === whose ? (y === top + 2 ? LIT_LOW : LIT) : y === top + 2 ? KEY_LOW : KEY;
+    }
+    return y === 19 || edge === 1 ? RIM : BOARD;
+  });
+}
+
+interface Shell { body: Color; light: Color; low: Color; left?: readonly [Color, Color]; right?: readonly [Color, Color]; faces: readonly [north: Color, east: Color, south: Color, west: Color] }
+const SHELLS: Readonly<Record<Brand, Shell>> = {
+  xbox: { body: P.rock[2], light: P.rock[3], low: P.rock[1], faces: [P.gold[3], P.red[3], ink('#7cc860'), ink('#6fa8f0')] },
+  playstation: { body: P.birch[3], light: P.birch[4], low: P.birch[2], faces: [P.teal[3], P.red[3], ink('#5f8fe0'), P.pink[2]] },
+  nintendo: { body: P.rock[1], light: P.rock[2], low: P.rock[0], left: [ink('#27a5dc'), ink('#1a78a8')], right: [ink('#f0594e'), ink('#b83a3c')], faces: [P.birch[4], P.birch[4], P.birch[4], P.birch[4]] },
+};
+
+export function controller(brand: Brand): HTMLCanvasElement {
+  const W = 43, H = 28, mid = 21, s = SHELLS[brand], sony = brand === 'playstation';
+  const near = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => {
+    const t = Math.max(0, Math.min(1, ((x - x0) * (x1 - x0) + (y - y0) * (y1 - y0)) / ((x1 - x0) ** 2 + (y1 - y0) ** 2)));
+    return Math.hypot(x - x0 - (x1 - x0) * t, y - y0 - (y1 - y0) * t);
+  };
+  const inside = (x: number, y: number) => {
+    const u = mid - Math.abs(x - mid);
+    return near(u, y, 10, 10.5, mid, 10.5) <= 8 || near(u, y, 9, 11, 5.6, 21) <= 5.2;
+  };
+  const stick = (x: number, y: number, cx: number, cy: number): Color => {
+    const d = Math.hypot(x - cx, y - cy);
+    return d > 3.3 ? 0 : d > 2.3 ? LINE : y < cy && x <= cx ? P.rock[4] : P.rock[3];
+  };
+  const [sticks, cross] = sony ? [[[15, 16], [27, 16]], [10, 9]] as const : [[[10, 9], [27, 16]], [15, 16]] as const;
+  return picture(W, H, { xbox: 'Xbox controller', playstation: 'PlayStation controller', nintendo: 'Switch controller' }[brand], (x, y) => {
+    if (!inside(x, y)) {
+      // The shoulder buttons stand out behind it.
+      const u = mid - Math.abs(x - mid);
+      return y < 4 && u >= 7 && u <= 15 && inside(x, y + 2) ? (y > 0 && inside(x, y + 1) && u > 7 && u < 15 ? s.low : LINE) : 0;
+    }
+    if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) return LINE;
+    for (const [cx, cy] of sticks) { const c = stick(x, y, cx, cy); if (c) return c; }
+    const i = Math.abs(x - cross[0]), j = Math.abs(y - cross[1]);
+    if (i + j <= 3 && Math.min(i, j) === 0 || (i <= 1 && j <= 1)) return Math.min(i, j) === 0 && i + j < 3 ? P.rock[4] : LINE;
+    const faces = [[32, 5], [35, 8], [32, 11], [29, 8]] as const;
+    for (let k = 0; k < 4; k++) if (x >= faces[k][0] && x < faces[k][0] + 2 && y >= faces[k][1] && y < faces[k][1] + 2) return s.faces[k];
+    if (sony && Math.abs(x - mid) <= 5 && y >= 4 && y <= 9) return Math.abs(x - mid) === 5 ? ink('#4aa3ff') : y === 9 ? P.birch[1] : P.birch[2];
+    if (!sony && Math.abs(x - mid) <= 1 && y >= 6 && y <= 8) return Math.abs(x - mid) + Math.abs(y - 7) < 2 ? PALE : s.body;
+    const grip = x < 11 && y > 12 ? s.left : x > 31 && y > 12 ? s.right : undefined;
+    if (!inside(x, y - 2)) return grip ? grip[0] : s.light;
+    if (!inside(x, y + 2) || !inside(x + 2, y)) return grip ? grip[1] : s.low;
+    return grip ? grip[0] : s.body;
+  });
+}
+const PALE = P.birch[4];
+
+/** A keycap with an arrow on it, the way an arrow key has. */
+export function arrow(way: 'left' | 'right'): HTMLElement {
+  const cap = document.createElement('kbd');
+  cap.dataset.key = way === 'left' ? 'ArrowLeft' : 'ArrowRight';
+  cap.append(picture(7, 11, way, (x, y) => { const i = way === 'left' ? x : 6 - x, j = Math.abs(y - 5); return j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0; }));
+  cap.style.lineHeight = '0';
+  return cap;
+}
+
+/** A thumb's push on a stick, one way. */
+export function push(way: 'left' | 'right'): HTMLCanvasElement {
+  return picture(17, 17, `Stick ${way}`, (x, y) => {
+    const i = way === 'right' ? x : 16 - x, d = Math.hypot(i - 6, y - 8), c = Math.hypot(i - 8, y - 8);
+    if (i >= 13) { const j = Math.abs(y - 8), k = 16 - i; return j < k ? PALE : j <= k + 1 ? LINE : 0; }
+    if (c <= 3.6) return c > 2.6 ? P.rock[4] : P.rock[3];
+    return d <= 6.4 ? (d > 5.4 ? LINE : P.rock[1]) : 0;
+  });
+}
+
+/** Ready. */
+export function tick(): HTMLCanvasElement {
+  const T = ['.........##', '........###', '.......###.', '##....###..', '###..###...', '.######....', '..####.....', '...##......'];
+  const on = (x: number, y: number) => T[y]?.[x] === '#';
+  return picture(15, 13, 'Ready', (x, y) => {
+    if (on(x - 2, y - 2)) return ink('#a6e05e');
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (on(x - 2 + i, y - 2 + j)) return LINE;
+    return 0;
+  });
+}

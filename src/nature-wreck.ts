@@ -3,7 +3,7 @@ import { at, fromMap, ink, put, rect, sprite, stamp, type Color, type Sprite } f
 import { P } from './palette';
 
 /*
- * Two old things on the bed, to be found by rowing over them: a small ship on her side between the southern reefs, and
+ * Two old things on the bed, to be found by swimming over them: a small ship on her side between the southern reefs, and
  * the steps of a place that sank, with a stone cat at either hand. Both come from pictures Axel sent (a wreck with
  * torn sails, and sunken steps in a kelp garden), drawn anew as seen from above. Each is in layers, the lowest first,
  * since what stands higher has less water over it.
@@ -145,9 +145,4 @@ export function ruin(): Sunk[] {
   // The other lies on its side in the sand, where it rolled.
   for (let j = 0; j < cat.h; j++) for (let i = 0; i < cat.w; i++) { const c = at(cat, i, j); if (c) put(low, 126 - j, 84 + i, c); }
   return [{ s: low, up: 30 }, { s: mid, up: 44 }, { s: top, up: 56 }];
-}
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  const all = (name: string, l: Sunk[]) => { const s = sprite(l[0].s.w, l[0].s.h, l[0].s.ax, l[0].s.ay, { flat: true }); for (const q of l) stamp(s, q.s, 0, 0); return { name, sprite: s }; };
-  return [all('wreck', wreck()), all('ruin', ruin())];
 }

@@ -24,10 +24,10 @@ export const P = {
   birch: ramp('#5a5468', '#8e8792', '#c4bbb4', '#ebe2d0', '#fff8e6'),
   /** Warm orange timber. */
   wood: ramp('#3f2530', '#643a34', '#8c533a', '#b37146', '#d69558', '#efbc7a', '#fbdca2'),
-  /** Boards bleached by salt: the fence, the old boat. */
+  /** Boards bleached by salt. */
   grey: ramp('#4a4452', '#6d6568', '#94897f', '#b9ac98', '#dbcfb4', '#f3e9cf'),
   shingle: ramp('#4b3f4c', '#6b5a5c', '#8e7b6e', '#b09b82', '#cfbb98', '#e8d8b4'),
-  /** The shop's paint, the oilskins, anything teal. */
+  /** Anything painted teal. */
   teal: ramp('#173c4c', '#235868', '#33777f', '#529a98', '#83bdb0', '#b9dcc8'),
   red: ramp('#5e1f34', '#8e2c38', '#c0413c', '#e0644c', '#f29370', '#fbc3a0'),
   gold: ramp('#7a4a24', '#a86a28', '#d8962e', '#f4bf48', '#fde084', '#fff4c4'),
@@ -35,24 +35,16 @@ export const P = {
   heather: ramp('#3e2b56', '#64407a', '#915a9a', '#ba7cb6', '#dea6d0', '#f6d4ea'),
   pink: ramp('#7c2f56', '#b04a6c', '#dc7488', '#f3a3a4', '#fcd0c2'),
   cream: ramp('#8a7664', '#b49f80', '#dcc9a0', '#f4e6c2', '#fff8e4'),
-  skin: ramp('#8e5548', '#bd7f62', '#e2aa82', '#f8cfa6'),
-  /** Biscuit's fur. */
-  ginger: ramp('#7a4a3a', '#a86f4c', '#cf9a68', '#ecc392', '#fbe2ba'),
-  /** Overalls. */
-  indigo: ramp('#1f2446', '#303a66', '#48568a', '#6a7aae', '#93a3cc'),
-  /** Dr. Gloop. */
-  frog: ramp('#1f4438', '#2f6640', '#569048', '#8cbe56', '#c4e47c'),
   /** Water from the shallows down to the deep. */
   sea: ramp('#9ce8d2', '#6fd8ca', '#48c0be', '#2fa4b0', '#23869f', '#1e6a8c', '#1b5078', '#183b63', '#142a4c'),
   foam: ramp('#a8ded8', '#d4f4ea', '#fbfff4'),
   coral: ramp('#7c2f56', '#c84a6a', '#f07a78', '#f9ae8c', '#fde0b4'),
   weed: ramp('#1c4a4a', '#286450', '#418050', '#6da05a', '#a8c46c'),
-  /** Writing and the darkest line anywhere. */
+  /** The darkest line anywhere. */
   ink: ramp('#1d2748', '#315866'),
-  /** A lamp's glass, a window with someone home. */
+  /** A lamp's glass, a lit window. */
   lamp: ramp('#c86a2c', '#f2a23c', '#fdd068', '#fff0b0'),
 } as const;
-export type Ramp = keyof typeof P;
 
 /** The bright spots of a meadow. */
 export const FLOWERS: readonly (readonly [Color, Color])[] = [

@@ -1,83 +1,134 @@
+@import '../fonts/nibblet-line/nibblet-line.css';
 :root {
-  --edge: max(18px, env(safe-area-inset-left));
-  --floor: max(22px, env(safe-area-inset-bottom));
-  font: bold 15px/1.35 ui-monospace, Menlo, monospace;
-  color: #fff6d8;
+  /* One art pixel on the page; main.ts keeps it. Every size here is a whole number of them. */
+  --u: 3px;
+  --edge: max(calc(8 * var(--u)), env(safe-area-inset-left));
+  --floor: max(calc(8 * var(--u)), env(safe-area-inset-bottom));
+  --foam: #fbfff4;
+  --pale: #d4f4ea;
+  --key: #ffbe70;
+  --deep: #142a4c;
+  /* A line of deep water round the letters, heavier below, that keeps them clear of sand and coral. */
+  --line: var(--u) 0 var(--deep), calc(-1 * var(--u)) 0 var(--deep), 0 calc(-1 * var(--u)) var(--deep), 0 var(--u) var(--deep),
+    var(--u) calc(-1 * var(--u)) var(--deep), calc(-1 * var(--u)) calc(-1 * var(--u)) var(--deep),
+    var(--u) var(--u) var(--deep), calc(-1 * var(--u)) var(--u) var(--deep),
+    0 calc(2 * var(--u)) var(--deep), var(--u) calc(2 * var(--u)) var(--deep), calc(-1 * var(--u)) calc(2 * var(--u)) var(--deep);
+  font: calc(10 * var(--u)) / calc(11 * var(--u)) "Nibblet Line", ui-monospace, monospace;
+  font-synthesis: none;
+  color: var(--foam);
+  text-shadow: var(--line);
   user-select: none;
   -webkit-user-select: none;
 }
+/* After dark the letters shine like everything else down there. */
+:root.night { --foam: #9ce8d2; --pale: #6fd8ca; --deep: #0c1230; }
 body { margin: 0; overflow: hidden; background: #103652; }
 canvas { display: block; image-rendering: pixelated; touch-action: none; }
-svg { shape-rendering: crispEdges; }
-.panel {
-  background: #0a233ce8;
-  border: 2px solid #6cabb4;
-  box-shadow: 0 0 0 3px #081831, 0 4px 0 3px #07183088, inset 0 -3px #102e4c;
-  border-radius: 4px;
+#unfit { box-sizing: border-box; display: grid; place-content: center; justify-items: center; padding: 0 var(--edge); text-align: center; gap: calc(8 * var(--u)); height: 100dvh; }
+#unfit img { width: calc(60 * var(--u)); height: auto; rotate: 180deg; }
+b, strong { font-weight: inherit; }
+kbd { font: inherit; color: var(--key); }
+/* A keycap, 17 art pixels high. Down, its face sinks over its front. */
+kbd[data-key] {
+  display: inline-block;
+  box-sizing: border-box;
+  height: calc(17 * var(--u));
+  border: solid transparent;
+  border-width: calc(3 * var(--u)) calc(3 * var(--u)) calc(3 * var(--u)) calc(4 * var(--u));
+  border-image: url(./key.svg) 3 3 3 4 fill;
+  color: #142a4c;
+  text-shadow: none;
 }
+kbd[data-key].down { padding-top: calc(2 * var(--u)); border-image-source: url(./key-down.svg); }
+[data-prompt] { display: inline-flex; }
+/* One of the bubbles a dash costs (breath.ts draws the fish's own). */
+.bubble { width: calc(11 * var(--u)); height: calc(11 * var(--u)); background: url(./bubble.svg) 0 0 / 100% 100%; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 aside {
   position: fixed;
-  top: max(18px, env(safe-area-inset-top));
+  top: max(calc(7 * var(--u)), env(safe-area-inset-top));
   left: var(--edge);
-  padding: 10px 13px 8px;
+  display: grid;
+  gap: calc(2 * var(--u));
   pointer-events: none;
 }
-.stats, .energy { display: flex; align-items: center; gap: 8px; }
-.stats { font-size: 17px; }
-.stats span { color: #ffce81; font-size: 14px; }
-.stats b { font-size: 18px; color: #fff8df; }
-.divider { width: 2px; height: 16px; background: #42637a; margin: 0 4px; }
-.energy { color: #76f1d0; margin-top: 5px; }
-.energy.low { color: #ff935b; }
-#stamina { display: flex; flex: 1; gap: 3px; }
-i { flex: 1; height: 8px; background: #304d66; }
-i::before { content: ''; display: block; height: 100%; background: currentColor; transform-origin: left; transform: scaleX(var(--fill, 1)); box-shadow: inset 0 -2px #002f4240; }
+aside div:nth-child(2) { color: var(--pale); }
+#grew { position: fixed; top: 0; left: 0; color: #fde084; white-space: nowrap; opacity: 0; pointer-events: none; }
 #hint {
   position: fixed;
   bottom: var(--floor);
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: calc(3 * var(--u));
+  padding: 0 calc(8 * var(--u));
   text-align: center;
-  font-size: clamp(12px, 2.8vw, 15px);
-  white-space: nowrap;
-  padding: 12px 18px;
+  text-wrap: balance;
   pointer-events: none;
   transition: opacity .4s;
 }
 #hint.gone { opacity: 0; }
-#hint div { color: #b7dbe3; font-size: .9em; margin-top: 8px; }
-kbd { font: inherit; background: #365775; color: white; padding: 2px 6px; border-bottom: 2px solid #6cabb4; }
+#hint svg { width: calc(200 * var(--u)); max-width: 100%; fill: var(--foam); shape-rendering: crispEdges; }
+#hint div { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(2 * var(--u)) calc(14 * var(--u)); color: var(--pale); }
 button {
-  background: #ffba62;
-  color: #30243c;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(5 * var(--u));
+  box-sizing: border-box;
+  min-height: max(calc(24 * var(--u)), 44px);
+  padding: calc(4 * var(--u)) calc(15 * var(--u)) calc(6 * var(--u));
+  border: solid transparent;
+  border-width: var(--u);
+  border-image: url(./pill.svg) 8 fill / calc(8 * var(--u)) stretch;
+  background: none;
+  color: #fbfff4;
   font: inherit;
-  font-size: 17px;
+  text-shadow: none;
+  white-space: nowrap;
   cursor: pointer;
-  border: none;
-  border-radius: 3px;
-  box-shadow: inset 0 3px #ffdf97, inset 0 -4px #db703b, 0 0 0 3px #081831;
-  padding: 12px 20px;
   touch-action: none;
 }
-button:hover { background: #ffcf79; }
-button:active { transform: translateY(2px); }
-#dash { position: fixed; right: var(--edge); bottom: var(--floor); height: 64px; }
-#end:not([hidden]) { position: fixed; inset: 0; background: #06163266; display: grid; place-items: center; }
-section.panel { background: #102b46; padding: 22px; text-align: center; min-width: min(280px, 76vw); }
-h1 { margin: 0; font-size: 36px; letter-spacing: -2px; color: #ffbe70; text-shadow: 0 3px #8f4937; }
-p { margin: 6px 0; }
-dl { display: flex; justify-content: space-around; margin: 22px 0 26px; }
-dt { color: #96cbd4; font-size: 13px; }
-dd { font-size: 19px; margin: 3px 0 0; }
-#restart { width: 100%; }
-.touch { display: none; }
-@media (any-pointer: coarse) {
-  .touch { display: block; }
-  .desktop { display: none; }
-  #hint { bottom: calc(var(--floor) + 82px); }
-}
-@media (max-height: 480px) {
-  aside { transform: scale(.8); transform-origin: top left; }
-  #hint { bottom: var(--floor); font-size: 12px; padding: 8px; }
-  section.panel { padding: 14px; }
-}
+button:has([data-key], [data-prompt]) { padding-block: calc(2 * var(--u)) calc(4 * var(--u)); }
+button:hover { filter: brightness(1.2); }
+button:active { translate: 0 var(--u); }
+button:focus-visible { outline: none; border-image-source: url(./pill-on.svg); }
+#dash { position: fixed; right: var(--edge); bottom: var(--floor); min-width: 64px; min-height: 64px; padding-inline: calc(8 * var(--u)); }
+/* The keys round the fish: each is set off from its middle by whole art pixels. */
+#tips, #mouse { position: fixed; top: 0; left: 0; pointer-events: none; }
+#tips div { position: absolute; display: flex; align-items: center; gap: calc(3 * var(--u)); transition: opacity .3s; }
+#tips.swum .swim, #tips.dashed .dash { opacity: 0; }
+#tips .keys.swim { display: contents; }
+#tips .swim kbd { position: absolute; transition: opacity .3s; }
+#tips.swum .swim kbd { opacity: 0; }
+#tips .swim :nth-child(1) { left: calc(-8 * var(--u)); top: calc(-46 * var(--u)); }
+#tips .swim :nth-child(2) { left: calc(-58 * var(--u)); top: calc(-9 * var(--u)); }
+#tips .swim :nth-child(3) { left: calc(-8 * var(--u)); top: calc(24 * var(--u)); }
+#tips .swim :nth-child(4) { left: calc(34 * var(--u)); top: calc(-9 * var(--u)); }
+#tips .keys.dash { left: calc(-21 * var(--u)); top: calc(46 * var(--u)); }
+#tips .pad.swim { left: calc(-64 * var(--u)); top: calc(-12 * var(--u)); }
+#tips .pad.swim i { position: static; }
+#tips .pad.dash { left: calc(34 * var(--u)); top: calc(-9 * var(--u)); }
+/* The mouse's own tip keeps by the pointer. */
+#mouse { opacity: 0; transition: opacity .3s; }
+#mouse i { margin: calc(5 * var(--u)) 0 0 calc(5 * var(--u)); }
+#mouse.near:not(.gone) { opacity: 1; }
+.veil:not([hidden]) { position: fixed; inset: 0; display: grid; place-items: center; background: #0a1c3a99; animation: darken .2s; }
+.veil section { position: relative; display: grid; justify-items: center; text-align: center; color: #fbfff4; }
+h1 { margin: 0; font-size: inherit; }
+#pause-title { margin-bottom: calc(10 * var(--u)); }
+p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
+dl { display: flex; justify-content: center; gap: calc(10 * var(--u)); margin: 0 0 calc(9 * var(--u)); color: #9ce8d2; }
+dd { margin: 0; }
+/* The jaw shuts on the sea as it was, then opens on it darkened, with the news in its mouth (jaw.ts has the times). */
+#end:not([hidden]) { background: #0a1c3ab8; animation: darken .1s .3s backwards; }
+#jaw { position: absolute; top: 0; left: 0; }
+#end section { animation: come .2s .6s backwards; }
+@keyframes come { from { opacity: 0; } }
+@keyframes darken { from { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .veil:not([hidden]), #end:not([hidden]), #end section { animation: none; } }
+/* Prompts for whatever the player last used; main.ts keeps data-device up to date. */
+body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }
+/* On a tall page the hint would lie under the dash button. */
+@media (orientation: portrait) { [data-device=touch] #hint { bottom: calc(var(--floor) + 64px + 6 * var(--u)); } }

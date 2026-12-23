@@ -1,0 +1,129 @@
+import { DASH_BUTTONS, START, readPad, type PadRead } from './input';
+import { brandOf, type Brand } from './prompts';
+import type { Steering } from './player';
+
+/** Who holds what: half a keyboard each, or a controller. */
+export type SeatId = 'left' | 'right' | `pad${number}`;
+/** `start` is a controller's own: in a menu it does what `go` does, in the sea it pauses. */
+export type SeatPress = 'left' | 'right' | 'up' | 'down' | 'go' | 'back' | 'start';
+export interface Seat { readonly id: SeatId; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
+
+const WAYS = ['left', 'right', 'up', 'down'] as const;
+type Way = typeof WAYS[number];
+const HALVES = {
+  left: { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', Space: 'go', KeyQ: 'back' },
+  right: { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'go', Backspace: 'back' },
+} as const satisfies Record<'left' | 'right', Record<string, SeatPress>>;
+const KEYS = new Map<string, readonly [SeatId, SeatPress]>(
+  (['left', 'right'] as const).flatMap(half => Object.entries(HALVES[half]).map(([code, what]) => [code, [half, what]] as const)));
+const PAUSE = ['KeyP', 'Escape'];
+const EAST = 1;
+/** How far a stick goes over before it counts as a press in a menu, and how far back before it can be one again. */
+const OVER = .5, BACK = .3;
+
+interface Held { readonly seat: Seat; readonly down: Set<SeatPress>; readonly fresh: Set<SeatPress>; stick: PadRead | null; stale: boolean }
+const holder = (seat: Seat): Held => ({ seat, down: new Set(), fresh: new Set(), stick: null, stale: false });
+
+/**
+ * The controls of two players on one computer, each their own. `Input` is for one, and takes whatever is touched last.
+ * Call `poll` at the start of each animation frame and `drop` at its end.
+ */
+export class Seats {
+  private readonly halves = { left: holder({ id: 'left', kind: 'left', brand: 'xbox' }), right: holder({ id: 'right', kind: 'right', brand: 'xbox' }) };
+  private readonly pads = new Map<SeatId, Held>();
+  private gone: SeatId[] = [];
+  private pausing = false;
+
+  constructor(page: EventTarget = window) {
+    page.addEventListener('keydown', e => this.key(e as KeyboardEvent, true));
+    page.addEventListener('keyup', e => this.key(e as KeyboardEvent, false));
+    page.addEventListener('blur', () => this.clear());
+  }
+
+  /** Both halves of the keyboard, then the controllers plugged in now. */
+  get all(): readonly Seat[] { return [this.halves.left, this.halves.right, ...this.pads.values()].map(h => h.seat); }
+  /** P, Escape or a controller's Start, since the last frame. */
+  get paused(): boolean { return this.pausing; }
+  /** Controllers that went away since the last frame. */
+  get lost(): readonly SeatId[] { return this.gone; }
+
+  private held(id: SeatId): Held | undefined { return id === 'left' || id === 'right' ? this.halves[id] : this.pads.get(id); }
+
+  private key(e: KeyboardEvent, down: boolean): void {
+    const mine = KEYS.get(e.code);
+    // One player may rest a finger on Ctrl or Alt while the other swims, so for their own keys those don't matter. With the
+    // Command key down a Mac never tells of a key let go, which would stay held. Letting go always counts.
+    if (down && (e.metaKey || (!mine && (e.ctrlKey || e.altKey)))) return;
+    // They would scroll the page, or click a focused button.
+    if (mine) e.preventDefault();
+    if (down && e.repeat) return;
+    if (down && PAUSE.includes(e.code)) this.pausing = true;
+    if (!mine) return;
+    const h = this.halves[mine[0] as 'left' | 'right'];
+    if (down) { h.down.add(mine[1]); h.fresh.add(mine[1]); } else h.down.delete(mine[1]);
+  }
+
+  /** Reads the controllers, which send no events for their sticks and buttons. */
+  poll(): void {
+    const here = new Set<SeatId>();
+    for (const p of navigator.getGamepads?.() ?? []) {
+      const stick = p && readPad(p);
+      if (!p || !stick) continue;
+      const id: SeatId = `pad${p.index}`, on = (i: number) => p.buttons[i]?.pressed ?? false;
+      here.add(id);
+      // One held down as it is plugged in, or through a `clear`, does nothing until it is let go.
+      const h = this.pads.get(id) ?? { ...holder({ id, kind: 'pad', brand: brandOf(p.id) }), stale: true };
+      this.pads.set(id, h);
+      const now = new Set<SeatPress>(), far = (way: Way) => (h.down.has(way) ? BACK : OVER);
+      if (stick.x < -far('left')) now.add('left');
+      if (stick.x > far('right')) now.add('right');
+      if (stick.y < -far('up')) now.add('up');
+      if (stick.y > far('down')) now.add('down');
+      if (DASH_BUTTONS.some(on)) now.add('go');
+      if (on(EAST)) now.add('back');
+      if (on(START)) now.add('start');
+      const buttons = (['go', 'back', 'start'] as const).filter(what => now.has(what));
+      if (h.stale) for (const what of buttons) now.delete(what);
+      if (!buttons.length) h.stale = false;
+      for (const what of now) if (!h.down.has(what)) h.fresh.add(what);
+      if (h.fresh.has('start')) this.pausing = true;
+      h.down.clear();
+      for (const what of now) h.down.add(what);
+      h.stick = stick;
+    }
+    for (const id of [...this.pads.keys()]) if (!here.has(id)) { this.pads.delete(id); this.gone.push(id); }
+  }
+
+  steering(id: SeatId): Steering {
+    const h = this.held(id);
+    if (!h) return { x: 0, y: 0, fast: false };
+    // A tap between two frames still counts, even if it was let go again.
+    const on = (what: SeatPress) => h.down.has(what) || h.fresh.has(what), fast = on('go');
+    if (h.seat.kind === 'pad') return { x: h.stick?.x ?? 0, y: h.stick?.y ?? 0, fast };
+    return { x: Number(h.down.has('right')) - Number(h.down.has('left')), y: Number(h.down.has('down')) - Number(h.down.has('up')), fast };
+  }
+
+  /** Whether it was pressed since the last frame. */
+  pressed(id: SeatId, what: SeatPress): boolean { return this.held(id)?.fresh.has(what) ?? false; }
+
+  /** Forgets presses nobody took, so none waits for a later frame. */
+  drop(): void {
+    for (const h of [this.halves.left, this.halves.right, ...this.pads.values()]) h.fresh.clear();
+    this.gone = [];
+    this.pausing = false;
+  }
+
+  /** On to something else in the sea: presses are over, also a dash held down, but whoever holds a direction still means it. */
+  settle(): void {
+    this.drop();
+    for (const h of [this.halves.left, this.halves.right]) for (const what of ['go', 'back'] as const) h.down.delete(what);
+    for (const h of this.pads.values()) h.stale = true;
+  }
+
+  /** Lets go of everything. */
+  clear(): void {
+    this.drop();
+    for (const h of [this.halves.left, this.halves.right]) h.down.clear();
+    for (const h of this.pads.values()) { h.stale = true; h.stick = null; }
+  }
+}

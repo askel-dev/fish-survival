@@ -1,0 +1,44 @@
+main { position: fixed; inset: 0; display: grid; grid-template-columns: 1fr calc(130 * var(--u)) 1fr; pointer-events: none; }
+section { display: grid; grid-template-rows: 58% 1fr; justify-items: center; }
+section:nth-child(2) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--u)); }
+.stage { width: 100%; }
+.dock { display: grid; align-content: start; justify-items: center; }
+.lanes { display: grid; gap: calc(10 * var(--u)); justify-items: center; }
+.lanes:empty, #waiting:empty { display: none; }
+
+/* What could still join: the thing itself, and the button on it to press. */
+#waiting { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(9 * var(--u)); }
+#waiting li { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; align-items: center; gap: calc(6 * var(--u)); pointer-events: auto; cursor: pointer; }
+#waiting li > :last-child { justify-self: start; }
+
+/* A player: what they hold, in their own colour. */
+.token { display: grid; grid-template-columns: calc(17 * var(--u)) auto calc(17 * var(--u)); align-items: center; justify-items: center; gap: calc(4 * var(--u)); pointer-events: auto; }
+.token .holds {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(77 * var(--u));
+  height: calc(36 * var(--u));
+  border: solid transparent;
+  border-width: calc(8 * var(--u));
+  border-image: var(--pill) 8 fill / calc(8 * var(--u)) stretch;
+}
+.token .holds > canvas { margin: calc(-8 * var(--u)); }
+.token .who { position: absolute; top: calc(-14 * var(--u)); left: calc(-6 * var(--u)); color: var(--mine); }
+.token .way { cursor: pointer; }
+.token .go { grid-column: 2; min-height: calc(17 * var(--u)); display: grid; place-items: center; cursor: pointer; }
+.token[data-side="0"] .go, .token[data-side="-1"] .way.left, .token[data-side="1"] .way.right, .token.ready .way { visibility: hidden; }
+.token.ready .holds { translate: 0 var(--u); }
+/* A press shown on the picture of the key itself, over and over until it is made. */
+.nudge { animation: nudge 1.4s steps(1) infinite; }
+@keyframes nudge { 0%, 62% { translate: 0 0; } 63%, 82% { translate: 0 calc(2 * var(--u)); } 83%, 100% { translate: 0 0; } }
+#waiting li:nth-child(2) .nudge { animation-delay: -.45s; }
+#waiting li:nth-child(3) .nudge { animation-delay: -.9s; }
+
+#jaw { position: fixed; }
+nav { position: fixed; right: calc(4 * var(--u)); top: calc(4 * var(--u)); display: flex; gap: calc(4 * var(--u)); opacity: .55; }
+nav:hover { opacity: 1; }
+nav button { min-height: 0; padding: 0; border: 0; }
+nav canvas { zoom: .5; }
+@media (prefers-reduced-motion: reduce) { .nudge { animation: none; } }

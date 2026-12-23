@@ -12,7 +12,6 @@ const HUES: readonly (readonly Color[])[] = [
   ramp('#5e3a2c', '#926030', '#c48e3c', '#e6bc58', '#f8e08c', '#fff8d2'),
   ramp('#1c3f66', '#2a648e', '#4090ac', '#6cbcc4', '#a8e0d6', '#e6faf0'),
 ];
-export const PLATES = HUES.length;
 
 /** Three or four shelves, the topmost at the back. */
 export function plates(kind: number, seed: number): Sprite {
@@ -30,8 +29,4 @@ export function plates(kind: number, seed: number): Sprite {
     }
   }
   return p.sprite(cx, 26, { flat: true });
-}
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  return Array.from({ length: PLATES * 4 }, (_, k) => ({ name: `plate ${k >> 2} ${k % 4}`, sprite: plates(k >> 2, (k % 4) + 1) }));
 }

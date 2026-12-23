@@ -1,0 +1,148 @@
+import { clamp } from './grid';
+import { brandOf, type Brand } from './prompts';
+import type { Steering } from './player';
+
+export type Device = 'keys' | 'touch' | 'pad';
+type Press = 'pause' | 'restart' | 'confirm';
+
+const DASH_KEYS = ['Space', 'ShiftLeft', 'ShiftRight'];
+const KEY_PRESSES: Readonly<Record<string, Press>> = { KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm' };
+
+// Button numbers of the browser's "standard" gamepad layout.
+export const DASH_BUTTONS = [0, 5, 7]; // A or Cross, the right bumper, the right trigger.
+export const START = 9;
+const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
+const DEAD_ZONE = .2;
+
+/** Which way a controller points, from its D-pad or else its left stick. */
+export interface PadRead { x: number; y: number }
+/** Null if it can't be used. Only the standard layout: a wheel's or a joystick's axes can rest hard over to one side. */
+export function readPad(p: Gamepad): PadRead | null {
+  if (!p.connected || p.mapping !== 'standard') return null;
+  const down = (i: number) => Number(p.buttons[i]?.pressed ?? false);
+  const x = down(RIGHT) - down(LEFT), y = down(DOWN) - down(UP);
+  if (x || y) return { x, y };
+  const tilt = Math.hypot(p.axes[0], p.axes[1]);
+  if (tilt <= DEAD_ZONE) return { x: 0, y: 0 };
+  // Starts from nothing at the edge of the dead zone, so a light touch swims slowly.
+  const k = clamp((tilt - DEAD_ZONE) / (1 - DEAD_ZONE)) / tilt;
+  return { x: p.axes[0] * k, y: p.axes[1] * k };
+}
+
+/**
+ * Keyboard, mouse, touch and controller as one: which way to swim, whether to dash, and menu presses.
+ * Call `poll` at the start of each animation frame and `drop` at its end.
+ */
+export class Input {
+  /** What the player last used, for showing the right prompts. */
+  device: Device;
+  /** The make of the controller last used. */
+  brand: Brand = 'xbox';
+  /** The controller in use has just gone. */
+  lost = false;
+  private readonly keys = new Set<string>();
+  private readonly presses = new Set<Press>();
+  private pointer: PointerEvent | null = null;
+  private dashPointer: number | null = null;
+  /** A dash tapped since the last frame, even if it was let go again before this one. */
+  private dashQueued = false;
+  private readonly pad = { x: 0, y: 0, dash: false, start: false, connected: false };
+  /** A dash button held through a restart does nothing until it is let go. */
+  private padHeld = false;
+
+  constructor(canvas: HTMLElement, dash: HTMLElement, device: Device, page: EventTarget = window) {
+    this.device = device;
+    page.addEventListener('keydown', e => this.keyDown(e as KeyboardEvent));
+    page.addEventListener('keyup', e => {
+      const { code } = e as KeyboardEvent;
+      // Or letting go of dash would press the focused menu button.
+      if (code === 'Space') e.preventDefault();
+      this.keys.delete(code);
+    });
+    page.addEventListener('blur', () => this.clear());
+
+    canvas.addEventListener('pointerdown', e => {
+      if (this.pointer || e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      this.pointer = e;
+      this.device = e.pointerType === 'touch' ? 'touch' : 'keys';
+    });
+    canvas.addEventListener('pointermove', e => { if (this.pointer?.pointerId === e.pointerId) this.pointer = e; });
+    canvas.addEventListener('lostpointercapture', e => { if (this.pointer?.pointerId === e.pointerId) this.pointer = null; });
+    dash.addEventListener('pointerdown', e => {
+      dash.setPointerCapture(e.pointerId);
+      this.dashPointer = e.pointerId;
+      this.dashQueued = true;
+    });
+    dash.addEventListener('lostpointercapture', e => { if (this.dashPointer === e.pointerId) this.dashPointer = null; });
+  }
+
+  private keyDown(e: KeyboardEvent): void {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // Enter and Space would also click a focused menu button; the game answers them itself.
+    if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Enter') e.preventDefault();
+    if (e.repeat) return;
+    this.device = 'keys';
+    this.keys.add(e.code);
+    if (DASH_KEYS.includes(e.code)) this.dashQueued = true;
+    const press = KEY_PRESSES[e.code];
+    if (press) this.presses.add(press);
+  }
+
+  /** Reads the controllers, which send no events for their sticks and buttons. */
+  poll(): void {
+    const { pad } = this, before = { dash: pad.dash, start: pad.start, connected: pad.connected };
+    pad.x = pad.y = 0;
+    pad.dash = pad.start = pad.connected = false;
+    let reach = 0;
+    for (const p of navigator.getGamepads?.() ?? []) {
+      const read = p && readPad(p);
+      if (!p || !read) continue;
+      pad.connected = true;
+      const down = (i: number) => p.buttons[i]?.pressed ?? false;
+      const far = Math.hypot(read.x, read.y);
+      if (far || DASH_BUTTONS.some(down) || down(START)) this.brand = brandOf(p.id);
+      if (far > reach) { reach = far; pad.x = read.x; pad.y = read.y; }
+      pad.dash ||= DASH_BUTTONS.some(down);
+      pad.start ||= down(START);
+    }
+    if (reach || pad.dash || pad.start) this.device = 'pad';
+    if (!pad.dash) this.padHeld = false;
+    else if (!before.dash) this.dashQueued = true;
+    if (pad.start && !before.start) this.presses.add('pause').add('confirm');
+    // A controller that dies mid-swim stops the game, not the fish.
+    if (before.connected && !pad.connected && this.device === 'pad') this.lost = true;
+  }
+
+  /** Whether any of these was pressed since the last frame. */
+  pressed(...any: Press[]): boolean { return any.some(p => this.presses.has(p)); }
+
+  /** `towards` turns a spot on the page into how far off it is from the fish, in world pixels. */
+  steering(towards: (x: number, y: number) => { x: number; y: number }): Steering {
+    const { keys, pad, pointer } = this;
+    const fast = this.dashQueued || this.dashPointer !== null || (pad.dash && !this.padHeld) || DASH_KEYS.some(k => keys.has(k));
+    const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b));
+    const x = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
+    const y = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp');
+    if (x || y) return { x, y, fast };
+    if (pad.x || pad.y || !pointer) return { x: pad.x, y: pad.y, fast };
+    const to = towards(pointer.clientX, pointer.clientY);
+    return Math.hypot(to.x, to.y) < 7 ? { x: 0, y: 0, fast } : { x: to.x / 38, y: to.y / 38, fast };
+  }
+
+  /** Forgets taps nobody took, so none waits for a later frame. */
+  drop(): void {
+    this.presses.clear();
+    this.dashQueued = false;
+    this.lost = false;
+  }
+
+  /** Lets go of everything. */
+  clear(): void {
+    this.drop();
+    this.keys.clear();
+    this.pointer = null;
+    this.dashPointer = null;
+    this.padHeld = this.pad.dash;
+  }
+}

@@ -30,17 +30,8 @@ export function curve(points: readonly (readonly [number, number])[]): (v: numbe
     return points[points.length - 1][1];
   };
 }
-export const once = <A extends unknown[]>(f: (...a: A) => Sprite): ((...a: A) => Sprite) => {
-  const kept = new Map<string, Sprite>();
-  return (...a) => {
-    const k = a.join();
-    let s = kept.get(k);
-    if (!s) kept.set(k, (s = f(...a)));
-    return s;
-  };
-};
 const R = P.rock;
-export const lighthouse = once(() => {
+export function lighthouse(): Sprite {
   const s = sprite(42, 92, 21, 87, { box: { x0: 8, x1: 33, depth: 18, height: 78, eave: 8, pitch: .1 } }), C = P.cream, cx = 20.5;
   const wide = curve([[30, 9.2], [36, 9.6], [60, 11.2], [80, 13], [88, 14.4]]);
   for (let y = 30; y < 90; y++) for (let x = 0; x < 42; x++) {
@@ -63,11 +54,11 @@ export const lighthouse = once(() => {
   rect(s, 20, 0, 2, 3, P.gold[3]); put(s, 21, 1, P.gold[1]); put(s, 20, 0, P.gold[4]);
   for (let i = 0; i <= 8; i++) { const a = Math.PI * i / 8, x = Math.round(cx - Math.cos(a) * 12.6), y = Math.round(29.5 + Math.sin(a) * 3.4); rect(s, x, y - 5, 1, 5, R[x < cx ? 2 : 1]); }
   for (let i = 0; i <= 50; i++) { const a = Math.PI * i / 50, x = Math.round(cx - Math.cos(a) * 12.6), y = Math.round(29.5 + Math.sin(a) * 3.4); put(s, x, y - 5, R[x < cx + 4 ? 5 : 3]); }
-  // The door, its step, a window with someone's light in it.
+  // The door, its step, a lit window.
   for (let y = 70; y < 88; y++) for (let x = 15; x < 26; x++) { const arch = y < 74 && Math.hypot(x - 20, (y - 74)) > 5.4; if (!arch) put(s, x, y, x === 15 || (y < 74 && Math.hypot(x - 20, y - 74) > 4.2) ? R[4] : x === 25 ? R[2] : 0); }
   boardsUp(s, 16, 74, 9, 14, P.teal, 3, 3, 3);
   for (let y = 70; y < 74; y++) for (let x = 16; x < 25; x++) if (at(s, x, y) === 0) put(s, x, y, P.teal[2]);
   put(s, 23, 81, P.gold[4]); put(s, 23, 82, P.gold[1]); rect(s, 13, 88, 15, 2, R[5]); rect(s, 13, 90, 15, 1, R[2]);
-  for (const [x, y] of [[18, 40], [26, 66 - 24]] as const) if (x === 18) { rect(s, x, y, 5, 7, R[3]); rect(s, x + 1, y + 1, 3, 5, lit(P.lamp[2])); put(s, x + 1, y + 1, lit(P.lamp[3])); rect(s, x + 2, y + 1, 1, 5, R[1]); rect(s, x - 1, y + 7, 7, 1, R[5]); }
+  rect(s, 18, 40, 5, 7, R[3]); rect(s, 19, 41, 3, 5, lit(P.lamp[2])); put(s, 19, 41, lit(P.lamp[3])); rect(s, 20, 41, 1, 5, R[1]); rect(s, 17, 47, 7, 1, R[5]);
   return s;
-});
+}

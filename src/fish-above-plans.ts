@@ -9,9 +9,9 @@ import { dice } from './kit';
  * pixel. fish-above.ts turns and bends it. Lengths and widths here are art pixels.
  */
 
-/** What a point of a fish is. Up to `flesh` it is the animal itself, which mutations repaint. */
+/** What a point of a fish is. Up to `edged` it is the animal itself, and gets the dark line round it. */
 export const MAT = {
-  base: 1, mark: 2, fin: 3, ridge: 4, belly: 5, pale: 6, pink: 7, flesh: 7, edged: 7,
+  base: 1, mark: 2, fin: 3, ridge: 4, belly: 5, pale: 6, pink: 7, edged: 7,
   seam: 8, eye: 9, white: 10, black: 11, glow: 12, heart: 13, count: 14,
 } as const;
 
@@ -30,8 +30,8 @@ export interface Plan {
   q: number;
   tw: number;
   th: number;
-  /** One, or several played through each beat. */
-  frames: Frame[];
+  /** One, or several played through each beat. They are only painted when first asked for, which takes a while: it may never come into view. */
+  readonly frames: Frame[];
   lines: Line[];
   dots: Dot[];
   /** It has a right way up, and leans off it by at most `tilt` whatever way it goes. */
@@ -45,6 +45,7 @@ export interface Plan {
 }
 
 const Q = 4;
+const later = <T>(make: () => T): (() => T) => { let made: T | undefined; return () => (made ??= make()); };
 
 /** One frame being painted. */
 class Paint {
@@ -62,7 +63,8 @@ class Paint {
   fill(m: number, x0: number, x1: number, y0: number, y1: number, f: (x: number, y: number) => boolean, lean?: (x: number, y: number) => readonly [number, number], onto?: number): void {
     const i0 = Math.max(0, Math.floor((x0 + this.fore) * Q)), i1 = Math.min(this.tw - 1, Math.ceil((x1 + this.fore) * Q));
     const j0 = Math.max(0, Math.floor((y0 + this.half) * Q)), j1 = Math.min(this.th - 1, Math.ceil((y1 + this.half) * Q));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    // Column by column: what a shape works out for an x then does for all of it.
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const x = (i + .5) / Q - this.fore, y = (j + .5) / Q - this.half, o = j * this.tw + i;
       if (onto !== undefined && this.mat[o] !== onto) continue;
       if (!f(x, y)) continue;
@@ -75,7 +77,7 @@ class Paint {
     const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1, r = Math.max(a, b) / 2 + .5;
     this.fill(m, Math.min(x0, x1) - r, Math.max(x0, x1) + r, Math.min(y0, y1) - r, Math.max(y0, y1) + r, (x, y) => {
       const t = clamp(((x - x0) * dx + (y - y0) * dy) / l2);
-      return Math.hypot(x - x0 - dx * t, y - y0 - dy * t) <= (a + (b - a) * t) / 2;
+      return (x - x0 - dx * t) ** 2 + (y - y0 - dy * t) ** 2 <= ((a + (b - a) * t) / 2) ** 2;
     }, () => [Math.sign(y1 - y0) * .25, 0], onto);
   }
   oval(m: number, cx: number, cy: number, rx: number, ry: number, onto?: number): void {
@@ -119,30 +121,31 @@ const TAILS: Readonly<Record<TailKind, readonly [number, number]>> = {
 function ordinary(g: FishGenome, len: number): Plan {
   const v = g.variant, r = dice(g.patternSeed + 1);
   const b: Build = { ...BUILDS[g.family] };
-  const kin = (name: string) => v === name || !!v?.startsWith(`${name}-`);
-  if (kin('axolotl') || v === 'cave-olm') Object.assign(b, { wide: v === 'cave-olm' ? .08 : .12, nose: .3, taper: .55, stalk: .4, pec: 0 });
+  const betta = v === 'betta-wild-type';
+  if (v === 'axolotl-wild-type') Object.assign(b, { wide: .12, nose: .3, taper: .55, stalk: .4, pec: 0 });
   if (v === 'reef-shark') Object.assign(b, { wide: .135, nose: .42, taper: .95, stalk: .2, pec: .3, sweep: .95, pecAt: .34 });
   if (v === 'sailfish') Object.assign(b, { wide: .115, nose: .5, taper: .75, stalk: .24, pec: .2, sweep: 1.4, pecAt: .22 });
   if (v === 'anglerfish') Object.assign(b, { wide: .4, nose: .36, taper: .85, stalk: .2, pec: .2, pecAt: .55 });
   if (v === 'candlejaw') Object.assign(b, { wide: .4, nose: .26, taper: .8, stalk: .22, pec: .2, pecAt: .55 });
   if (v === 'lionfish') Object.assign(b, { wide: .17, pec: 0 });
   if (v === 'moonfish') Object.assign(b, { wide: .26, pec: .3 });
-  if (v === 'rain-angel') Object.assign(b, { wide: .15, pec: .46, sweep: 1.1 });
   if (v === 'guppy') Object.assign(b, { wide: .2, pec: .2 });
-  if (kin('betta')) Object.assign(b, { wide: .19, pec: .34, sweep: .7 });
+  if (betta) Object.assign(b, { wide: .19, pec: .34, sweep: .7 });
   if (v === 'parrotfish') Object.assign(b, { wide: .2, nose: .4 });
   if (v === 'glowbelly') Object.assign(b, { wide: .23 });
 
   const bill = g.bill ? len * .16 : 0;
   const long = g.family === 'long' || g.family === 'ribbon';
-  const tailLen = (kin('betta') ? .36 : v === 'guppy' ? .38 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill);
+  const tailLen = (betta ? .36 : v === 'guppy' ? .38 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill);
   const body = len - bill - tailLen, tb = bill + body;
   const [spread, cut] = TAILS[g.tail];
-  const fan = Math.max(long ? 1.1 : 1.9, spread * len * Math.sqrt(clamp(g.tailSpread, .6, 1.5)) * (kin('betta') ? 1.75 : v === 'guppy' ? 1.2 : 1));
+  const fan = Math.max(long ? 1.1 : 1.9, spread * len * Math.sqrt(clamp(g.tailSpread, .6, 1.5)) * (betta ? 1.75 : v === 'guppy' ? 1.2 : 1));
   const R = Math.max(long ? 1.35 : 1.75, b.wide * body + .4 + (long ? 0 : clamp((17 - len) / 14) * .4));
   const peak = b.nose / (b.nose + b.taper), top = peak ** b.nose * (1 - peak) ** b.taper;
+  let lastX = NaN, lastW = 0;
   /** Half the body's width at x. */
-  const w = (x: number): number => {
+  const w = (x: number): number => (x === lastX ? lastW : (lastW = widthAt(lastX = x)));
+  const widthAt = (x: number): number => {
     const u = (x - bill) / body;
     if (u <= 0 || u > 1.04) return 0;
     const c = Math.max(u, .001) ** b.nose * Math.max(0, 1 - u) ** b.taper / top;
@@ -241,7 +244,7 @@ function ordinary(g: FishGenome, len: number): Plan {
   };
 
   const ridge = (p: Paint) => {
-    if (g.dorsal === 'none' || len < 15) return;
+    if (len < 15) return;
     const x0 = bill + body * clamp(g.dorsalStart || .3, .15, .6), x1 = bill + body * clamp(g.dorsalEnd || .75, .55, .97);
     const tall = g.dorsal === 'sail' || g.dorsal === 'crown' || g.dorsal === 'ribbon', h = Math.max(.55, (tall ? .22 : .15) * Math.min(R, 3.4));
     if (v === 'reef-shark') {
@@ -300,12 +303,12 @@ function ordinary(g: FishGenome, len: number): Plan {
   }
   // Fins that scull: out and in again through the beat.
   const flutter = pec > 1.6 && !long;
-  const frames = g.gills ? [paint(.8), paint(1.2)] : flutter ? [paint(.72), paint(1.12)] : [paint(1)];
+  const frames = later(() => (g.gills ? [.8, 1.2] : flutter ? [.72, 1.12] : [1]).map(paint));
   return {
-    len, wide: 2 * half, half, fore: 1, trail: Math.max(trail, fore), q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines, dots,
+    len, wide: 2 * half, half, fore: 1, trail: Math.max(trail, fore), q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines, dots,
     glowMarks: v === 'glowbelly' || v === 'moonfish',
     glow: v === 'candlejaw' ? hsl(36, 96, 70) : undefined,
-    extra: g.gills ? g.colors.fin.s > 30 || v === 'cave-olm' ? hsl(350, 66, 68) : hsl(352, 42, 52) : undefined,
+    extra: g.gills ? hsl(352, 42, 52) : undefined,
     eye: v === 'reef-shark' ? hsl(235, 40, 12) : v === 'guppy' ? hsl(235, 40, 18) : undefined,
     swing: v === 'lionfish' ? 'hover' : v === 'reef-shark' ? 'stiff' : undefined,
   };
@@ -316,29 +319,29 @@ function ordinary(g: FishGenome, len: number): Plan {
 const ring = (n: number, f: (k: number) => number[]) => Array.from({ length: n }, (_, k) => f(k)).flat();
 
 /** A round bell that opens and shuts, a ring and four petals in it, its arms and threads behind. */
-function jelly(_g: FishGenome, len: number): Plan {
-  const R0 = len * .31, half = R0 + 1.5, frames: Frame[] = [];
-  for (const k of [1, .9, .78, .9]) {
+function jelly(len: number): Plan {
+  const R0 = len * .31, half = R0 + 1.5;
+  const frames = later(() => [1, .9, .78, .9].map(k => {
     const p = new Paint(len, half, 1), R = R0 * k, rx = R0 * (1.02 - (1 - k) * .3), cx = R0 + .2;
     p.oval(MAT.base, cx, 0, rx, R);
     // The skirt: a pale scalloped rim.
     p.fill(MAT.pale, 0, cx + rx, -R, R, (x, y) => { const u = (x - cx) / rx, v = y / R, d = Math.hypot(u, v); return d > .74 + .05 * Math.cos(Math.atan2(v, u) * 8); }, undefined, MAT.base);
     for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) p.oval(MAT.belly, cx + i * rx * .32, j * R * .32, rx * .22, R * .22, MAT.base);
     if (R0 > 5) p.oval(MAT.mark, cx, 0, 1, 1);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   const lines: Line[] = [];
   for (let i = 0; i < 5; i++) {
     const y = (i - 2) * R0 * .27, from = R0 * 1.75, to = len * (i % 2 ? .92 : 1) - Math.abs(i - 2) * .6;
     lines.push({ pts: ring(8, k => [from + (to - from) * k / 7, y * (1 - k * .05)]), mat: i % 2 ? MAT.fin : MAT.pale, sway: 1, wag: .8 });
   }
-  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines, dots: [] };
+  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines, dots: [] };
 }
 
 /** A kite with a whip behind it, its wings' tips lifting and falling. */
-function ray(g: FishGenome, len: number): Plan {
-  const disc = len * .62, half = len * .42 + 1, frames: Frame[] = [];
-  for (const k of [1, .84, .66, .84]) {
+function ray(len: number): Plan {
+  const disc = len * .62, half = len * .42 + 1;
+  const frames = later(() => [1, .84, .66, .84].map(k => {
     const p = new Paint(len, half, 1), W = (half - 1) * k, tip = disc * (.5 + (1 - k) * .25);
     const w = (x: number) => { const u = x / tip; return x < 0 ? 0 : x < tip ? W * Math.min(1, u ** 1.12) : W * Math.max(0, 1 - (x - tip) / (disc - tip)) ** .8; };
     p.fill(MAT.base, 0, disc, -half, half, (x, y) => Math.abs(y) <= Math.max(w(x), x < tip && Math.abs(y) < len * .07 ? len * .07 : 0),
@@ -347,18 +350,17 @@ function ray(g: FishGenome, len: number): Plan {
     p.fill(MAT.fin, disc * .2, disc, -half, half, (x, y) => Math.abs(y) > w(x) - Math.max(1.1, len * .06) && x > tip * .7, undefined, MAT.base);
     for (const s of [-1, 1]) p.fill(MAT.mark, disc * .22, disc * .86, -half, half, (x, y) => Math.abs(y - s * (len * .05 + W * .16 * Math.sin(x / disc * Math.PI))) < Math.max(.6, len * .03), undefined, MAT.base);
     p.oval(MAT.belly, disc * .36, 0, disc * .08, len * .035, MAT.base);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   const lines: Line[] = [{ pts: ring(8, k => [disc * .9 + (len - disc * .9) * k / 7, 0]), mat: MAT.ridge, sway: .5, wag: 1.2 }];
   const dots: Dot[] = [-1, 1].map(s => ({ x: disc * .17, y: s * Math.max(1.2, len * .075), mat: MAT.eye }));
-  void g;
-  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines, dots };
+  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines, dots };
 }
 
 /** A stone with eyes: it walks along its own width, its face and claws to us. */
-function crab(_g: FishGenome, len: number): Plan {
-  const rx = len * .33, ry = len * .25, cx = len / 2, half = len * .46, frames: Frame[] = [], lines: Line[] = [];
-  for (const k of [0, 1]) {
+function crab(len: number): Plan {
+  const rx = len * .33, ry = len * .25, cx = len / 2, half = len * .46, lines: Line[] = [];
+  const frames = later(() => [0, 1].map(k => {
     const p = new Paint(len, half, 1);
     for (const s of [-1, 1]) {
       // Arms forward, a claw on each.
@@ -372,38 +374,41 @@ function crab(_g: FishGenome, len: number): Plan {
     // Lichen on its back.
     p.oval(MAT.mark, cx - rx * .3, -ry * .3, rx * .26, ry * .24, MAT.pale);
     p.oval(MAT.mark, cx + rx * .4, ry * .1, rx * .2, ry * .2);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) for (let b = 0; b < 4; b++) {
     const y = -ry * .5 + i * ry * .5, step = [-.8, 0, .8, 0][(b + i * 2) & 3];
     lines.push({ beat: b, wag: 0, mat: MAT.ridge, pts: [cx + s * rx * .85, y, cx + s * (rx + len * .1), y - 1 + step, cx + s * (rx + len * .16), y + 1.4 + step] });
   }
   const dots: Dot[] = [-1, 1].map(s => ({ x: cx + s * rx * .3, y: ry * .95, mat: MAT.eye }));
-  return { len, wide: half * 2, half, fore: 1, trail: 2, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines, dots, upright: true, tilt: .22, eye: hsl(235, 35, 14) };
+  return { len, wide: half * 2, half, fore: 1, trail: 2, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines, dots, upright: true, tilt: .22, eye: hsl(235, 35, 14) };
 }
 
 /** It hangs upright in the water, so it is drawn upright, whichever way it drifts: its head, its belly, its curl. */
-function seahorse(_g: FishGenome, len: number): Plan {
+function seahorse(len: number): Plan {
   const L = len, W = L * .62, half = L / 2 + 1, p = new Paint(W, half, 1), top = -L / 2;
   const spine = (t: number): readonly [number, number, number] => {
     if (t < .68) { const u = t / .68; return [W * (.44 + .2 * Math.sin(u * Math.PI * 1.05)), top + L * (.17 + u * .52), L * (.075 + .055 * Math.sin(u * Math.PI))]; }
     const u = (t - .68) / .32, a = Math.PI * (1 - u * 1.55), r = L * .135 * (1 - u * .45);
     return [W * .4 + L * .13 + Math.cos(a) * r - L * .1, top + L * .73 + Math.sin(a) * r, L * (.055 - u * .02)];
   };
-  // The little fin on its back that does the paddling.
-  p.oval(MAT.fin, W * .86, top + L * .42, L * .1, L * .13);
-  for (let i = 0; i <= 70; i++) { const [x, y, r] = spine(i / 70), q = Math.max(.95, r); p.fill(MAT.base, x - q, x + q, y - q, y + q, (a, b) => Math.hypot(a - x, b - y) < q, (a, b) => [(b - y) / q * .5 + .1, (x - a) / q]); }
-  for (let i = 0; i < 4; i++) { const [x, y, r] = spine(.24 + i * .13); p.blade(MAT.belly, x - r, y, x - r * .1, y + .3, 1, 1, MAT.base); }
-  p.oval(MAT.base, W * .42, top + L * .15, L * .115, L * .1);
-  p.blade(MAT.base, W * .36, top + L * .17, W * .02, top + L * .22, 1.9, 1.5);
-  for (const [x, y] of [[.42, .02], [.6, .05]]) p.blade(MAT.ridge, W * x, top + L * .1, W * (x + .05), top + L * y, 1.4, 1);
-  return { len: W, wide: L, half, fore: 1, trail: 1, q: Q, tw: p.tw, th: p.th, frames: [p.frame()], lines: [], dots: [{ x: W * .36, y: top + L * .14, mat: MAT.eye }], upright: true, tilt: .3, swing: 'still' };
+  const frames = later(() => {
+    // The little fin on its back that does the paddling.
+    p.oval(MAT.fin, W * .86, top + L * .42, L * .1, L * .13);
+    for (let i = 0; i <= 70; i++) { const [x, y, r] = spine(i / 70), q = Math.max(.95, r); p.fill(MAT.base, x - q, x + q, y - q, y + q, (a, b) => Math.hypot(a - x, b - y) < q, (a, b) => [(b - y) / q * .5 + .1, (x - a) / q]); }
+    for (let i = 0; i < 4; i++) { const [x, y, r] = spine(.24 + i * .13); p.blade(MAT.belly, x - r, y, x - r * .1, y + .3, 1, 1, MAT.base); }
+    p.oval(MAT.base, W * .42, top + L * .15, L * .115, L * .1);
+    p.blade(MAT.base, W * .36, top + L * .17, W * .02, top + L * .22, 1.9, 1.5);
+    for (const [x, y] of [[.42, .02], [.6, .05]]) p.blade(MAT.ridge, W * x, top + L * .1, W * (x + .05), top + L * y, 1.4, 1);
+    return [p.frame()];
+  });
+  return { len: W, wide: L, half, fore: 1, trail: 1, q: Q, tw: p.tw, th: p.th, get frames() { return frames(); }, lines: [], dots: [{ x: W * .36, y: top + L * .14, mat: MAT.eye }], upright: true, tilt: .3, swing: 'still' };
 }
 
 /** A lemon with corners (fish-odd-cute.ts): a leaf along its back, a slice of itself for a tail, two little fins going like a hummingbird's. */
-function boxfish(_g: FishGenome, len: number): Plan {
-  const body = len * .78, R = len * .27, half = R + len * .16 + 1, frames: Frame[] = [];
-  for (const k of [.55, 1]) {
+function boxfish(len: number): Plan {
+  const body = len * .78, R = len * .27, half = R + len * .16 + 1;
+  const frames = later(() => [.55, 1].map(k => {
     const p = new Paint(len, half, 1);
     for (const s of [-1, 1]) p.oval(MAT.fin, body * .52, s * (R + len * .05 * k), len * .075, len * .1 * k);
     p.oval(MAT.fin, len - len * .12, 0, len * .12, len * .16);
@@ -414,57 +419,57 @@ function boxfish(_g: FishGenome, len: number): Plan {
     const leaf = len * .1;
     p.fill(MAT.pink, body * .36, body * .98, -leaf, leaf, (x, y) => { const u = (x - body * .36) / (body * .62); return u > 0 && u < 1 && Math.abs(y - len * .02) < leaf * Math.sin(Math.PI * u ** .8); }, (_x, y) => [y > len * .02 ? .3 : -.2, 0]);
     p.blade(MAT.pale, 0, 0, body * .1, 0, 1.6, 1.8, MAT.base);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   const dots: Dot[] = [-1, 1].map(s => ({ x: body * .22, y: s * R * .68, mat: MAT.eye }));
-  return { len, wide: half * 2, half, fore: 1, trail: 1, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines: [], dots, swing: 'hover', extra: hsl(104, 46, 47) };
+  return { len, wide: half * 2, half, fore: 1, trail: 1, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines: [], dots, swing: 'hover', extra: hsl(104, 46, 47) };
 }
 
 /** A small green fish with a flower for a tail, opening and closing as it goes. */
-function flowerFish(_g: FishGenome, len: number): Plan {
-  const body = len * .56, R = len * .13, F = len * .25, half = F + 1.2, cx = len - F - .3, frames: Frame[] = [];
-  for (const k of [1, .88]) {
+function flowerFish(len: number): Plan {
+  const body = len * .56, R = len * .13, F = len * .25, half = F + 1.2, cx = len - F - .3;
+  const frames = later(() => [1, .88].map(k => {
     const p = new Paint(len, half, 1);
     for (const s of [-1, 1]) p.blade(MAT.fin, body * .36, s * R * .6, body * .62, s * (R + len * .1), 1.8, 1.7);
     for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + Math.PI; p.oval(MAT.mark, cx + Math.cos(a) * F * .55 * k, Math.sin(a) * F * .55 * k, F * .46, F * .46); }
     p.fill(MAT.pink, cx - F, cx + F, -F, F, (x, y) => { const a = Math.atan2(y, x - cx), d = Math.hypot(x - cx, y); return d < F * .85 && d > F * .3 && Math.abs(((a / (Math.PI * 2) * 5 + 10) % 1) - .5) > .42 && F > 3; }, undefined, MAT.mark);
     p.fill(MAT.base, 0, body + 1.5, -R - 1, R + 1, (x, y) => { const u = x / (body + 1.5); return Math.abs(y) < (R + .3) * Math.max(Math.sqrt(u) * (1 - u) ** .7 * 1.75, .3); }, (_x, y) => [y / R, .1]);
     p.oval(MAT.belly, cx, 0, F * .27, F * .27);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   const dots: Dot[] = [-1, 1].map(s => ({ x: body * .2, y: s * R * .9, mat: MAT.eye }));
-  return { len, wide: half * 2, half, fore: 1, trail: 1, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines: [], dots, extra: hsl(332, 52, 50), eye: hsl(235, 35, 14) };
+  return { len, wide: half * 2, half, fore: 1, trail: 1, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines: [], dots, extra: hsl(332, 52, 50), eye: hsl(235, 35, 14) };
 }
 
 /** It goes tail first: an arrow of a mantle, two big eyes, a bundle of arms behind. */
-function squid(_g: FishGenome, len: number): Plan {
-  const m = len * .56, R = len * .135, half = len * .27, frames: Frame[] = [];
-  for (const k of [1, .86, .74, .88]) {
+function squid(len: number): Plan {
+  const m = len * .56, R = len * .135, half = len * .27;
+  const frames = later(() => [1, .86, .74, .88].map(k => {
     const p = new Paint(len, half, 1), r = R * k;
     p.fill(MAT.fin, 0, m * .55, -half, half, (x, y) => { const u = x / (m * .5); return u > 0 && u < 1 && Math.abs(y) < half * .92 * Math.min(1, u ** .8 * 1.5) * (1 - u ** 4); }, (_x, y) => [Math.sign(y) * .5, 0]);
     p.fill(MAT.base, 0, m, -half, half, (x, y) => { const u = x / m; return Math.abs(y) < r * Math.min(1, (u * 1.7) ** .7) * (u > .9 ? .9 : 1); }, (x, y) => [y / r, .5 - x / m]);
     p.fill(MAT.belly, m * .2, m * .85, -r, r, (x, y) => Math.abs(y) < r * .28 && x > m * .3 && x < m * .75, undefined, MAT.base);
     p.oval(MAT.base, m + len * .06, 0, len * .09, r * 1.05);
-    frames.push(p.frame());
-  }
+    return p.frame();
+  }));
   const lines: Line[] = [], from = m + len * .12;
   for (let i = 0; i < 6; i++) {
     const y = (i - 2.5) * R * .42, long = i === 1 || i === 4, to = long ? len : len * .88;
     lines.push({ pts: ring(7, k => [from + (to - from) * k / 6, y * (1 + (k / 6) * .5)]), mat: i % 2 ? MAT.fin : MAT.base, sway: 1, wag: .8 });
   }
   const dots: Dot[] = [-1, 1].map(s => ({ x: m + len * .06, y: s * (R + .2), mat: MAT.eye, big: len >= 22, glint: MAT.white }));
-  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), frames, lines, dots, eye: hsl(235, 40, 16) };
+  return { len, wide: half * 2, half, fore: 1, trail: 3, q: Q, tw: Math.ceil((len + 1) * Q), th: Math.ceil(half * 2 * Q), get frames() { return frames(); }, lines, dots, eye: hsl(235, 40, 16) };
 }
 
 export function plan(g: FishGenome, len: number): Plan {
   switch (g.plan) {
-    case 'jelly': return jelly(g, len);
-    case 'ray': return ray(g, len);
-    case 'crab': return crab(g, len);
-    case 'seahorse': return seahorse(g, len);
-    case 'boxfish': return boxfish(g, len);
-    case 'flowerfish': return flowerFish(g, len);
-    case 'squid': return squid(g, len);
+    case 'jelly': return jelly(len);
+    case 'ray': return ray(len);
+    case 'crab': return crab(len);
+    case 'seahorse': return seahorse(len);
+    case 'boxfish': return boxfish(len);
+    case 'flowerfish': return flowerFish(len);
+    case 'squid': return squid(len);
     default: return ordinary(g, len);
   }
 }

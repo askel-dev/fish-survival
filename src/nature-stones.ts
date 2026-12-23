@@ -3,15 +3,17 @@ import { dice, put, sprite, type Color, type Sprite } from './kit';
 import { P } from './palette';
 
 /*
- * Big flat stones at the water's edge, to sit on and fish from: a pale, worn top in two or three planes, a side that
+ * Big flat stones at the water's edge: a pale, worn top in two or three planes, a side that
  * goes straight down, and the same side carrying on under the water until the bed takes it. (From a picture Axel sent
  * of a cat fishing off stones like these.)
  */
 export interface Flat { top: Sprite; foot: Sprite; w: number; d: number; side: number }
 
-/** `w` across, `d` from back to front, `side` tall above the water, `under` rows of it below. */
-export function flatStone(seed: number, w: number, d: number, side: number, under = 7): Flat {
-  const r = dice(seed * 71 + 5), rock = P.rock, pad = 3, W = w + pad * 2, top = sprite(W, d + side + 3, W >> 1, d + side - 1), foot = sprite(W, d + side + under + 3, W >> 1, d + side - 1);
+/** Rows of a stone below the water. */
+const UNDER = 7;
+/** `w` across, `d` from back to front, `side` tall above the water. */
+export function flatStone(seed: number, w: number, d: number, side: number): Flat {
+  const r = dice(seed * 71 + 5), rock = P.rock, pad = 3, W = w + pad * 2, top = sprite(W, d + side + 3, W >> 1, d + side - 1), foot = sprite(W, d + side + UNDER + 3, W >> 1, d + side - 1);
   // An outline with flat runs and soft corners: a few corners pulled in or out.
   const n = 6 + Math.floor(r() * 2), turn = r() * 6, pull = Array.from({ length: n }, () => .8 + r() * .28);
   const inside = (x: number, y: number): number => {
@@ -38,7 +40,7 @@ export function flatStone(seed: number, w: number, d: number, side: number, unde
     if (last < 0) continue;
     // The side, in broad upright facets.
     const u = (x - W / 2) / (w / 2), facet = Math.floor((x + noise(x / 7, seed) * 7) / 7), light = hash(facet, seed), joint = Math.floor((x - 1 + noise((x - 1) / 7, seed) * 7) / 7) !== facet;
-    for (let j = 1; j <= side + under; j++) {
+    for (let j = 1; j <= side + UNDER; j++) {
       let k = u < -.45 ? 4 : u < .3 ? 3 : 2;
       if (light > .7) k++; else if (light < .25) k--;
       if (joint) k--;
@@ -47,12 +49,8 @@ export function flatStone(seed: number, w: number, d: number, side: number, unde
       const c: Color = rock[Math.max(1, Math.min(5, k))];
       if (j <= side) put(top, x, last + j, c);
       // Under water it is stained green, and goes a column at a time.
-      else if (j < side + under - hash(x >> 1, seed + 4) * 4) put(foot, x, last + j, j - side > under * .55 ? P.weed[1] : k > 2 ? P.moss[2] : P.moss[1]);
+      else if (j < side + UNDER - hash(x >> 1, seed + 4) * 4) put(foot, x, last + j, j - side > UNDER * .55 ? P.weed[1] : k > 2 ? P.moss[2] : P.moss[1]);
     }
   }
   return { top, foot, w, d, side };
-}
-
-export function SHEET(): { name: string; sprite: Sprite }[] {
-  return [[1, 34, 19, 7], [2, 26, 15, 6], [3, 22, 13, 5], [4, 15, 9, 3], [5, 30, 17, 8]].flatMap(([s, w, d, h]) => { const f = flatStone(s, w, d, h); return [{ name: `stone ${s}`, sprite: f.top }, { name: `foot ${s}`, sprite: f.foot }]; });
 }

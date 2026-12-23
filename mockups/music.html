@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: music</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    :root { --u: 2px; }
+    body { overflow: auto; min-height: 100vh; display: grid; align-content: safe center; justify-content: safe center; gap: calc(12 * var(--u)); padding: calc(8 * var(--u)); box-sizing: border-box; }
+    #tracks { display: grid; gap: calc(5 * var(--u)); }
+    .track { display: grid; grid-template-columns: calc(130 * var(--u)) calc(120 * var(--u)) auto; align-items: center; gap: calc(6 * var(--u)); }
+    .track button, nav button { min-height: calc(20 * var(--u)); padding: 0 calc(8 * var(--u)) calc(2 * var(--u)); }
+    .track > button { justify-self: start; }
+    .track button.on, nav button.on { border-image-source: url(/src/pill-on.svg); }
+    .bar { height: calc(3 * var(--u)); background: var(--deep); cursor: pointer; }
+    .bar i { display: block; height: 100%; width: 0; background: var(--key); }
+    small { font: 11px/13px system-ui, sans-serif; text-shadow: none; color: var(--pale); opacity: .8; }
+    nav { display: flex; justify-content: center; }
+  </style>
+</head>
+<body>
+  <main id="tracks"></main>
+  <nav aria-label="Try them"></nav>
+  <script type="module" src="./music.ts"></script>
+</body>
+</html>

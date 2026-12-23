@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Fish Survival: sounds</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    body { overflow: auto; min-height: 100vh; display: grid; align-content: safe center; justify-content: safe center; gap: calc(10 * var(--u)); padding: calc(5 * var(--u)); box-sizing: border-box; }
+    #sounds { display: grid; gap: calc(6 * var(--u)); }
+    #sounds section, #mix, #mix label { display: flex; align-items: center; gap: calc(4 * var(--u)); }
+    #sounds canvas, #mix canvas { flex: none; }
+    #sounds section > canvas { align-self: start; margin-top: calc(6 * var(--u)); }
+    .take { display: grid; grid-template-columns: auto 1fr; align-items: start; justify-items: start; width: calc(69 * var(--u)); align-self: start; row-gap: calc(2 * var(--u)); }
+    .take small { font: 10px/11px system-ui, sans-serif; text-shadow: none; color: var(--pale); opacity: .75; }
+    a { color: var(--pale); text-decoration: none; }
+    .take > :first-child { grid-column: 1 / -1; }
+    .take button { min-height: calc(20 * var(--u)); padding: 0 calc(8 * var(--u)) calc(2 * var(--u)); }
+    .take .star { padding: 0 calc(3 * var(--u)); border: 0; min-height: 0; line-height: 0; opacity: .3; }
+    .take .star[aria-pressed=true] { opacity: 1; }
+    .star:focus-visible, .star:hover { opacity: .8; }
+    .take button.on { border-image-source: url(/src/pill-on.svg); }
+    #mix { flex-wrap: wrap; justify-content: center; gap: calc(6 * var(--u)) calc(14 * var(--u)); }
+    input { appearance: none; width: calc(56 * var(--u)); height: calc(11 * var(--u)); margin: 0; cursor: pointer;
+      background: linear-gradient(var(--deep), var(--deep)) 0 50% / 100% calc(3 * var(--u)) no-repeat; }
+    input::-webkit-slider-thumb { appearance: none; width: calc(11 * var(--u)); height: calc(11 * var(--u)); background: url(/src/bubble.svg) 0 0 / 100% 100%; }
+    input::-moz-range-thumb { border: 0; border-radius: 0; width: calc(11 * var(--u)); height: calc(11 * var(--u)); background: url(/src/bubble.svg) 0 0 / 100% 100%; }
+    input:focus-visible { outline: var(--u) solid var(--key); }
+    #copy.done { color: var(--key); }
+  </style>
+</head>
+<body>
+  <main id="sounds"></main>
+  <nav id="mix" aria-label="Try them"></nav>
+  <script type="module" src="./sound.ts"></script>
+</body>
+</html>

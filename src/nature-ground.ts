@@ -138,38 +138,6 @@ export function rock(seed: number, w: number, kind: 'land' | 'sea' = 'land'): Sp
   return p.sprite(cx, foot + deep * FLAT * .5);
 }
 
-export function stump(seed: number): Sprite {
-  const r = dice(seed * 19 + 5), p = new Paint(24, 20), bark = p.use(P.bark), wood = p.use(P.wood), moss = p.use(P.moss), cx = 12, foot = 17;
-  for (let y = 0; y < 8; y++) { const half = 6 + (y > 5 ? (y - 5) : 0); for (let x = -half; x <= half; x++) p.put(cx + x, foot - 7 + y - (Math.abs(x) > 5 ? 1 : 0), bark, x < -4 ? 3 : (x + 20 + seed) % 3 === 0 ? 1 : x < 2 ? 2 : x < 4 ? 1 : 0); }
-  ellipse(cx, foot - 8, 6.4, 3.3, (x, y, u, v) => { const d = Math.sqrt(u * u + v * v); p.put(x, y, wood, d > .86 ? 2 : Math.abs(d - .5) < .12 ? 4 : d < .2 ? 3 : 5); });
-  p.put(cx + 1, foot - 8, wood, 2); p.put(cx + 2, foot - 9, wood, 2); p.put(cx + 3, foot - 9, wood, 2);
-  const side = r() < .5 ? -1 : 1;
-  for (const [x, y, t] of [[-6, -6, 3], [-5, -6, 4], [-5, -5, 3], [-6, -5, 2], [-4, -6, 3], [-5, -4, 1], [-4, -5, 2]] as const) p.put(cx + x * side, foot + y, moss, t);
-  p.edge(bark, 0, cx, foot - 6);
-  return p.sprite(cx, foot);
-}
-
-/** A fallen trunk under moss, its cut end toward us on the left. */
-export function log(seed: number): Sprite {
-  const r = dice(seed * 23 + 6), long = Math.round(between(r, 29, 34)), p = new Paint(long + 8, 20), bark = p.use(P.bark), wood = p.use(P.wood), moss = p.use(P.moss), foot = 16, x0 = 6;
-  for (let x = x0; x < x0 + long - 2; x++) for (let y = 0; y < 9; y++) {
-    const end = x > x0 + long - 5 ? 1 : 0;
-    if (end && (y === 0 || y === 8)) continue;
-    p.put(x, foot - 8 + y, bark, y < 2 ? 4 : y < 4 ? 3 : y < 6 ? 2 : y < 8 ? 1 : 0);
-  }
-  for (let k = 0; k < 6; k++) { const x = x0 + 6 + Math.floor(r() * (long - 12)), y = foot - 5 + Math.floor(r() * 4); for (let j = 0; j < 4; j++) p.put(x + j, y, bark, 1); }
-  for (let k = 0; k < 3; k++) {
-    const mx = x0 + 8 + k * (long - 12) / 3 + between(r, -2, 2), wide = between(r, 3, 5.5);
-    for (let x = Math.round(mx - wide); x <= mx + wide; x++) { const n = Math.round(2.4 + Math.sin(x * 1.4 + seed) * 1.4 - (Math.abs(x - mx) > wide - 1.5 ? 1 : 0)); for (let j = -1; j < n; j++) p.put(x, foot - 8 + j, moss, j < 0 ? 4 : j === n - 1 ? 1 : 3); }
-  }
-  ellipse(x0, foot - 4, 3.4, 4.5, (x, y, u, v) => { const d = Math.sqrt(u * u + v * v); p.put(x, y, wood, d > .82 ? (u + v > 0 ? 1 : 2) : Math.abs(d - .48) < .14 ? 3 : 5); });
-  // A broken branch, and mushrooms where it is dampest.
-  const bx = x0 + Math.round(long * .7);
-  p.limb(bx, foot - 8, bx + 3, foot - 12, 2, 1.5, bark, [1, 3]);
-  p.edge(bark, 0, x0, foot - 6);
-  return p.sprite(x0 + long / 2 - 2, foot);
-}
-
 export function driftwood(seed: number): Sprite {
   const r = dice(seed * 29 + 7), p = new Paint(32, 16), g = p.use(P.grey), foot = 12, long = between(r, 21, 26), rise = between(r, 2, 4);
   const y = (u: number) => foot - 2 - rise * u + Math.sin(u * 4 + seed) * 1.3;

@@ -1,12 +1,12 @@
 import { species, type Species, type MannerKind } from './species';
 import type { Zone } from './map';
 import { TAU, clamp, hash, lerp } from './grid';
-import { aboveOf, drawAbove, type Above } from './fish-above';
+import { aboveOf, type Above } from './fish-above';
 import { bedOf, depthOf } from './ground';
 import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
-import type { Glow, View } from './view';
-import { Hunt, bites } from './hunt';
+import type { Glow, Painter } from './painter';
+import { Hunt, bites, level } from './hunt';
 import { START_LENGTH, type Player } from './player';
 export interface Fish {
   x: number; y: number;
@@ -45,6 +45,8 @@ export interface School {
   fright: number;
   fish: Fish[];
 }
+/** Whoever eats them: all a school needs to know of it. */
+export interface Eater { x: number; y: number; heading: number; deep: number; length: number }
 const CELL = 168;
 /** A patch's number, which its schools are rolled by. The first 13 by 10 are numbered as they were when the world was no bigger; the rest can be anywhere. */
 const patchAt = (c: number, r: number): number => (c >= 0 && r >= 0 && c < 13 && r < 10 ? r * 13 + c : (r + 100) * 1000 + c + 100);
@@ -84,18 +86,21 @@ export class Shoals {
   private looms: { x: number; y: number; r: number; by: Fish | null; hunter: boolean }[] = [];
   private now = 0;
 
+  /** `barren`: seconds a patch in view stays empty once it is eaten bare. In a view that moves on, one need never fill again. */
+  constructor(private readonly barren = Infinity) {}
+
   /** Lets tomorrow's sea be another one. */
   reseed(day: number): void { this.seed = day; }
 
-  private pick(zone: Zone, u: number, night: boolean, rain: boolean): Species {
-    const list = species.filter(s => s.zone === zone), w = (s: Species) => (s.weight > 0 ? s.weight : s.sky && ((s.sky.when === 'night' && night) || (s.sky.when === 'rain' && rain)) ? s.sky.weight : 0);
+  private pick(zone: Zone, u: number, night: boolean): Species {
+    const list = species.filter(s => s.zone === zone), w = (s: Species) => (s.weight || (night && s.night) || 0);
     let at = u * list.reduce((a, s) => a + w(s), 0);
     for (const s of list) if ((at -= w(s)) < 0) return s;
     return list[0];
   }
 
-  private breed(zone: Zone, x: number, y: number, seed: number, night: boolean, rain: boolean): School {
-    const sp = this.pick(zone, hash(seed, 1), night, rain), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
+  private breed(zone: Zone, x: number, y: number, seed: number, night: boolean): School {
+    const sp = this.pick(zone, hash(seed, 1), night), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
     const s: School = { sp, zone, hx: x, hy: y, x, y, gx: x, gy: y, h: hash(seed, 3) * TAU, v: 0, face: hash(seed, 3) * TAU, pace: 1, balk: 0, rest: hash(seed, 4) * 3, leg: 0, fright: 0, fish: [] };
     const [d0, d1] = LIVES[zone].deep, deep = lerp(d0, d1, hash(seed, 5)), crab = sp.genome.manner === 'scuttle';
     const hatch = (k: number): number => {
@@ -127,10 +132,16 @@ export class Shoals {
   }
 
   /** Fills the patches round (cx, cy), a patch a step, and lets go of those left behind. */
-  private people(cx: number, cy: number, w: number, h: number, t: number, night: boolean, rain: boolean): void {
+  private people(cx: number, cy: number, w: number, h: number, t: number, night: boolean): void {
     if (!(Math.hypot(cx - this.was.x, cy - this.was.y) < 120)) this.fresh = t + 1.2;
     this.was.x = cx; this.was.y = cy;
     this.hatchSome();
+    // In a view that stays put, a patch with no school left fills again a little later, from out of sight.
+    if (this.barren < Infinity) for (const [cell, { schools: mine }] of this.alive) {
+      if (mine.some(s => this.schools.includes(s))) continue;
+      this.alive.delete(cell);
+      this.empty.set(cell, { until: t + this.barren, salt: Math.floor(t * 60) });
+    }
     const x0 = cx - w / 2 - 90, x1 = cx + w / 2 + 90, y0 = cy - h / 2 - 90, y1 = cy + h / 2 + 90;
     let made = this.unborn.length > 12 ? 1 : 0;
     for (let r = Math.floor(Math.max(WORLD.y0, y0) / CELL); r * CELL < Math.min(WORLD.y1, y1) && !made; r++) for (let c = Math.floor(Math.max(WORLD.x0, x0) / CELL); c * CELL < Math.min(WORLD.x1, x1) && !made; c++) {
@@ -148,7 +159,7 @@ export class Shoals {
         if (!zone || mine.length >= LIVES[zone].n || hash(seed, 13) > LIVES[zone].n - mine.length) continue;
         const from = seen ? this.offstage(zone, x, y, seed, cx, cy, w, h) : { x, y };
         if (!from) continue;
-        const s = this.breed(zone, from.x, from.y, seed, night, rain);
+        const s = this.breed(zone, from.x, from.y, seed, night);
         s.hx = s.gx = x; s.hy = s.gy = y;
         if (seen) { s.h = s.face = Math.atan2(y - from.y, x - from.x); s.rest = 0; }
         mine.push(s);
@@ -202,7 +213,9 @@ export class Shoals {
     f.going = speed > 1.6;
     if (f.going) {
       const far = f.len * .6 + 7, need = f.len > 24 ? 22 : 14, here = depthOf(f.x, f.y), at = (a: number) => depthOf(f.x + Math.cos(a) * far, f.y + Math.sin(a) * far * .86), ahead = at(f.h);
-      if (f.mood === 'swim' && here < 10) {
+      // A hunter has seen a clear way to its prey, and goes straight in.
+      if (f.hunt?.active) f.veer = 0;
+      else if (f.mood === 'swim' && here < 10) {
         // Left in water too thin for it, it makes for the deepest there is round it.
         let best = -1;
         f.veer = 0;
@@ -241,63 +254,47 @@ export class Shoals {
   }
 
   /** It is off that way: a flick round, then as fast as its kind can go. `wait` is how long the fright takes to reach it. */
-  private bolt(f: Fish, way: number, secs: number, least = 0, wait = 0): void {
+  private bolt(f: Fish, way: number, secs: number, wait: number): void {
     // Not up the beach.
     for (const k of [0, .7, -.7, 1.4, -1.4]) if (depthOf(f.x + Math.cos(way + k) * 26, f.y + Math.sin(way + k) * 22) > 12) { way += k; break; }
     f.mood = 'flee'; f.t = secs; f.wait = wait; f.away = way; f.veer = 0;
-    f.dash = Math.max(least, this.dash(f.school.sp) * (.85 + Math.random() * .3));
+    f.dash = this.dash(f.school.sp) * (.85 + Math.random() * .3);
   }
   /** As fast as a kind can go, for a moment. */
   private dash({ speed, genome }: Species): number { return clamp(speed * 6 * (GAITS[genome.manner].stroke && speed > 4 ? 1.7 : 1), 24, 88); }
-  /** Everything near a spot bolts from it, and its school with it; for `good`, the school clears right out and doesn't gather there again. Returns how many schools did. */
-  scare(x: number, y: number, r: number, good = false): number {
-    let n = 0;
+  /** Everything near a spot bolts from it, and its school with it. */
+  scare(x: number, y: number, r: number): void {
     for (const s of this.schools) {
       if (!s.fish.some(f => !f.hunt?.active && f.mood === 'swim' && Math.hypot(f.x - x, f.y - y) < r + f.len * .25)) continue;
-      n++;
       s.fright = 2.6 + Math.random() * 1.6;
-      if (good) {
-        // Its middle is where its fish are from now on, or they would only turn round and come back to it.
-        const off = s.fish, mx = off.reduce((a, f) => a + f.x, 0) / off.length, my = off.reduce((a, f) => a + f.y, 0) / off.length;
-        if (depthOf(mx, my) > 12) { s.x = mx; s.y = my; }
-      }
-      const way = Math.atan2(s.y - y, s.x - x), lean = good ? 1 : .6;
+      const way = Math.atan2(s.y - y, s.x - x);
       for (const f of s.fish) if (!f.hunt?.active && f.mood === 'swim') {
         // Each away from it, and they lean the way the school goes. It runs through them from the nearest out.
         const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy) || 1;
-        this.bolt(f, Math.atan2(dy / d + Math.sin(way) * lean, dx / d + Math.cos(way) * lean) + (Math.random() - .5) * .6, (good ? 1.6 : .5) + Math.random() * .5, 0, Math.min(.35, d / 240) + Math.random() * .05);
+        this.bolt(f, Math.atan2(dy / d + Math.sin(way) * .6, dx / d + Math.cos(way) * .6) + (Math.random() - .5) * .6, .5 + Math.random() * .5, Math.min(.35, d / 240) + Math.random() * .05);
       }
-      if (!good) { this.aimFor(s, way, 60); continue; }
-      // And it goes with them. A slow kind is no quicker off than it was, but it keeps at it.
-      this.aimFor(s, way, 110, { x, y });
-      s.h = way; s.v = this.dash(s.sp) * .8; s.pace = Math.max(s.pace, 14 / (s.sp.speed * 2.75)); s.fright += 1; s.rest = Math.max(s.rest, 3);
+      this.aimFor(s, way, 60);
     }
-    return n;
   }
   /** Something big is going by: whoever is near gives it room, and a `hunter` much more and sooner. Said again each step it does. */
   loom(x: number, y: number, r: number, by: Fish | null = null, hunter = false): void { this.looms.push({ x, y, r, by, hunter }); }
-  /** Gives a school somewhere to go in its own water, about that way and at least so far. Fleeing `from` a spot it goes as far off as it can, and not back past it. */
-  private aimFor(s: School, way: number, least: number, from: { x: number; y: number } | null = null): void {
+  /** Gives a school somewhere to go in its own water, about that way and at least so far. */
+  private aimFor(s: School, way: number, least: number): void {
     const len = s.fish[0]?.len ?? 10, flat = s.sp.genome.manner === 'scuttle' ? .25 : .8;
     s.leg = 0; s.balk = 1.1; s.pace = .8 + Math.random() * .45;
-    let most = from ? Math.hypot(s.x - from.x, s.y - from.y) : 0;
-    const home = !from || Math.hypot(s.hx - from.x, s.hy - from.y) > most;
-    s.gx = home ? s.hx : s.x; s.gy = home ? s.hy : s.y;
+    s.gx = s.hx; s.gy = s.hy;
     for (let k = 0; k < 12; k++) {
-      // Where its water is a narrow strip, less far will have to do.
-      const a = way + (Math.random() - .5) * (.5 + k * .5), d = (least + Math.random() * 60) * (from ? 1 - k * .06 : 1), x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d * flat;
-      if (!from && k < 8 && Math.hypot(x - s.hx, y - s.hy) > 120) continue;
-      // A fright can have found it out of its own water: then all it needs is a way back in that it can swim.
-      if (!this.fits(s.zone, x, y, len) || ![.66, .33].every(u => { const px = lerp(s.x, x, u), py = lerp(s.y, y, u); return from ? depthOf(px, py) > 12 : this.fits(s.zone, px, py, 10); })) continue;
-      const off = from ? Math.hypot(x - from.x, y - from.y) : least;
-      if (off > most) { most = off; s.gx = x; s.gy = y; }
-      if (most >= least) return;
+      const a = way + (Math.random() - .5) * (.5 + k * .5), d = least + Math.random() * 60, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d * flat;
+      if (k < 8 && Math.hypot(x - s.hx, y - s.hy) > 120) continue;
+      if (!this.fits(s.zone, x, y, len) || ![.66, .33].every(u => this.fits(s.zone, lerp(s.x, x, u), lerp(s.y, y, u), 10))) continue;
+      s.gx = x; s.gy = y;
+      return;
     }
   }
   churn(x: number, y: number, r: number, k: number, t: number): void { if (this.stirred.length < 60) this.stirred.push({ x, y, r, k, at: t }); }
-  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, rain: boolean, player?: Player): void {
+  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player): void {
     this.now = t;
-    this.people(cx, cy, w, h, t, night, rain);
+    this.people(cx, cy, w, h, t, night);
     for (const s of this.schools) for (const f of s.fish) if (f.len >= 30) this.loom(f.x, f.y, f.len * .4, f);
     for (const s of [...this.schools]) {
       s.fright = Math.max(0, s.fright - dt);
@@ -328,7 +325,7 @@ export class Shoals {
             const dx = player.x - f.x, dy = (player.y - f.y) / .86;
             const pace = (f.hunt.striking ? 93 : 8) / (Math.hypot(dx, dy) || 1);
             this.swim(f, dx * pace, dy * pace, dt, f.hunt.striking ? 3.2 : 7);
-            f.deep = lerp(f.deep, 7, Math.min(1, dt * 9));
+            f.deep = lerp(f.deep, Math.min(player.deep, depthOf(f.x, f.y) - 4), Math.min(1, dt * 9));
             continue;
           }
         }
@@ -405,20 +402,33 @@ export class Shoals {
   }
   killer(p: Player): Fish | undefined {
     for (const s of this.schools) for (const f of s.fish) {
-      if (f.hunt?.striking && bites(f.x, f.y, f.h, f.above.len, p.x, p.y, p.heading, p.length)) return f;
+      if (f.hunt?.striking && level(f.deep, p.deep, f.above.len) && bites(f.x, f.y, f.h, f.above.len, p.x, p.y, p.heading, p.length)) return f;
     }
   }
 
-  bite(p: Player): Fish | undefined {
+  /** The nearest fish it could eat that is close in front of it. */
+  ahead(p: Eater): Fish | undefined {
+    const c = Math.cos(p.heading), q = Math.sin(p.heading);
+    let best: Fish | undefined, gap = p.length + 60;
     for (const s of this.schools) for (const f of s.fish) {
-      if (f.above.len >= p.length || !bites(p.x, p.y, p.heading, p.length, f.x, f.y, f.h, f.above.len)) continue;
+      const dx = f.x - p.x, dy = f.y - p.y;
+      if (f.above.len >= p.length || Math.abs(dx) >= gap || Math.abs(dy) >= gap) continue;
+      const d = Math.hypot(dx, dy);
+      if (d < gap && dx * c + dy * q > d * .5) { gap = d; best = f; }
+    }
+    return best;
+  }
+
+  bite(p: Eater): Fish | undefined {
+    for (const s of this.schools) for (const f of s.fish) {
+      if (f.above.len >= p.length || !level(p.deep, f.deep, p.length) || !bites(p.x, p.y, p.heading, p.length, f.x, f.y, f.h, f.above.len)) continue;
       s.fish.splice(s.fish.indexOf(f), 1);
       if (!s.fish.length) this.drop(s);
       return f;
     }
   }
 
-  warnings(v: View): void {
+  warnings(v: Painter): void {
     for (const s of this.schools) for (const f of s.fish) {
       f.hunt?.warn(v, f.x, f.y - f.above.len * .45 - 2);
     }
@@ -429,7 +439,7 @@ export class Shoals {
     for (const s of this.schools) for (const f of s.fish) if (f.v > 30) out.push({ x: f.x, y: f.y, r: 4 + f.len * .35, k: clamp((f.v - 16) / 50) });
   }
 
-  draw(v: View, t: number): void {
+  draw(v: Painter): void {
     const { dark } = v.env;
     // All the shadows first, so none falls on a fish.
     for (const s of this.schools) for (const f of s.fish) {
@@ -446,7 +456,7 @@ export class Shoals {
       }
       if (!v.sees(x, y, above.radius)) continue;
       const stroke = clamp(f.v / (s.sp.speed * 1.5) + .4 * Math.abs(f.bend), .2, 1.35);
-      drawAbove(f.above, f.h, f.phase, f.bend, v.swimmer(x, y, clear(deep), t, deep), dark, stroke);
+      v.fish({ art: above, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down: deep, deep: clear(deep) });
     }
   }
 }

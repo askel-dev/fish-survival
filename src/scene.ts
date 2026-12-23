@@ -1,6 +1,6 @@
 import { clamp, hash, noise } from './grid';
 import * as built from './landmarks';
-import type { Sprite } from './kit';
+import { framesOf, moving, type Sprite } from './kit';
 import { HOME, PLACES, cellDice, coastAt, depthAt, gardenAt, ledgeAt, pondAt, reefAt, tableAt, terraceAt, weedAt, wobble, type Pt } from './map';
 import { Scenery } from './visibility';
 import { aglow } from './glow';
@@ -8,8 +8,7 @@ import * as nature from './nature';
 import * as life from './nature-reef';
 import { MORE_CLEAR, more, sunkAt } from './scene-more';
 import type { Bed } from './scene-more';
-import type { Lamp, Thing } from './view';
-import { addWater, type OwnWater } from './waters';
+import type { Lamp, Thing } from './things';
 interface Foot { x0: number; y0: number; x1: number; y1: number }
 const things: Thing[] = [], beds: Bed[] = [];
 export const lamps: Lamp[] = [];
@@ -35,7 +34,7 @@ function stand(s: Thing['s'], x: number, y: number, extra: Partial<Thing> = {}):
 const grown = new Set<Thing>();
 const grow = (s: Sprite, x: number, y: number, extra: Partial<Thing> = {}): void => { grown.add(stand(s, x, y, extra)); };
 
-/** What lies flat on the ground: whoever stands on it is drawn over it, so it is sorted by its back edge, `deep` pixels up from its front one. */
+/** What lies flat on the ground: whatever stands on it is drawn over it, so it is sorted by its back edge, `deep` pixels up from its front one. */
 const lying = (deep: number): Partial<Thing> => ({ over: -deep });
 
 /* ------------------------------------------------------------------ by hand */
@@ -156,7 +155,7 @@ function plant(): void {
     const h = cellDice(cx, cy, 33), k = cellDice(cx, cy, 34), bed = gardenAt(x, y), deep = 6;
     if (bed && h < bed.how * .92) {
       const kind = cellDice(cx, cy, 35) < .2 ? bed.garden.other : bed.garden.kind;
-      if (kind === 1) { const all = [0, 1, 2, 3].map(f => aglow(oneOf(`rose${f}`, k, 4, s => life.coral(1, s, f)))), off = k * 4; beds.push({ x, y, s: Object.assign((time: number) => all[Math.floor(time * 1.8 + off) & 3], { frames: all }), deep }); }
+      if (kind === 1) { const all = [0, 1, 2, 3].map(f => aglow(oneOf(`rose${f}`, k, 4, s => life.coral(1, s, f)))), off = k * 4; beds.push({ x, y, s: moving(all, 1.8, off), deep }); }
       else beds.push({ x, y, s: aglow(oneOf(`coral${kind}`, k, 5, s => life.coral(kind, s))), deep });
     } else if (h > .965) beds.push({ x, y, s: oneOf('star', k, 4, life.starfish), deep: deep + 6 });
     else if (h > .95) beds.push({ x, y, s: oneOf('clam', k, 2, life.clam), deep });
@@ -172,7 +171,7 @@ function weedOut(): void {
   const solid: { x0: number; y0: number; key: number; s: Sprite }[] = [];
   for (const th of things) {
     if (grown.has(th) || th.rides) continue;
-    const s = typeof th.s === 'function' ? th.s(0) : th.s;
+    const s = framesOf(th.s)[0];
     solid.push({ x0: th.x - s.ax, y0: th.y - s.ay, key: th.y + (th.over ?? 0), s });
   }
   const covers = (p: Thing): boolean => {
@@ -194,15 +193,10 @@ function weedOut(): void {
 export const reefs: Foot[] = [];
 const block = (x: number, y: number, w: number, d: number): void => { reefs.push({ x0: x - w / 2, x1: x + w / 2, y0: y - d, y1: y + 1 }); };
 
-/** The waters of their own out at sea (waters.ts). */
-const WATERS: readonly OwnWater[] = [];
-
-for (const w of WATERS) addWater(w);
 setDown();
 sow();
 plant();
 more({ stand, oneOf, beds });
-for (const w of WATERS) w.fill?.({ stand, oneOf, beds });
 weedOut();
 // Keep the original 64-pixel bands as the tie-breaker for overlapping shadows and reflections.
 things.sort((a, b) => Math.floor(a.y / 64) - Math.floor(b.y / 64));
@@ -211,4 +205,3 @@ beds.sort((a, b) => a.y - b.y);
 /* ------------------------------------------------------------------ in view */
 
 export const scenery = new Scenery(things, beds, lamps);
-export const counts = () => ({ things: things.length, beds: beds.length });

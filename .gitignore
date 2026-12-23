@@ -2,3 +2,5 @@ node_modules/
 dist/
 .DS_Store
 *.log
+# Music on trial, for mockups/music.html
+mockups/music/

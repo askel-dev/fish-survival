@@ -1,0 +1,13 @@
+@font-face {
+  font-family: "Nibblet Line";
+  src: url("./nibblet-line.woff2") format("woff2");
+  font-display: block;
+}
+
+/* --px: how many CSS pixels wide one font pixel is. Keep it a whole number. */
+.nibblet-line {
+  --px: 2;
+  font: calc(10px * var(--px)) / calc(11px * var(--px)) "Nibblet Line", monospace;
+  letter-spacing: 0;
+  font-synthesis: none;
+}

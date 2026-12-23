@@ -1,5 +1,5 @@
+import { Breath } from './breath';
 import { bubbles } from './bubbles';
-import { drawFrame } from './frame';
 import { clamp, lerp, TAU } from './grid';
 import { ink, lit } from './kit';
 import { P } from './palette';
@@ -8,7 +8,7 @@ import { WORLD } from './map';
 import { Player, type Steering } from './player';
 import { Shark } from './shark';
 import { Shoals } from './shoal';
-import type { Glow, View } from './view';
+import type { Glow, Painter } from './painter';
 
 const gleam = lit(ink('#ffe48c'));
 
@@ -17,6 +17,7 @@ export class Game {
   readonly shark = new Shark();
   readonly shoals = new Shoals();
   readonly camera = { x: 0, y: 0, w: 0, h: 0 };
+  private readonly breath = new Breath();
   private t = 0;
   private env: Env;
   elapsed = 0;
@@ -29,6 +30,9 @@ export class Game {
     // Keep an approachable school of small fish near the starting reef.
     this.shoals.reseed(31);
   }
+
+  /** How dark it is, 0 at noon to 1 at midnight. */
+  get night(): number { return this.env.night; }
 
   resize(w: number, h: number): void {
     this.camera.w = w;
@@ -52,12 +56,14 @@ export class Game {
     const { camera: c, player: p, shoals } = this;
     if (this.elapsed || input.x || input.y || input.fast) this.elapsed += dt;
     p.tick(dt, input);
+    p.dive(dt, shoals.ahead(p));
+    this.breath.tick(dt, p, !this.elapsed);
     this.follow(1 - Math.exp(-dt * 9));
     const target = this.elapsed > 2 ? p : undefined;
     this.shark.tick(dt, shoals, target, c);
     shoals.loom(p.x, p.y, p.length * .4);
     if (p.speed > 95) shoals.scare(p.x, p.y, 25);
-    shoals.tick(dt, this.t, c.x + c.w / 2, c.y + c.h / 2, c.w, c.h, this.env.night > .5, false, target);
+    shoals.tick(dt, this.t, c.x + c.w / 2, c.y + c.h / 2, c.w, c.h, this.env.night > .5, target);
     if (!this.elapsed) return;
     this.effects = this.effects.filter(e => this.t - e.born < .45);
     if (p.dashing) {
@@ -76,22 +82,21 @@ export class Game {
     }
   }
 
-  draw(view: View): void {
-    const { camera, t, player, shoals, shark, env, effects, killedBy } = this;
+  draw(view: Painter): void {
+    const { camera, t, player, shoals, shark, breath, env, effects, killedBy } = this;
     const glows: Glow[] = [];
     if (env.night > .3) {
       shoals.glows(glows, t);
       shark.glows(glows);
       if (player.speed > 30) glows.push({ x: player.x, y: player.y, r: 12, k: player.speed / 130 });
     }
-    view.slide(camera.x, camera.y);
-    drawFrame(view, Math.floor(camera.x), Math.floor(camera.y), t, env, {
-      things: [], glows,
+    view.paint({
+      x: camera.x, y: camera.y, t, env, glows,
       under(v) {
         shark.under(v);
-        shoals.draw(v, t);
+        shoals.draw(v);
         bubbles(v, t, false);
-        if (!killedBy) player.draw(v, t);
+        if (!killedBy) player.draw(v);
       },
       surface(v) {
         bubbles(v, t, true);
@@ -109,6 +114,9 @@ export class Game {
         }
       },
       over(v) {
+        // Nothing left to say once it is caught.
+        if (killedBy) return;
+        breath.draw(v, player.stamina);
         shoals.warnings(v);
         shark.warning(v);
       },
