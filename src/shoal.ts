@@ -7,6 +7,7 @@ import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
 import type { Glow, Painter } from './painter';
 import { Hunt, bites, level, type HuntCue } from './hunt';
+import { STRIKES } from './strike';
 import { START_LENGTH, type Player } from './player';
 export interface Fish {
   x: number; y: number;
@@ -131,7 +132,10 @@ export class Shoals {
         f.len = Math.min(len, OPENING_LENGTH);
         f.above = aboveOf(sp, OPENING_LENGTH);
       }
-      if (f.above.len > START_LENGTH && sp.genome.plan === 'fish') f.hunt = new Hunt();
+      if (f.above.len > START_LENGTH && sp.genome.plan === 'fish') {
+        const { manner } = sp.genome;
+        f.hunt = new Hunt(manner === 'glide' || manner === 'stiff' ? STRIKES.stiff : STRIKES.bendy, f.above.len);
+      }
       f.deep = Math.max(6, Math.min(own, depthOf(f.x, f.y) - 4));
       return f.len;
     };
@@ -225,9 +229,7 @@ export class Shoals {
     f.going = speed > 1.6;
     if (f.going) {
       const far = f.len * .6 + 7, need = f.len > 24 ? 22 : 14, here = depthOf(f.x, f.y), at = (a: number) => depthOf(f.x + Math.cos(a) * far, f.y + Math.sin(a) * far * .86), ahead = at(f.h);
-      // A hunter has seen a clear way to its prey, and goes straight in.
-      if (f.hunt?.active) f.veer = 0;
-      else if (f.mood === 'swim' && here < 10) {
+      if (f.mood === 'swim' && here < 10) {
         // Left in water too thin for it, it makes for the deepest there is round it.
         let best = -1;
         f.veer = 0;
@@ -331,15 +333,20 @@ export class Shoals {
       if (there > (big > 24 ? 20 : 12) || there >= depthOf(s.x, s.y)) { s.x = nx; s.y = ny; } else { s.v *= .9; if (!s.balk) this.aimFor(s, s.h + Math.PI, 30); }
       for (const f of s.fish) {
         if (player && f.hunt) {
-          f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length, cue);
-          if (f.hunt.active) {
-            f.mood = 'swim';
-            const dx = player.x - f.x, dy = (player.y - f.y) / .86;
-            const pace = (f.hunt.striking ? 93 : 8) / (Math.hypot(dx, dy) || 1);
-            this.swim(f, dx * pace, dy * pace, dt, f.hunt.striking ? 3.2 : 7);
+          const rushing = f.hunt.striking;
+          const pose = f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length, cue);
+          if (pose) {
+            f.mood = 'swim'; f.veer = 0;
+            const turn = turnTo(f.h, pose.h);
+            f.h += f.hunt.striking ? turn : clamp(turn, -5 * dt, 5 * dt);
+            f.bend = lerp(f.bend, clamp(turn * 5, -1, 1), Math.min(1, dt * 9));
+            f.x = pose.x; f.y = pose.y;
+            f.v = f.hunt.striking ? f.hunt.strike.speed : 0;
+            f.phase += dt * (f.hunt.striking ? 15 : 2);
             f.deep = lerp(f.deep, Math.min(player.deep, depthOf(f.x, f.y) - 4), Math.min(1, dt * 9));
             continue;
           }
+          if (rushing) f.v = 0; // A spent rush must not carry it on through the bank.
         }
         if (f.mood === 'flee') {
           if (f.wait > 0) { f.wait -= dt; this.move(f, dt); continue; }
@@ -414,7 +421,7 @@ export class Shoals {
   }
   killer(p: Player): Fish | undefined {
     for (const s of this.schools) for (const f of s.fish) {
-      if (f.hunt?.striking && level(f.deep, p.deep, f.above.len) && bites(f.x, f.y, f.h, f.above.len, p.x, p.y, p.heading, p.length)) return f;
+      if (f.hunt && level(f.deep, p.deep, f.above.len) && f.hunt.caught(f.x, f.y, f.h, p)) return f;
     }
   }
 
@@ -440,9 +447,9 @@ export class Shoals {
     }
   }
 
-  warnings(v: Painter): void {
+  warnings(v: Painter, p: Player, calm = false): void {
     for (const s of this.schools) for (const f of s.fish) {
-      f.hunt?.warn(v, f.x, f.y - f.above.len * .45 - 2);
+      f.hunt?.warn(v, calm, p);
     }
   }
 

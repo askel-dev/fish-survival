@@ -55,7 +55,9 @@ export async function testSurvival(load) {
   assert.equal(shoals.ahead(p), undefined);
   for (let i = 0; i < 180; i++) p.dive(dt);
   assert.ok(p.deep < 6, 'did not come back up');
-  const above = { x: p.x - 9, y: p.y, h: 0, deep: 60, above: { len: 30 }, hunt: { striking: true } };
+  const above = { x: p.x - 9, y: p.y, h: 0, deep: 60, above: { len: 30 }, hunt: new Hunt() };
+  for (let i = 0; i <= 66; i++) above.hunt.tick(dt, above.x - 5, above.y, p, 90, true);
+  assert.ok(above.hunt.striking);
   shoals.schools.push({ fish: [above] });
   assert.equal(shoals.killer(p), undefined, 'bitten by a hunter far below');
   above.deep = p.deep;
@@ -65,7 +67,7 @@ export async function testSurvival(load) {
   const pursue = (distance, larger = true) => hunt.tick(dt, p.x - distance, p.y, p, 90, larger);
   pursue(65);
   assert.ok(hunt.active && !hunt.striking, 'no warning before a bite');
-  for (let i = 0; i < 55; i++) pursue(65);
+  for (let i = 0; i < 70; i++) pursue(65);
   assert.ok(hunt.striking);
   pursue(170);
   assert.ok(!hunt.active, 'failed to escape');

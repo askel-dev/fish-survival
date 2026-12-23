@@ -35,7 +35,7 @@ You’re the orange fish. Your first movement starts the clock. Aim your nose at
 
 The game also pauses when you switch away or your controller disconnects.
 
-Each dash bursts one of the four bubbles in your wake. Hold to sprint, then release to recharge. When a yellow **!** appears, a hunter is lining up a strike. Turn across its path before the warning turns red.
+Each dash bursts one of the four bubbles in your wake. Hold to sprint, then release to recharge. Ripples pull into a hunter’s jaws before it strikes. Slip across a narrow path or sprint beyond a wide one. Against the hammerhead, dodge sideways up close and sprint away from farther out.
 
 <details>
 <summary>See the reef at night</summary>

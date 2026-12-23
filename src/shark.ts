@@ -2,6 +2,7 @@ import { CURVE, drawHammerhead, hammerheadGlows } from './cast';
 import { clamp, lerp } from './grid';
 import { depthOf } from './ground';
 import { Hunt, bites, level, type HuntCue } from './hunt';
+import { STRIKES, type Pose } from './strike';
 import { WORLD } from './map';
 import { SHALLOW, type Player } from './player';
 import type { Shoals } from './shoal';
@@ -31,7 +32,8 @@ export class Shark {
   /** How far through its tail's beat it is. */
   private beat = 0;
   private going = 0;
-  private hunt = new Hunt();
+  private hunt = new Hunt(STRIKES.hammerhead, SHARK_LENGTH);
+  private near = 70 + 90 * Math.random();
   /** Four extra seconds out at sea before it first comes looking. */
   private unseen = -4;
   private roaming = false;
@@ -72,19 +74,28 @@ export class Shark {
       this.going = 0;
       this.leg = (this.leg + 1) % ROUND.length;
     }
+    let pose: Pose | undefined, closing = false;
     if (player) {
-      this.hunt.tick(dt, this.x, this.y, player, 160, !this.outgrown(player), cue);
-      if (this.hunt.active || this.roaming) {
-        gx = player.x; gy = player.y; low = this.hunt.active ? player.deep : 35;
+      const was = this.hunt.active;
+      pose = this.hunt.tick(dt, this.x, this.y, player, this.near, !this.outgrown(player), cue);
+      if (was && !pose) this.near = 70 + 90 * Math.random();
+      closing = this.hunt.ready && !player.hidden && !this.outgrown(player) && Math.hypot(player.x - this.x, player.y - this.y) < 160;
+      if (pose || this.roaming || closing) {
+        gx = player.x; gy = player.y; low = pose ? player.deep : 35;
       }
     }
     const { active, striking } = this.hunt;
     const fleeing = !!player && !player.hidden && this.outgrown(player) && Math.hypot(player.x - this.x, player.y - this.y) < WARY;
     if (fleeing) { gx = this.x * 2 - player.x; gy = this.y * 2 - player.y; low = 20; }
     this.worn = clamp(this.worn + (fleeing ? dt : -dt * .5) / WIND);
-    const limit = striking ? 1.95 : active || fleeing ? 4.8 : this.stopped ? 1.6 : TURN;
-    let want = Math.atan2((gy - this.y) / SQUASH, gx - this.x);
-    if (!active) {
+    if (pose) {
+      const off = Math.atan2(Math.sin(pose.h - this.h), Math.cos(pose.h - this.h));
+      this.turn = dt > 0 ? clamp(off / dt, -5, 5) : 0;
+      this.h += this.turn * dt;
+      this.x = pose.x; this.y = pose.y;
+    } else {
+      const limit = closing || fleeing ? 4.8 : this.stopped ? 1.6 : TURN;
+      let want = Math.atan2((gy - this.y) / SQUASH, gx - this.x);
       // Follow the bank when the direct path to the next waypoint is too shallow.
       // It keeps to the side it chose for a while, or it would stay facing the bank.
       const depth = (a: number) => open(this.x + Math.cos(a) * 32, this.y + Math.sin(a) * 28);
@@ -93,19 +104,19 @@ export class Shark {
         this.veer = side > 0 ? 1.5 : -1.5;
       } else this.veer = Math.sign(this.veer) * Math.max(0, Math.abs(this.veer) - dt);
       if (this.veer) want = this.h + Math.sign(this.veer);
+      const off = Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h));
+      this.turn = lerp(this.turn, clamp(off * (closing || fleeing ? 5 : 1.4), -limit, limit), 1 - Math.exp(-dt * (closing || fleeing ? 10 : 1.8)));
+      this.h += this.turn * dt;
+      // Each sweep of its tail gives a little thrust. It loses speed in wide turns.
+      const pace = closing ? 110 : fleeing ? lerp(WORN, FRESH, (1 - this.worn) ** 2) : this.roaming ? 49 : SPEED;
+      const v = pace * (1 - .18 * clamp(Math.abs(this.turn) / limit)) * (1 + .07 * Math.cos(this.beat * 2));
+      const nx = this.x + Math.cos(this.h) * v * dt, ny = this.y + Math.sin(this.h) * v * SQUASH * dt;
+      // It keeps off the shallows, but follows its prey in, and then has to be able to leave.
+      const least = depthOf(this.x, this.y) < 15 ? SHALLOW : 15;
+      this.stopped = open(nx, ny) < least || open(nx + Math.cos(this.h) * 24, ny + Math.sin(this.h) * 20) < 5;
+      if (!this.stopped) { this.x = nx; this.y = ny; }
     }
-    const off = Math.atan2(Math.sin(want - this.h), Math.cos(want - this.h));
-    this.turn = lerp(this.turn, clamp(off * (active || fleeing ? 5 : 1.4), -limit, limit), 1 - Math.exp(-dt * (active || fleeing ? 10 : 1.8)));
-    this.h += this.turn * dt;
-    // Each sweep of its tail gives a little thrust. It loses speed in wide turns.
-    const pace = striking ? 124 : fleeing ? lerp(WORN, FRESH, (1 - this.worn) ** 2) : active ? 12 : this.roaming ? 49 : SPEED;
-    const v = pace * (1 - .18 * clamp(Math.abs(this.turn) / limit)) * (1 + .07 * Math.cos(this.beat * 2));
     this.beat += dt * (3.1 + Math.abs(this.turn) * 1.6 + (striking ? 7 : fleeing ? lerp(2.5, 9, 1 - this.worn) : 0));
-    const nx = this.x + Math.cos(this.h) * v * dt, ny = this.y + Math.sin(this.h) * v * SQUASH * dt;
-    // It keeps off the shallows, but follows its prey in, and then has to be able to leave.
-    const least = active || depthOf(this.x, this.y) < 15 ? SHALLOW : 15;
-    this.stopped = open(nx, ny) < least || open(nx + Math.cos(this.h) * 24, ny + Math.sin(this.h) * 20) < 5;
-    if (!this.stopped) { this.x = nx; this.y = ny; }
     // Over a ledge it rises to clear it, and it begins to before it is there.
     const bed = Math.min(depthOf(this.x, this.y), depthOf(this.x + Math.cos(this.h) * 26, this.y + Math.sin(this.h) * 22));
     const to = Math.min(low, Math.max(6, Math.min(bed - 4, Math.max(20, bed - 14))));
@@ -128,9 +139,9 @@ export class Shark {
   /** Where it is, for whoever is after it. */
   get at(): { x: number; y: number; deep: number; h: number } { const { x, y, deep, h } = this; return { x, y, deep, h }; }
   caught(p: Player): boolean {
-    return !this.outgrown(p) && this.hunt.striking && level(this.deep, p.deep, HALF * 2) && bites(this.x, this.y, this.h, HALF * 2, p.x, p.y, p.heading, p.length);
+    return !this.outgrown(p) && level(this.deep, p.deep, SHARK_LENGTH) && this.hunt.caught(this.x, this.y, this.h, p);
   }
-  warning(v: Painter): void { this.hunt.warn(v, this.x, this.y - 22 - Math.abs(Math.sin(this.h)) * 11); }
+  warning(v: Painter, p: Player, calm = false): void { this.hunt.warn(v, calm, p); }
   under(v: Painter): void {
     const { x, y, h, beat } = this;
     drawHammerhead(v, { x, y, h, beat, bend: clamp(this.turn, -TURN, TURN), deep: Math.round(this.deep) });

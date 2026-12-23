@@ -37,36 +37,46 @@ export async function testCoral(load) {
     }
   } finally { Math.random = random; }
 
-  // One pixel across the home garden rim, during a strike. Both warnings go away.
+  // One pixel across the home garden rim, before and after launch. Only the wind-up breaks.
   assert.equal(coralAt(1273, 1198), false);
   assert.equal(coralAt(1274, 1198), true);
-  for (const hour of [13, 0]) {
+  for (const hour of [13, 0]) for (const launched of [false, true]) {
     const game = new Game(hour), { player: p, shark, shoals } = game;
     game.resize(440, 248);
     for (let i = 0; i < 90; i++) game.tick(dt, idle);
     const rival = shoals.schools.flatMap(s => s.fish).find(f => f.hunt);
     p.x = 1273;
-    Object.assign(shark, { x: 1160, y: p.y, h: 0, deep: 20, roaming: true });
+    Object.assign(shark, { x: 1160, y: p.y, h: 0, deep: 20, roaming: true, near: 130 });
     Object.assign(rival, { x: 1200, y: p.y, h: 0, v: 0 });
     game.elapsed = 3;
     const heard = [];
-    for (let i = 0; i < 52; i++) {
+    for (let i = 0; i < (launched ? 70 : 52); i++) {
       game.tick(dt, idle);
       heard.push(...game.heard.map(e => e.what));
     }
-    assert.deepEqual(heard.filter(cue => cue !== 'eat'), ['warn', 'warn', 'lunge', 'lunge']);
-    assert.ok(shark.hunt.striking && rival.hunt.striking);
+    assert.deepEqual(heard.filter(cue => cue !== 'eat'), launched ? ['warn', 'warn', 'lunge', 'lunge'] : ['warn', 'warn']);
+    for (const hunt of [shark.hunt, rival.hunt]) {
+      assert.ok(hunt.active);
+      assert.equal(hunt.striking, launched);
+    }
     p.x++;
     game.tick(dt, idle);
     assert.ok(p.hidden);
-    assert.ok(!shark.hunt.active && !rival.hunt.active && !shark.roaming);
+    assert.ok(!shark.roaming);
+    if (launched) {
+      assert.ok(shark.hunt.striking && rival.hunt.striking);
+      for (let i = 0; i < 30; i++) game.tick(dt, idle);
+      assert.ok(game.killedBy);
+      continue;
+    }
+    assert.ok(!shark.hunt.active && !rival.hunt.active);
     const view = { foam() { assert.fail('warning over a lost hunt'); } };
-    shark.warning(view);
-    shoals.warnings(view);
+    shark.warning(view, p);
+    shoals.warnings(view, p);
     for (let i = 0; i < 150; i++) game.tick(dt, idle);
     assert.ok(!game.over && !shark.hunt.active && !rival.hunt.active);
     p.x--;
-    shark.x = p.x - 75; shark.y = p.y;
+    shark.near = 130; shark.x = p.x - 75; shark.y = p.y;
     game.tick(dt, idle);
     assert.ok(!p.hidden && shark.hunt.active);
     assert.ok(game.heard.some(e => e.what === 'warn'));

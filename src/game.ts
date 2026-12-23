@@ -11,6 +11,7 @@ import { SHARK_LENGTH, Shark } from './shark';
 import { Shoals } from './shoal';
 import type { Glow, Painter } from './painter';
 
+const calm = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)');
 const gleam = lit(ink('#ffe48c'));
 
 export class Game {
@@ -141,9 +142,9 @@ export class Game {
       over(v) {
         // Nothing left to say once the run is over.
         if (killedBy || won) return;
+        shoals.warnings(v, player, calm && calm.matches);
+        shark.warning(v, player, calm && calm.matches);
         breath.draw(v, player.stamina);
-        shoals.warnings(v);
-        shark.warning(v);
       },
     });
   }
