@@ -23,6 +23,8 @@ export const level = (deep: number, other: number, length: number): boolean =>
 
 const red = lit(ink('#ff624d')), gold = lit(ink('#ffdd7a')), shadow = ink('#361e35');
 
+export type HuntCue = (what: 'warn' | 'lunge', x: number) => void;
+
 export class Hunt {
   private remaining = 0;
   private rest = 0;
@@ -30,19 +32,21 @@ export class Hunt {
   get striking(): boolean { return this.remaining > 0 && this.remaining <= 2.4; }
 
   // First turn to face the player, then commit to the chase. Losing sight
-  // across a bank or getting outgrown breaks the pursuit immediately.
-  tick(dt: number, x: number, y: number, p: Player, reach: number, larger: boolean): void {
+  // across a bank, in coral or by being outgrown ends pursuit immediately.
+  tick(dt: number, x: number, y: number, p: Player, reach: number, larger: boolean, cue?: HuntCue): void {
     this.rest = Math.max(0, this.rest - dt);
     if (this.rest > 0) return;
+    const striking = this.striking;
     if (this.active) {
       this.remaining -= dt;
       if (!this.active) { this.rest = 4; return; }
     }
     const dx = p.x - x, dy = p.y - y, range = this.active ? reach + 65 : reach;
-    if (larger && Math.abs(dx) < range && Math.abs(dy) < range) {
+    if (larger && !p.hidden && Math.abs(dx) < range && Math.abs(dy) < range) {
       const d = Math.hypot(dx, dy);
       if (d < range && this.clear(x, y, dx, dy, d)) {
-        if (!this.active) this.remaining = 3.2;
+        if (!this.active) { this.remaining = 3.2; cue?.('warn', x); }
+        else if (!striking && this.striking) cue?.('lunge', x);
         return;
       }
     }

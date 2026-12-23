@@ -5,7 +5,9 @@ import { Jaw } from './jaw';
 import { bestRun, goalPicture, record } from './goal';
 import { lettering } from './lettering';
 import { START_LENGTH } from './player';
+import { speaker } from './prompts';
 import { Screen } from './screen';
+import { Sound } from './sound';
 import { Thumbs } from './thumbs';
 import { Tips } from './tips';
 import type { Painter } from './painter';
@@ -15,6 +17,8 @@ const screen = new Screen(canvas);
 const jaw = new Jaw(document.querySelector('#jaw')!);
 const hour = Number(new URLSearchParams(location.search).get('hour') ?? 13);
 const startHour = Number.isFinite(hour) ? hour : 13;
+const sound = new Sound();
+let life = 0;
 let game = new Game(startHour);
 let view: Painter;
 let ratio: number;
@@ -56,7 +60,7 @@ document.querySelector('#outcome')!.append(lettering('Gulp!'));
 
 function playAgain() {
   input.clear();
-  game = new Game(startHour);
+  game = new Game(game.hour, ++life);
   game.resize(view.w - 1, view.h - 1);
   end.hidden = true;
   shown = 0;
@@ -68,6 +72,7 @@ function setPaused(on: boolean) {
   if (on && (!game.elapsed || game.over)) return;
   paused = on;
   pauseMenu.hidden = !on;
+  sound.silence(on || document.hidden);
   if (on) resume.focus({ preventScroll: true });
 }
 resume.onclick = () => setPaused(false);
@@ -78,7 +83,23 @@ function goBack() { if (twoCanPlay) location.assign('index.html'); }
 const backs = document.querySelectorAll<HTMLButtonElement>('.back');
 for (const b of backs) b.onclick = goBack;
 addEventListener('blur', () => setPaused(true));
-document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) setPaused(true);
+  sound.silence(document.hidden || paused);
+});
+
+const volume = document.querySelector<HTMLButtonElement>('#sound')!;
+function showSpeaker() {
+  volume.ariaPressed = String(sound.muted);
+  volume.firstElementChild!.replaceChildren(speaker(sound.muted));
+}
+function mute() { sound.muted = !sound.muted; showSpeaker(); }
+showSpeaker();
+volume.onclick = mute;
+for (const type of ['keydown', 'pointerdown', 'pointerup', 'touchend']) addEventListener(type, () => sound.wake());
+addEventListener('keydown', e => {
+  if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute();
+});
 
 const fromFish = (x: number, y: number) => ({
   x: x * ratio + game.camera.x - game.player.x,
@@ -120,6 +141,7 @@ function updateHud() {
     score.classList.toggle('best', best && (game.won || player.length > START_LENGTH));
     end.hidden = false;
     jaw.bite();
+    if (killedBy) sound.jaw();
     restart.focus({ preventScroll: true });
   }
 }
@@ -133,8 +155,14 @@ function play(dt: number) {
   while (dt > 0) {
     const step = Math.min(dt, 1 / 60);
     game.tick(step, steering);
+    for (const { what, pan, size } of game.heard) {
+      if (what === 'eat') sound.eat(size, game.player.length, pan);
+      else sound[what](pan);
+    }
     dt -= step;
   }
+  sound.sea(game.night, game.danger);
+  sound.music('first', game.player.hidden);
   updateHud();
   render();
   if (!game.over) warmTerrain(view.cx, view.cy, view.w, view.h);
@@ -147,7 +175,10 @@ function frame(now: number) {
   const dt = Math.min(.08, (now - last) / 1000);
   last = now;
   input.poll();
-  if (document.body.dataset.device !== input.device) document.body.dataset.device = input.device;
+  if (document.body.dataset.device !== input.device) {
+    document.body.dataset.device = input.device;
+    if (input.device === 'pad') sound.wake();
+  }
   // While swimming nothing leads out: a slip of the finger would end the run.
   const leaving = input.pressed('back') || (input.pressed('confirm') && document.activeElement?.matches('.back'));
   if (leaving && (game.over || paused || !game.elapsed)) goBack();

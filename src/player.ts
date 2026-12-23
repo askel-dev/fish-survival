@@ -4,6 +4,7 @@ import { depthOf } from './ground';
 import { WORLD } from './map';
 import type { Painter } from './painter';
 import { reefs } from './scene';
+import { coralAt, STARTS } from './seen';
 
 export const DASH_COST = 25;
 export const START_LENGTH = 22;
@@ -26,9 +27,12 @@ export function navigable(x: number, y: number): boolean {
 }
 
 export class Player {
-  x = 1266;
-  y = 1198;
-  heading = -.25;
+  x: number;
+  y: number;
+  heading: number;
+  hidden: boolean;
+  /** Only the drawing eases down into cover. Hunters lose sight at once. */
+  private sunk = 0;
   deep = SURFACE;
   vx = 0;
   vy = 0;
@@ -44,6 +48,12 @@ export class Player {
   private phase = 0;
   private bend = 0;
   private effort = 0;
+
+  constructor({ at, heading } = STARTS[0]) {
+    [this.x, this.y] = at;
+    this.heading = heading;
+    this.hidden = coralAt(this.x, this.y);
+  }
 
   get speed(): number { return Math.hypot(this.vx, this.vy); }
   get length(): number { return this.art.len; }
@@ -115,6 +125,8 @@ export class Player {
       if (navigable(this.x + dx, this.y)) this.x += dx; else this.vx = 0;
       if (navigable(this.x, this.y + dy)) this.y += dy; else this.vy = 0;
     }
+    this.hidden = coralAt(this.x, this.y);
+    this.sunk = lerp(this.sunk, this.hidden ? 1 : 0, 1 - Math.exp(-dt * 14));
   }
 
   /** Eases down to the fish it is about to eat, or back up, and never into the bed. */
@@ -125,6 +137,6 @@ export class Player {
 
   draw(view: Painter): void {
     const { x, y, heading, deep, phase, bend, effort } = this;
-    drawOrange(view, { x, y, heading, deep, phase, bend, effort }, this.art, SURFACE);
+    drawOrange(view, { x, y, heading, deep, phase, bend, effort }, this.art, Math.round(lerp(SURFACE, 70, this.sunk)), lerp(1, .4, this.sunk));
   }
 }

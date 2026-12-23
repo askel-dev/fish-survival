@@ -1,3 +1,4 @@
+import { testCoral } from './coral.mjs';
 import { testChunks } from './chunks.mjs';
 import { testDuel } from './duel.mjs';
 import { testGround } from './ground.mjs';
@@ -24,6 +25,7 @@ try {
   await testInput(load);
   await testScreen(load);
   await testSurvival(load);
+  await testCoral(load);
   await testUi(load);
   await testSeats(load);
   await testLobby(load);

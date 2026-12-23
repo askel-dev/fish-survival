@@ -96,10 +96,17 @@ button:focus-visible { outline: none; border-image-source: url(./pill-on.svg); }
 /* Back to where players join: in the corner until the first stroke, then only in the menus. */
 .picks { display: flex; gap: calc(6 * var(--u)); }
 .back { padding-inline: calc(9 * var(--u)); }
-body > .back { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); right: var(--edge); transition: opacity .3s, visibility .3s; }
+body > .back, #sound { position: fixed; top: max(calc(7 * var(--u)), env(safe-area-inset-top)); right: max(calc(7 * var(--u)), env(safe-area-inset-right)); }
+body > .back { transition: opacity .3s, visibility .3s; }
+#sound { min-width: 44px; padding: 0; border: 0; gap: calc(3 * var(--u)); z-index: 1; transition: opacity .4s; }
+body > .back:not(.gone) + #sound { margin-right: calc(70 * var(--u)); }
+body > .back.gone + #sound:not(:hover) { opacity: .45; }
 body > .back.gone { opacity: 0; visibility: hidden; }
 /* With only a touchscreen there is no game for two to go back to (index.html). */
-@media (hover: none) and (pointer: coarse) { .back { display: none; } }
+@media (hover: none) and (pointer: coarse) {
+  .back { display: none; }
+  body > .back:not(.gone) + #sound { margin-right: 0; }
+}
 /* The keys round the fish: each is set off from its middle by whole art pixels. */
 #tips, #mouse { position: fixed; top: 0; left: 0; pointer-events: none; }
 #tips div { position: absolute; display: flex; align-items: center; gap: calc(3 * var(--u)); transition: opacity .3s; }

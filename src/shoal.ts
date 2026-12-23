@@ -1,12 +1,12 @@
 import { species, type Species, type MannerKind } from './species';
-import type { Zone } from './map';
+import type { Pt, Zone } from './map';
 import { TAU, clamp, hash, lerp } from './grid';
 import { aboveOf, type Above } from './fish-above';
 import { bedOf, depthOf } from './ground';
 import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
 import type { Glow, Painter } from './painter';
-import { Hunt, bites, level } from './hunt';
+import { Hunt, bites, level, type HuntCue } from './hunt';
 import { START_LENGTH, type Player } from './player';
 export interface Fish {
   x: number; y: number;
@@ -67,6 +67,7 @@ const GAITS: Readonly<Record<MannerKind, Gait>> = {
 const BERTH = 24, HUNTED = 46, HASTE = 1.7;
 const clear = (deep: number): number => (deep < 26 ? deep : Math.round(26 + (deep - 26) * .45));
 const BRED = 3, BRED_LONG = 44;
+const OPENING_LENGTH = 18, OPENING_RADIUS = 260;
 const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 export class Shoals {
@@ -87,20 +88,26 @@ export class Shoals {
   private now = 0;
 
   /** `barren`: seconds a patch in view stays empty once it is eaten bare. In a view that moves on, one need never fill again. */
-  constructor(private readonly barren = Infinity) {}
+  constructor(private readonly barren = Infinity, private readonly start?: Pt) {}
+
+  /** Allow a little drift while the opening schools hatch over several frames. */
+  private nearStart(x: number, y: number): boolean {
+    return !!this.start && this.now < 3 && Math.hypot(x - this.start[0], y - this.start[1]) <= OPENING_RADIUS + 40;
+  }
 
   /** Lets tomorrow's sea be another one. */
   reseed(day: number): void { this.seed = day; }
 
-  private pick(zone: Zone, u: number, night: boolean): Species {
-    const list = species.filter(s => s.zone === zone), w = (s: Species) => (s.weight || (night && s.night) || 0);
+  private pick(zone: Zone, u: number, night: boolean, small: boolean): Species {
+    if (small && zone === 'deep') zone = 'dropoff';
+    const list = species.filter(s => s.zone === zone && (!small || s.length <= OPENING_LENGTH)), w = (s: Species) => (s.weight || (night && s.night) || 0);
     let at = u * list.reduce((a, s) => a + w(s), 0);
     for (const s of list) if ((at -= w(s)) < 0) return s;
     return list[0];
   }
 
   private breed(zone: Zone, x: number, y: number, seed: number, night: boolean): School {
-    const sp = this.pick(zone, hash(seed, 1), night), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
+    const sp = this.pick(zone, hash(seed, 1), night, this.nearStart(x, y)), [few, many] = sp.school, n = few + Math.floor(hash(seed, 2) * (many - few + .999));
     const s: School = { sp, zone, hx: x, hy: y, x, y, gx: x, gy: y, h: hash(seed, 3) * TAU, v: 0, face: hash(seed, 3) * TAU, pace: 1, balk: 0, rest: hash(seed, 4) * 3, leg: 0, fright: 0, fish: [] };
     const [d0, d1] = LIVES[zone].deep, deep = lerp(d0, d1, hash(seed, 5)), crab = sp.genome.manner === 'scuttle';
     const hatch = (k: number): number => {
@@ -117,11 +124,16 @@ export class Shoals {
         held: 0, going: false, veer: 0, wait: 0, away: 0, dash: 0,
       });
       const f = s.fish[s.fish.length - 1];
-      if (above.len > START_LENGTH && sp.genome.plan === 'fish') f.hunt = new Hunt();
       // One whose place is ashore starts as near to it as there is water.
       for (let u = .75; depthOf(f.x, f.y) < 11 && u >= 0; u -= .25) { f.x = s.x + (ox * c - oy * q) * u; f.y = s.y + (ox * q + oy * c) * .85 * u; }
+      // Individual lengths and positions can both run past the school's limits.
+      if (Math.max(above.len, len) > OPENING_LENGTH && this.nearStart(f.x, f.y)) {
+        f.len = Math.min(len, OPENING_LENGTH);
+        f.above = aboveOf(sp, OPENING_LENGTH);
+      }
+      if (f.above.len > START_LENGTH && sp.genome.plan === 'fish') f.hunt = new Hunt();
       f.deep = Math.max(6, Math.min(own, depthOf(f.x, f.y) - 4));
-      return len;
+      return f.len;
     };
     for (let k = 0; k < n; k++) this.unborn.push(() => (this.schools.includes(s) ? hatch(k) : 0));
     this.schools.push(s);
@@ -292,7 +304,7 @@ export class Shoals {
     }
   }
   churn(x: number, y: number, r: number, k: number, t: number): void { if (this.stirred.length < 60) this.stirred.push({ x, y, r, k, at: t }); }
-  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player): void {
+  tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player, cue?: HuntCue): void {
     this.now = t;
     this.people(cx, cy, w, h, t, night);
     for (const s of this.schools) for (const f of s.fish) if (f.len >= 30) this.loom(f.x, f.y, f.len * .4, f);
@@ -319,7 +331,7 @@ export class Shoals {
       if (there > (big > 24 ? 20 : 12) || there >= depthOf(s.x, s.y)) { s.x = nx; s.y = ny; } else { s.v *= .9; if (!s.balk) this.aimFor(s, s.h + Math.PI, 30); }
       for (const f of s.fish) {
         if (player && f.hunt) {
-          f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length);
+          f.hunt.tick(dt, f.x, f.y, player, 90, f.above.len > player.length, cue);
           if (f.hunt.active) {
             f.mood = 'swim';
             const dx = player.x - f.x, dy = (player.y - f.y) / .86;

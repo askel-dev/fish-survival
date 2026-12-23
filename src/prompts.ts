@@ -44,6 +44,19 @@ export function picture(w: number, h: number, name: string, at: (x: number, y: n
   return canvas;
 }
 
+/** A pixel icon drawn with a line round it: `at` gives the colour of each of its pixels. */
+export const mapped = (rows: readonly string[], name: string, at: (x: number, y: number) => Color): HTMLCanvasElement => {
+  const on = (x: number, y: number) => rows[y]?.[x] === '#';
+  return picture(rows[0].length + 2, rows.length + 2, name, (x, y) => {
+    if (on(x - 1, y - 1)) return at(x - 1, y - 1);
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (on(x - 1 + i, y - 1 + j)) return LINE;
+    return 0;
+  });
+};
+
+const SPEAKER = ['....##.......', '...###....#..', '..####..#..#.', '######..#..##', '######..#..##', '######..#..##', '..####..#..#.', '...###....#..', '....##.......'], HUSHED = ['....##.......', '...###.......', '..####.#...#.', '######..#.#..', '######...#...', '######..#.#..', '..####.#...#.', '...###.......', '....##.......'];
+export const speaker = (muted: boolean) => mapped(muted ? HUSHED : SPEAKER, '', () => P.foam[2]);
+
 /** `by` parts of 255 of black or white over a colour. */
 const tint = (c: Color, to: 0 | 255, by: number): Color =>
   [0, 8, 16].reduce((out, s) => out | Math.round((c >> s & 255) + (to - (c >> s & 255)) * by) << s, 255 << 24) >>> 0;

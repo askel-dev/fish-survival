@@ -1,7 +1,7 @@
 import { CURVE, drawHammerhead, hammerheadGlows } from './cast';
 import { clamp, lerp } from './grid';
 import { depthOf } from './ground';
-import { Hunt, bites, level } from './hunt';
+import { Hunt, bites, level, type HuntCue } from './hunt';
 import { WORLD } from './map';
 import { SHALLOW, type Player } from './player';
 import type { Shoals } from './shoal';
@@ -22,16 +22,18 @@ const ROUND: readonly (readonly [x: number, y: number, deep: number])[] = [
 ];
 
 export class Shark {
-  private x = ROUND[0][0]; private y = ROUND[0][1]; private deep = ROUND[0][2];
-  private h = Math.PI; private turn = 0;
-  private leg = 1;
+  // Out beyond all six starts, heading further out before turning onto its round.
+  private x = 1390; private y = 1800; private deep = 200;
+  private h = Math.PI / 2; private turn = 0;
+  private leg = 0;
   /** Seconds it still keeps turning off from a bank, to the right or (below 0) the left, and whether one has stopped it. */
   private veer = 0; private stopped = false;
   /** How far through its tail's beat it is. */
   private beat = 0;
   private going = 0;
   private hunt = new Hunt();
-  private unseen = 0;
+  /** Four extra seconds out at sea before it first comes looking. */
+  private unseen = -4;
   private roaming = false;
   /** How worn out its flight has left it, 0 to 1. */
   private worn = 0;
@@ -56,8 +58,9 @@ export class Shark {
     }
   }
 
-  tick(dt: number, shoals: Shoals, player?: Player, camera?: Camera): void {
-    if (player && camera) this.approach(dt, player, camera);
+  tick(dt: number, shoals: Shoals, player?: Player, camera?: Camera, cue?: HuntCue): void {
+    if (player?.hidden) this.roaming = false;
+    else if (player && camera) this.approach(dt, player, camera);
     let [gx, gy, low] = ROUND[this.leg];
     this.going += dt;
     // It turns wider than it could come back to a thing it has just missed: what is near and behind it counts as reached.
@@ -70,13 +73,13 @@ export class Shark {
       this.leg = (this.leg + 1) % ROUND.length;
     }
     if (player) {
-      this.hunt.tick(dt, this.x, this.y, player, 160, !this.outgrown(player));
+      this.hunt.tick(dt, this.x, this.y, player, 160, !this.outgrown(player), cue);
       if (this.hunt.active || this.roaming) {
         gx = player.x; gy = player.y; low = this.hunt.active ? player.deep : 35;
       }
     }
     const { active, striking } = this.hunt;
-    const fleeing = !!player && this.outgrown(player) && Math.hypot(player.x - this.x, player.y - this.y) < WARY;
+    const fleeing = !!player && !player.hidden && this.outgrown(player) && Math.hypot(player.x - this.x, player.y - this.y) < WARY;
     if (fleeing) { gx = this.x * 2 - player.x; gy = this.y * 2 - player.y; low = 20; }
     this.worn = clamp(this.worn + (fleeing ? dt : -dt * .5) / WIND);
     const limit = striking ? 1.95 : active || fleeing ? 4.8 : this.stopped ? 1.6 : TURN;
