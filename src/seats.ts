@@ -5,8 +5,8 @@ import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
 import { Rumble, type Feel, type Level } from './rumble';
 
-/** Only physical controls appear in Seats.all. The bot takes no device. */
-export type SeatId = 'left' | 'right' | `pad${number}` | 'bot';
+/** Only physical controls appear in Seats.all. The bot and remote peer take no local device. */
+export type SeatId = 'left' | 'right' | `pad${number}` | 'bot' | 'remote';
 /** `start` and `north` are a controller's own: in a menu `start` does what `go` does, in the sea it pauses; `north` sets how strongly it is felt. */
 export type SeatPress = 'left' | 'right' | 'up' | 'down' | 'go' | 'back' | 'start' | 'north';
 export interface Seat { readonly id: SeatId; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
@@ -70,6 +70,8 @@ export class Seats {
   private held(id: SeatId): Held | undefined { return id === 'left' || id === 'right' ? this.halves[id] : this.pads.get(id); }
 
   private key(e: KeyboardEvent, down: boolean): void {
+    const tag = (e.target as { tagName?: string } | null)?.tagName;
+    if (down && (tag === 'INPUT' || tag === 'TEXTAREA')) return;
     const mine = KEYS.get(e.code);
     // One player may rest a finger on Ctrl or Alt while the other swims, so for their own keys those don't matter. With the
     // Command key down a Mac never tells of a key let go, which would stay held. Letting go always counts.

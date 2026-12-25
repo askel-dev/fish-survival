@@ -523,6 +523,18 @@ export class Sound {
 
   join(): void { this.play('join', { front: true }); }
   ready(): void { this.play('ready', { front: true }); }
+  /** Feedback while typing the room code: climbing pop on add, soft low pop on delete, brief dud on invalid submit. */
+  typeKey(kind: 'add' | 'del' | 'no', len: number): void {
+    if (kind === 'no') { this.play('tired', { front: true, rate: 1.1, loud: .35, most: .18 }); return; }
+    const k = clamp((kind === 'add' ? len - 1 : len) / 5);
+    this.play('join', {
+      front: true,
+      pan: lerp(-.25, .25, k),
+      rate: kind === 'add' ? lerp(1.0, 1.5, k) : lerp(.7, .9, k),
+      loud: kind === 'add' ? .45 : .3,
+      most: kind === 'add' ? .16 : .14,
+    });
+  }
 
   /* The board between two matches (rivalry.ts), with one player on either side. */
   /** Another fish is counted, `k` of the way to the last: higher and higher. */

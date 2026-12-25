@@ -75,3 +75,166 @@
   .lobby[data-fit=tall] .stage:nth-child(1) { margin-bottom: 50%; }
   .lobby[data-fit=tall] .stage:nth-child(4) { margin-top: 50%; }
 }
+
+/* Online lobby modifiers (online-lobby.ts). */
+.lobby.online .center-slot:empty { display: none; }
+.lobby.online .center-slot { display: grid; place-items: center; }
+
+.lobby.online .token.remote {
+  grid-template-columns: auto;
+  justify-items: center;
+  gap: calc(4 * var(--u));
+  pointer-events: none;
+}
+.lobby.online .holds > .remote-badge {
+  position: absolute;
+  top: calc(-13 * var(--u));
+  right: calc(-13 * var(--u));
+  margin: 0;
+}
+.lobby.online .ready-mark {
+  display: grid;
+  place-items: center;
+  min-height: calc(17 * var(--u));
+}
+
+.lobby.online .invite-card {
+  display: grid;
+  justify-items: center;
+  gap: calc(6 * var(--u));
+  pointer-events: auto;
+}
+.lobby.online .invite-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5 * var(--u));
+  min-height: calc(28 * var(--u));
+  padding: calc(4 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u));
+  border-image: url(./pill.svg) 8 fill / calc(8 * var(--u)) stretch;
+  color: var(--foam);
+  text-shadow: var(--line);
+}
+.lobby.online .invite-btn.copied {
+  border-image-source: url(./pill-on.svg);
+  color: #a6e05e;
+}
+.lobby.online .room-code {
+  font-size: calc(14 * var(--u));
+  line-height: calc(14 * var(--u));
+  color: #fde084;
+  letter-spacing: 0;
+  text-shadow: var(--line);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.lobby.online .join-form {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  margin-top: calc(2 * var(--u));
+  pointer-events: auto;
+}
+.lobby.online .code-input {
+  box-sizing: border-box;
+  width: calc(74 * var(--u));
+  height: calc(24 * var(--u));
+  padding: calc(3 * var(--u)) calc(6 * var(--u));
+  border: calc(2 * var(--u)) solid #6fd8ca99;
+  border-radius: calc(4 * var(--u));
+  background: #102442cc;
+  color: var(--foam);
+  font: calc(10 * var(--u)) / calc(11 * var(--u)) "Nibblet Line", ui-monospace, monospace;
+  text-align: center;
+  text-transform: uppercase;
+  text-shadow: none;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.lobby.online .code-input::placeholder {
+  color: #9ce8d288;
+}
+.lobby.online .code-input:focus {
+  border-color: #fde084;
+  background: #142a4cee;
+}
+.lobby.online .join-btn {
+  min-height: calc(24 * var(--u));
+  padding: calc(3 * var(--u)) calc(8 * var(--u)) calc(5 * var(--u));
+  border-image: url(./pill.svg) 8 fill / calc(8 * var(--u)) stretch;
+  color: #d4f4ea;
+  opacity: .75;
+}
+.lobby.online .join-btn.ready {
+  border-image-source: url(./pill-on.svg);
+  color: var(--foam);
+  opacity: 1;
+}
+.lobby.online .ghost-slot {
+  display: grid;
+  place-items: center;
+  margin-top: calc(2 * var(--u));
+}
+.lobby.online .ghost-pill {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: calc(77 * var(--u));
+  height: calc(36 * var(--u));
+  border: calc(2 * var(--u)) dashed #6fd8ca88;
+  border-radius: calc(8 * var(--u));
+  background: #142a4c55;
+  animation: online-breathe 1.8s steps(6) infinite alternate;
+}
+
+.lobby.online .connecting-card {
+  display: grid;
+  place-items: center;
+  padding: calc(8 * var(--u));
+}
+.lobby.online .connecting-signal {
+  transform: scale(2);
+}
+
+.lobby.online .net-error {
+  display: grid;
+  justify-items: center;
+  gap: calc(7 * var(--u));
+  pointer-events: auto;
+}
+.lobby.online .net-error > canvas {
+  transform: scale(1.6);
+  margin: calc(4 * var(--u)) 0;
+}
+.lobby.online .error-label {
+  font-size: calc(14 * var(--u));
+  line-height: calc(14 * var(--u));
+  color: #f3a3a4;
+  text-shadow: var(--line);
+}
+.lobby.online .retry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(26 * var(--u));
+  padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(6 * var(--u));
+}
+
+@keyframes online-breathe {
+  from { opacity: .5; }
+  to { opacity: .95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lobby.online .ghost-pill { animation: none; opacity: .75; }
+}
+/* In narrow/close layouts keep remote tokens aligned with the dock grid. */
+.lobby.online:not([data-fit=wide]) .dock .token.remote {
+  grid-template-columns: auto;
+}
+.lobby.online:not([data-fit=wide]) .dock .token.remote .holds {
+  grid-column: 1;
+  grid-row: 1;
+}
+.lobby.online:not([data-fit=wide]) .dock .token.remote .ready-mark {
+  grid-area: 2 / 1;
+}

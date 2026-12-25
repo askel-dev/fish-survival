@@ -2,6 +2,7 @@ import { flightOf } from './balloon';
 import { bites } from './hunt';
 import { covers, laneOf, placeIn, pull, type Lane } from './lane';
 import { GULP as SWALLOWS, LADEN } from './mouthful';
+import type { DuelSnap, MatchSnap } from './net/protocol';
 import type { Steering } from './player';
 import { Prize, WORTH } from './prize';
 import { Shoals, type Fish } from './shoal';
@@ -90,6 +91,7 @@ export class Duel {
   /** Catches that haven't yet cleared a spot. While out of the sea they keep their bite positions. */
   private readonly catches = new Set<Fish>();
   private readonly prize: Prize;
+  private remoteGold: Fish | null | undefined = undefined;
   /** The gold fish while it is in the jaws, and the seconds until it is down. It doesn't count before that. */
   private held: { readonly fish: Fish; left: number } | null = null;
   /** Whether a bitten fish goes off without the loops, for whoever wants less motion. */
@@ -128,9 +130,9 @@ export class Duel {
   /** How many of them a bite would take. */
   get loose(): number { return this.pile.reduce((n, f) => n + this.worth(f), 0); }
   /** The gold fish there is, wherever it is. */
-  get gold(): Fish | null { return this.prize.fish; }
+  get gold(): Fish | null { return this.remoteGold !== undefined ? this.remoteGold : this.prize.fish; }
   get mouth(): { readonly fish: Fish; readonly left: number } | null { return this.held; }
-  private worth(f: Fish): number { return f === this.prize.fish ? WORTH : 1; }
+  private worth(f: Fish): number { return f === this.gold ? WORTH : 1; }
   /** The fish is where the lunge would go, let go of now or just before. */
   get sighted(): boolean { return !!this.lane && covers(this.lane, this.fish); }
 
@@ -325,6 +327,58 @@ export class Duel {
     for (const f of nearby) { x += f.x; y += f.y; this.catches.delete(f); }
     this.shoals.deplete(x / nearby.length, y / nearby.length, RADIUS, this.fish.length);
   }
+
+  captureState(includeShoals: boolean): DuelSnap {
+    const snap: DuelSnap = {
+      elapsed: this.elapsed,
+      t: this.t,
+      count: this.count,
+      ended: this.ended,
+      drawn: this.drawn,
+      fish: this.fish.captureState(),
+      hunter: this.hunter.captureState(),
+      mealsIds: this.pile.map(f => f.id),
+      goldId: this.gold?.id ?? null,
+      mouth: this.held ? { id: this.held.fish.id, left: this.held.left } : null,
+    };
+    if (includeShoals) snap.shoals = this.shoals.captureShoals();
+    return snap;
+  }
+
+  applyState(snap: DuelSnap, blend = 0.65, snapShoals = false): void {
+    this.elapsed = snap.elapsed;
+    this.t = snap.t;
+    this.count = snap.count;
+    this.ended = snap.ended;
+    this.drawn = snap.drawn;
+    this.fish.applyState(snap.fish, blend);
+    this.hunter.applyState(snap.hunter, blend);
+    this.lane = this.hunter.stage === 'aim' || this.hunter.stage === 'warn' ? laneOf(this.hunter, this.fish.length, this.fish.girth) : null;
+    if (snap.shoals) this.shoals.applyShoals(snap.shoals, snapShoals);
+    this.pile = [];
+    for (const id of snap.mealsIds) {
+      const f = this.shoals.fishById(id);
+      if (f) this.pile.push(f);
+    }
+    this.remoteGold = snap.goldId !== null ? (this.shoals.fishById(snap.goldId) ?? null) : null;
+    if (snap.mouth) {
+      const mf = this.shoals.fishById(snap.mouth.id);
+      this.held = mf ? { fish: mf, left: snap.mouth.left } : null;
+    } else {
+      this.held = null;
+    }
+  }
+
+  stepRemote(dt: number): void {
+    this.shoals.stepRemote(dt);
+    for (const s of [this.fish, this.hunter]) {
+      if (s.dazed >= 0 || s.wall || s.whizzing) continue;
+      const nx = s.x + s.vx * dt * 0.5;
+      const ny = s.y + s.vy * dt * 0.5;
+      if (s.fits(nx, ny)) { s.x = nx; s.y = ny; }
+      s.phase += dt * (s.kind.tail[0] + s.effort * s.kind.tail[1]) * 0.5;
+    }
+  }
 }
 
 /** One of the two players, whichever animal they are just now. */
@@ -385,5 +439,33 @@ export class Match {
     else this.set = this.current.eaten;
     this.second = !this.second;
     this.current = new Duel(this.seed, this.arena, this.mark ?? undefined);
+  }
+
+  captureState(includeShoals: boolean): MatchSnap {
+    return {
+      first: this.first,
+      second: this.second,
+      seed: this.seed,
+      set: this.set,
+      wins: [this.victories[0], this.victories[1]],
+      streak: this.streak ? { ...this.streak } : null,
+      duel: this.current.captureState(includeShoals),
+    };
+  }
+
+  applyState(snap: MatchSnap, blend = 0.65, snapShoals = false): void {
+    if (snap.second !== this.second || snap.seed !== this.seed || snap.first !== this.first) {
+      this.current = new Duel(snap.seed, this.arena, snap.second ? snap.set : undefined);
+      blend = 1;
+      snapShoals = true;
+    }
+    this.first = snap.first;
+    this.second = snap.second;
+    this.seed = snap.seed;
+    this.set = snap.set;
+    this.victories[0] = snap.wins[0];
+    this.victories[1] = snap.wins[1];
+    this.streak = snap.streak ? { ...snap.streak } : null;
+    this.current.applyState(snap.duel, blend, snapShoals);
   }
 }

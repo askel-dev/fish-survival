@@ -8,12 +8,14 @@ Play against a friend or a bot on one computer. One of you is the orange fish an
 
 ## Matches
 
-Press anything on the title and choose **Solo** or **Couch VS**. Use the arrows or stick and press dash, or click a picture.
+Press anything on the title and choose **Solo**, **Couch VS** or **Online VS**. Use the arrows or stick and press dash, or click a picture.
 
 In **Couch VS**, press your dash to join, and pick the hammerhead on the left or the orange fish on the right.
 
 - **Bot** — Press W, I or up on your controller, or click the robot on the empty side.
 - **Friend** — Each press your dash again when you’re ready.
+
+In **Online VS**, send a friend the invite link or read them the room code. Online matches are always in the home bay.
 
 A short film opens the match. Hold your dash to skip it.
 

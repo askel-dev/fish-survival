@@ -10,7 +10,9 @@ import { Hunt, bites, level, type HuntCue } from './hunt';
 import { GOLD_HALO, drawThinGleam, golden, isGold, isMouthful, isThin } from './mouthful';
 import { STRIKES } from './strike';
 import { START_LENGTH, type Player } from './player';
+import type { FishSnap } from './net/protocol';
 export interface Fish {
+  readonly id: number;
   x: number; y: number;
   /** The way it faces, how fast it goes, how far through its tail's beat it is, how hard it is turning. */
   h: number; v: number; phase: number; bend: number;
@@ -81,12 +83,21 @@ const clear = (deep: number): number => (deep < 26 ? deep : Math.round(26 + (dee
 const BRED = 3, BRED_LONG = 44;
 const OPENING_LENGTH = 18, OPENING_RADIUS = 260;
 const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+const SPECIES_INDEX = new Map<Species, number>(species.map((s, i) => [s, i]));
+const r1 = (n: number): number => Math.round(n * 10) / 10;
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 
 export class Shoals {
   readonly schools: School[] = [];
   private readonly alive = new Map<number, Patch>();
   private readonly empty = new Map<number, { until: number; salt: number }>();
   private readonly bare: Loom[] = [];
+  private readonly byId = new Map<number, Fish>();
+  private readonly remoteTargets = new Map<number, { tx: number; ty: number; th: number; tv: number; tbend: number; tphase: number; tdeep: number }>();
+  private readonly remoteSchoolCache = new Map<number, School>();
+  private nextId = 1;
+  private rng = 0x6d2b79f5;
   private seed = 1;
   /** Fish still to be bred. */
   private readonly unborn: (() => number)[] = [];
@@ -108,8 +119,21 @@ export class Shoals {
     return !!this.start && this.now < 3 && Math.hypot(x - this.start[0], y - this.start[1]) <= OPENING_RADIUS + 40;
   }
 
+  /** Deterministic Mulberry32 PRNG seeded by `reseed`. */
+  private rand(): number {
+    let t = (this.rng += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+
   /** Lets tomorrow's sea be another one. */
-  reseed(day: number): void { this.seed = day; }
+  reseed(day: number): void {
+    this.seed = day;
+    this.rng = (Math.imul(day, 2654435761) >>> 0) || 1;
+  }
+
+  fishById(id: number): Fish | undefined { return this.byId.get(id); }
 
   /** A feeding spot can straddle several of the patches schools come from. */
   depleted(x: number, y: number): boolean {
@@ -142,12 +166,14 @@ export class Shoals {
       // A loose cluster, longer than it is wide, each a little out of its place.
       const ox = Math.cos(a) * r * 1.2 + (hash(seed, 80 + k) - .5) * 5, oy = Math.sin(a) * r * .8 + (hash(seed, 90 + k) - .5) * 4, c = Math.cos(s.h), q = Math.sin(s.h);
       const own = crab ? 250 : deep + (hash(seed, 50 + k) - .5) * 6;
-      s.fish.push({
+      const f: Fish = {
+        id: this.nextId++,
         x: s.x + ox * c - oy * q, y: s.y + (ox * q + oy * c) * .85, h: s.h, v: 0, phase: hash(seed, 60 + k) * TAU, bend: 0, deep: own, own, seed: individual, above, len, school: s, ox, oy,
         mood: 'swim', t: 0,
         held: 0, going: false, veer: 0, wait: 0, away: 0, dash: 0,
-      });
-      const f = s.fish[s.fish.length - 1];
+      };
+      this.byId.set(f.id, f);
+      s.fish.push(f);
       // One whose place is ashore starts as near to it as there is water.
       for (let u = .75; depthOf(f.x, f.y) < 11 && u >= 0; u -= .25) { f.x = s.x + (ox * c - oy * q) * u; f.y = s.y + (ox * q + oy * c) * .85 * u; }
       // Individual lengths and positions can both run past the school's limits.
@@ -282,7 +308,7 @@ export class Shoals {
       else if (f.going || f.phase % TAU > .01 || stroke > 1.4) {
         const was = Math.floor(f.phase / TAU);
         f.phase += dt * hurry * TAU / stroke;
-        if (Math.floor(f.phase / TAU) !== was) { f.phase = (was + 1) * TAU; f.held = (every - stroke) * (.6 + Math.random() * .8); }
+        if (Math.floor(f.phase / TAU) !== was) { f.phase = (was + 1) * TAU; f.held = (every - stroke) * (.6 + this.rand() * .8); }
       }
     } else f.phase += dt * (1.6 + f.v * .42 * (14 / Math.max(10, f.len)));
     // Off the bed, whatever it does; and back to its own depth where there is room. A frightened one goes down a little.
@@ -295,7 +321,7 @@ export class Shoals {
     // Not up the beach.
     for (const k of [0, .7, -.7, 1.4, -1.4]) if (depthOf(f.x + Math.cos(way + k) * 26, f.y + Math.sin(way + k) * 22) > 12) { way += k; break; }
     f.mood = 'flee'; f.t = secs; f.wait = wait; f.away = way; f.veer = 0;
-    f.dash = this.dash(f.school.sp) * (.85 + Math.random() * .3);
+    f.dash = this.dash(f.school.sp) * (.85 + this.rand() * .3);
   }
   /** As fast as a kind can go, for a moment. */
   private dash({ speed, genome }: Species): number { return clamp(speed * 6 * (GAITS[genome.manner].stroke && speed > 4 ? 1.7 : 1), 24, 88); }
@@ -304,12 +330,12 @@ export class Shoals {
     for (const s of this.schools) {
       if (residentsOnly && s.visitor) continue;
       if (!s.fish.some(f => !f.hunt?.active && f.mood === 'swim' && Math.hypot(f.x - x, f.y - y) < r + f.len * .25)) continue;
-      s.fright = 2.6 + Math.random() * 1.6;
+      s.fright = 2.6 + this.rand() * 1.6;
       const way = Math.atan2(s.y - y, s.x - x);
       for (const f of s.fish) if (!f.hunt?.active && f.mood === 'swim') {
         // Each away from it, and they lean the way the school goes. It runs through them from the nearest out.
         const dx = f.x - x, dy = f.y - y, d = Math.hypot(dx, dy) || 1;
-        this.bolt(f, Math.atan2(dy / d + Math.sin(way) * .6, dx / d + Math.cos(way) * .6) + (Math.random() - .5) * .6, .5 + Math.random() * .5, Math.min(.35, d / 240) + Math.random() * .05);
+        this.bolt(f, Math.atan2(dy / d + Math.sin(way) * .6, dx / d + Math.cos(way) * .6) + (this.rand() - .5) * .6, .5 + this.rand() * .5, Math.min(.35, d / 240) + this.rand() * .05);
       }
       this.aimFor(s, way, 60);
     }
@@ -331,19 +357,90 @@ export class Shoals {
   add(sp: Species, zone: Zone, x: number, y: number, h: number, len: number): Fish {
     const seed = 1 + Math.floor(hash(Math.round(x), Math.round(y)) * 2 ** 20), deep = Math.max(6, Math.min(LIVES[zone].deep[0], depthOf(x, y) - 4));
     const s: School = { sp, zone, visitor: true, hx: x, hy: y, x, y, gx: x, gy: y, h, v: sp.speed, face: h, pace: 1, balk: 0, rest: 1, leg: 0, fright: 0, fish: [] };
-    const f: Fish = { x, y, h, v: sp.speed, phase: 0, bend: 0, deep, own: LIVES[zone].deep[0], seed, above: aboveOf(sp, len), len, school: s, ox: 0, oy: 0, mood: 'swim', t: 0, held: 0, going: true, veer: 0, wait: 0, away: 0, dash: 0 };
+    const f: Fish = { id: this.nextId++, x, y, h, v: sp.speed, phase: 0, bend: 0, deep, own: LIVES[zone].deep[0], seed, above: aboveOf(sp, len), len, school: s, ox: 0, oy: 0, mood: 'swim', t: 0, held: 0, going: true, veer: 0, wait: 0, away: 0, dash: 0 };
+    this.byId.set(f.id, f);
     s.fish.push(f);
     this.schools.push(s);
     return f;
   }
+  /** Captures compact tuples for every live fish for network snapshots. */
+  captureShoals(): FishSnap[] {
+    const out: FishSnap[] = [];
+    for (const s of this.schools) {
+      const spIdx = SPECIES_INDEX.get(s.sp) ?? 0;
+      for (const f of s.fish) {
+        out.push([f.id, spIdx, r1(f.len), r1(f.x), r1(f.y), r3(f.h), r1(f.v), r2(f.bend), r2(f.phase), Math.round(f.deep)]);
+      }
+    }
+    return out;
+  }
+  /** Applies remote fish snapshots using one lightweight cached school per live fish. */
+  applyShoals(snaps: readonly FishSnap[], snapNow = false): void {
+    const active: School[] = [];
+    for (const [id, spIdx, len, x, y, h, v, bend, phase, deep] of snaps) {
+      if (id >= this.nextId) this.nextId = id + 1;
+      let f = this.byId.get(id);
+      let isNew = false;
+      if (!f) {
+        const sp = species[spIdx] ?? species[0];
+        const s: School = { sp, zone: sp.zone, visitor: true, hx: x, hy: y, x, y, gx: x, gy: y, h, v, face: h, pace: 1, balk: 0, rest: 1, leg: 0, fright: 0, fish: [] };
+        f = {
+          id, x, y, h, v, phase, bend, deep, own: deep, seed: id * 31 + 7,
+          above: aboveOf(sp, len), len, school: s, ox: 0, oy: 0,
+          mood: 'swim', t: 0, held: 0, going: true, veer: 0, wait: 0, away: 0, dash: 0,
+        };
+        s.fish.push(f);
+        this.byId.set(id, f);
+        this.remoteSchoolCache.set(id, s);
+        isNew = true;
+      }
+      let s = this.remoteSchoolCache.get(id);
+      if (!s) {
+        s = { sp: f.school.sp, zone: f.school.zone, visitor: true, hx: x, hy: y, x, y, gx: x, gy: y, h, v, face: h, pace: 1, balk: 0, rest: 1, leg: 0, fright: 0, fish: [f] };
+        f.school = s;
+        this.remoteSchoolCache.set(id, s);
+      }
+      if (isNew || snapNow || Math.hypot(x - f.x, y - f.y) > 40) {
+        f.x = x; f.y = y; f.h = h; f.v = v; f.bend = bend; f.phase = phase; f.deep = deep;
+      }
+      this.remoteTargets.set(id, { tx: x, ty: y, th: h, tv: v, tbend: bend, tphase: phase, tdeep: deep });
+      s.x = f.x; s.y = f.y; s.h = f.h; s.v = f.v;
+      s.fish.length = 1;
+      s.fish[0] = f;
+      active.push(s);
+    }
+    this.schools.length = 0;
+    this.schools.push(...active);
+  }
+  /** Smoothly extrapolates and eases live remote fish between snapshots. */
+  stepRemote(dt: number): void {
+    this.now += dt;
+    const ease = 1 - Math.exp(-dt * 14);
+    for (const s of this.schools) {
+      for (const f of s.fish) {
+        const tg = this.remoteTargets.get(f.id);
+        if (!tg) continue;
+        tg.tx += Math.cos(tg.th) * tg.tv * dt * 0.5;
+        tg.ty += Math.sin(tg.th) * tg.tv * dt * 0.5 * 0.86;
+        f.x = lerp(f.x, tg.tx, ease);
+        f.y = lerp(f.y, tg.ty, ease);
+        f.h += turnTo(f.h, tg.th) * ease;
+        f.v = lerp(f.v, tg.tv, ease);
+        f.bend = lerp(f.bend, tg.tbend, ease);
+        f.deep = lerp(f.deep, tg.tdeep, ease);
+        f.phase += dt * (1.6 + f.v * 0.42 * (14 / Math.max(10, f.len)));
+        s.x = f.x; s.y = f.y; s.h = f.h; s.v = f.v;
+      }
+    }
+  }
   /** Gives a school somewhere to go in its own water, about that way and at least so far. */
   private aimFor(s: School, way: number, least: number): void {
     const len = s.fish[0]?.len ?? 10, flat = s.sp.genome.manner === 'scuttle' ? .25 : .8;
-    s.leg = 0; s.balk = 1.1; s.pace = .8 + Math.random() * .45;
+    s.leg = 0; s.balk = 1.1; s.pace = .8 + this.rand() * .45;
     if (this.depleted(s.hx, s.hy)) { s.gx = s.x; s.gy = s.y; }
     else { s.gx = s.hx; s.gy = s.hy; }
     for (let k = 0; k < 12; k++) {
-      const a = way + (Math.random() - .5) * (.5 + k * .5), d = least + Math.random() * 60, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d * flat;
+      const a = way + (this.rand() - .5) * (.5 + k * .5), d = least + this.rand() * 60, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d * flat;
       if (k < 8 && Math.hypot(x - s.hx, y - s.hy) > 120) continue;
       if (this.depleted(x, y) || !this.fits(s.zone, x, y, len) || ![.66, .33].every(u => this.fits(s.zone, lerp(s.x, x, u), lerp(s.y, y, u), 10))) continue;
       s.gx = x; s.gy = y;
@@ -366,7 +463,7 @@ export class Shoals {
         s.gx = s.x; s.gy = s.y;
         s.v = Math.max(0, s.v - dt * 14);
         s.rest -= dt;
-        if (s.rest <= 0) { this.aimFor(s, s.h, 44); s.rest = lerp(s.sp.rest[0], s.sp.rest[1], Math.random()) * 9; }
+        if (s.rest <= 0) { this.aimFor(s, s.h, 44); s.rest = lerp(s.sp.rest[0], s.sp.rest[1], this.rand()) * 9; }
       } else {
         // The school's own middle swims like one big fish: round to its way, and slower while it turns.
         const off = turnTo(s.h, Math.atan2(gy, gx));

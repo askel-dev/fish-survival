@@ -17,6 +17,8 @@ export class Title {
     root.className = 'title';
     root.hidden = true;
     addEventListener('keydown', e => {
+      const tag = (e.target as { tagName?: string } | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Escape') this.out = true; else if (!NOT.test(e.code)) this.hit = true;
     });

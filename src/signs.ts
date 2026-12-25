@@ -1,4 +1,4 @@
-import { controller, keyboard, robot, tick as done } from './devices';
+import { controller, keyboard, robot, signalBadge, tick as done } from './devices';
 import { clamp } from './grid';
 import { ink, type Color } from './kit';
 import { COLOURS, pillOf } from './lobby';
@@ -11,7 +11,7 @@ import { mapped, picture, prompt, type Brand } from './prompts';
  */
 
 /** Who steers: which player, and what they hold. */
-export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand }
+export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand; readonly remote?: boolean }
 /** The line round everything, the crown's gold, and half the width of the moon. */
 export const LINE = P.sea[8], GOLD = P.gold[3], MOON = 82;
 
@@ -118,7 +118,13 @@ export const cancelMark = () => mapped(['##.....##', '###...###', '.###.###.', '
 export const tag = (n: 1 | 2, bot = false) => { const t = el('tag', bot ? 'Bot' : `P${n}`); t.style.setProperty('--mine', COLOURS[n]); return t; };
 /** What a player holds in a pill of their colour, as on the joining screen. */
 export function token(h: Holder): HTMLElement {
-  const t = el('token', el('holds', device(h)), tag(h.n, h.kind === 'bot'), el('yes', done()));
+  const holds = el('holds', device(h));
+  if (h.remote) {
+    const badge = signalBadge();
+    badge.className = 'remote-badge';
+    holds.append(badge);
+  }
+  const t = el('token', holds, tag(h.n, h.kind === 'bot'), el('yes', done()));
   t.style.setProperty('--mine', COLOURS[h.n]);
   t.style.setProperty('--pill', pillOf(h.n));
   return t;
