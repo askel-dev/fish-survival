@@ -223,6 +223,9 @@ export class RoundUi {
   private readonly speak = this.pick('sound', el('horn'), [cap('KeyM', 'M')]);
   /** How strongly a controller is felt. In the pause, for whoever holds one. */
   private readonly touch = this.pick('feel', el('shakes'), []);
+  private pausePicks: { what: Pick; button: HTMLButtonElement }[] = [];
+  private pauseAt = 0;
+  private readonly pauseHint = el('confirm');
   private later: { at: number; do: () => void }[] = [];
   private page!: Page;
   private readonly pop = el('pop');
@@ -303,6 +306,7 @@ export class RoundUi {
   /** Everything off the page. */
   clear(): void {
     this.cancel.hidden = true;
+    this.clearPause();
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
     this.seats = []; this.later = []; this.rings = []; this.streaks = []; this.lost = [];
     this.phase = 'none'; this.size = null;
@@ -524,16 +528,46 @@ export class RoundUi {
     return b;
   }
 
+  private clearPause(): void {
+    this.pausePicks = [];
+    this.pauseAt = 0;
+    this.touch.classList.remove('selected');
+    this.touch.removeAttribute('aria-current');
+    this.touch.onpointermove = null;
+    this.pauseHint.remove();
+  }
+
+  private selectPause(at: number): void {
+    if (!this.pausePicks.length) return;
+    this.pauseAt = clamp(at, 0, this.pausePicks.length - 1);
+    this.pausePicks.forEach(({ button }, i) => {
+      const active = i === this.pauseAt;
+      button.classList.toggle('selected', active);
+      button.ariaCurrent = String(active);
+    });
+    if (this.pauseHint.childElementCount) this.pausePicks[this.pauseAt].button.append(this.pauseHint);
+  }
+
+  /** Moves the pause selection left or right. */
+  movePause(by: -1 | 1): void { this.selectPause(this.pauseAt + by); }
+
+  /** Activates whichever pause button is selected. */
+  choosePause(): void {
+    const pick = this.pausePicks[this.pauseAt];
+    if (pick) this.onpick(pick.what);
+  }
+
   /** Paused: a ring lies round each animal again. With `lost`, a player's controller is gone, and any of `free` could take its place. */
   pause(holders: Readonly<Record<Side, Holder>>, lost?: Holder, free: readonly Holder[] = []): void {
     this.cancel.hidden = true;
+    this.clearPause();
     this.root.classList.add('stopped'); this.root.classList.remove('calm');
     this.veil.hidden = this.news.hidden = false;
     this.veil.className = 'dark';
     this.news.className = `news ${lost ? 'offers' : 'paused'}`;
     // The label over the lost one, that one, and a line for each that could take its place.
     const pads = lost ? [] : [...new Set((['hunter', 'fish'] as const).map(s => holders[s]).filter(h => h.kind === 'pad').map(h => h.brand))];
-    this.grow(pads.length ? 230 + 20 * pads.length : 200, lost ? Math.max(130, 66 + 36 * free.length) : 130);
+    this.grow(pads.length ? 230 + 20 * pads.length : 200, lost ? Math.max(130, 66 + 36 * free.length) : pads.length ? 150 : 130);
     if (lost) {
       const theirs = token(lost);
       theirs.classList.add('lost');
@@ -543,14 +577,21 @@ export class RoundUi {
     const bars = lettering('ll');
     bars.role = 'img'; bars.ariaLabel = 'Paused'; bars.ariaHidden = 'false';
     const people = [holders.fish, holders.hunter].filter(h => h.kind !== 'bot');
-    const on = new Map(people.map(h => (h.kind === 'pad' ? ['pad', prompt('start', h.brand)] : ['keys', cap('KeyP', 'P')]) as [string, HTMLElement]));
+    const keys = people.filter(h => h.kind !== 'pad').sort((a, b) => a.n - b.n);
+    const on = this.pick('on', plain(ON, ''), [...(keys.length ? [cap('KeyP', 'P')] : []), ...pads.map(b => prompt('east', b))]);
+    const leave = this.pick('back', prompt('back'), keys.map(backOf));
     this.touch.replaceChildren(el('shakes'), ...pads.map(b => prompt('north', b)));
     this.felt();
-    this.news.replaceChildren(bars, el('picks', this.pick('on', plain(ON, ''), [...on.values()]), ...(pads.length ? [this.touch] : []), this.pick('back', prompt('back'), people.sort((a, b) => a.n - b.n).map(backOf))));
+    this.pausePicks = [{ what: 'on', button: on }, ...(pads.length ? [{ what: 'feel' as const, button: this.touch }] : []), { what: 'back', button: leave }];
+    this.pauseHint.replaceChildren(...pads.map(b => prompt('south', b)));
+    this.pausePicks.forEach(({ button }, i) => { button.onpointermove = () => this.selectPause(i); });
+    this.selectPause(0);
+    this.news.replaceChildren(bars, el('picks', ...this.pausePicks.map(p => p.button)));
   }
 
   /** On again, from where it was. */
   resume(): void {
+    this.clearPause();
     this.root.classList.remove('stopped');
     this.veil.hidden = this.news.hidden = true;
     this.size = null;

@@ -23,7 +23,7 @@ import { pressPrompts } from './prompts';
 import { Heart, Sparks, strokes, turning, type Feel } from './rumble';
 import { RoundUi, SETS, hourAt, nextDay, type Holder, type Now } from './round';
 import { Screen } from './screen';
-import { Seats, type SeatId } from './seats';
+import { Seats, type Seat, type SeatId } from './seats';
 import { Sound, type Tune } from './sound';
 import { KINDS, type Bounds, type Swimmer } from './swimmer';
 import { Modes } from './modes';
@@ -89,9 +89,9 @@ const go = (to: Phase): void => { phase = to; since = 0; };
 const ashore = (): boolean => phase === 'title' || phase === 'modes' || phase === 'lobby';
 const swimming = (): boolean => phase === 'meet' || phase === 'play';
 /** One of the two pressed it, or anybody if neither has anything to press with. */
-const either = (what: 'go' | 'back' | 'north'): boolean => {
+const either = (what: 'left' | 'right' | 'go' | 'back' | 'north', filter?: (s: Seat) => boolean): boolean => {
   const all = seats.all, theirs = all.filter(s => hands.some(h => h.seat === s.id));
-  return (theirs.length ? theirs : all).some(s => seats.pressed(s.id, what));
+  return (theirs.length ? theirs : all).some(s => (!filter || filter(s)) && seats.pressed(s.id, what));
 };
 /** How long nobody has pressed go. Somebody still hammering it as a turn ends is dashing, not asking for the next screen. */
 let calm = 0;
@@ -304,7 +304,16 @@ function waits(): boolean {
   if (missing === null) {
     const here = seats.all, gone = hands.findIndex(h => h.kind !== 'bot' && !here.some(s => s.id === h.seat));
     if (gone < 0) {
-      if (away) { away = false; pause(true); } else if (seats.paused) pause(!paused); else if (paused && either('back')) back(); else if (paused && either('north')) stronger();
+      if (away) { away = false; pause(true); }
+      else if (seats.paused) pause(!paused);
+      else if (paused) {
+        if (either('back', s => s.kind === 'pad')) pause(false);
+        else if (either('back', s => s.kind !== 'pad')) back();
+        else if (either('north')) stronger();
+        else if (either('left')) ui.movePause(-1);
+        else if (either('right')) ui.movePause(1);
+        else if (either('go')) ui.choosePause();
+      }
       if (tries) for (const h of hands) seats.resist(h.seat, GRIPS.ready);
       return paused;
     }

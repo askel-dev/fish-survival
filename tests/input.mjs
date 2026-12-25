@@ -40,8 +40,12 @@ export async function testInput(load) {
     assert.ok(space.defaultPrevented && key('keyup', 'Space').defaultPrevented, 'dash can click a focused button');
     key('keydown', 'KeyR'); assert.deepEqual(frame().pressed, ['restart']);
     key('keydown', 'Escape'); assert.deepEqual(frame().pressed, ['pause']);
-    key('keydown', 'KeyQ'); assert.deepEqual(frame().pressed, ['back']);
+    key('keydown', 'KeyQ');
+    assert.deepEqual(frame().pressed, ['back']);
+    key('keydown', 'KeyQ'); input.poll(); assert.ok(!input.pressed('cancel'), 'keyboard Q emitted pad cancel'); input.drop();
     key('keydown', 'Backspace'); assert.deepEqual(frame().pressed, ['back']);
+    key('keydown', 'ArrowLeft'); input.poll(); assert.ok(input.pressed('left')); input.drop();
+    key('keydown', 'KeyD'); input.poll(); assert.ok(input.pressed('right')); input.drop();
     key('keydown', 'Escape', { repeat: true }); assert.deepEqual(frame().pressed, []);
     key('keydown', 'ShiftLeft'); input.clear();
     assert.ok(!frame().fast, 'a held key leaked into the next run');
@@ -93,10 +97,21 @@ export async function testInput(load) {
     assert.deepEqual(frame().pressed, ['pause', 'confirm']);
     assert.deepEqual(frame().pressed, [], 'holding Start pressed it again');
     pads = [pad([0, 0], [1])];
-    assert.deepEqual(frame().pressed, ['back']);
+    input.poll();
+    assert.ok(input.pressed('back') && input.pressed('cancel'), 'Circle/B did not emit both back and cancel');
+    input.drop();
     assert.deepEqual(frame().pressed, [], 'holding B pressed it again');
-    pads = [pad([0, 0], [0])]; frame(); input.clear();
+    pads = [pad([0, 0], [0])];
+    input.poll();
+    assert.ok(input.pressed('go'), 'Cross/A did not emit go');
+    input.drop();
+    input.clear();
     assert.ok(!frame().fast, 'a held dash button leaked into the next run');
+    // Stick menu navigation uses hysteresis so wavering near the threshold only fires once.
+    pads = [pad()]; frame();
+    let rightPresses = 0;
+    for (const x of [.7, .55, .7, .55, .7]) { pads = [pad([x, 0])]; input.poll(); if (input.pressed('right')) rightPresses++; input.drop(); }
+    assert.equal(rightPresses, 1, 'stick wavering fired multiple menu presses');
     pads = [pad()]; frame();
     pads = [pad([0, 0], [0])]; assert.ok(frame().fast);
     pads = [pad([1, 0])]; frame();

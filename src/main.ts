@@ -7,7 +7,7 @@ import { Jaw } from './jaw';
 import { bestRun, goalMark, goalPicture, record } from './goal';
 import { lettering } from './lettering';
 import { DASH_COST, START_LENGTH } from './player';
-import { shaking, shakingName, speaker } from './prompts';
+import { shaking, shakingName, showPrompts, speaker, type Brand } from './prompts';
 import { Heart, strokes, turning } from './rumble';
 import { Screen } from './screen';
 import { SHARK_LENGTH } from './shark';
@@ -86,15 +86,53 @@ function playAgain() {
 }
 restart.onclick = playAgain;
 
+const pausePicks = [...pauseMenu.querySelectorAll<HTMLButtonElement>('.picks button')];
+const pauseConfirm = pauseMenu.querySelector<HTMLElement>('.confirm')!;
+let pauseSelected: HTMLButtonElement = resume;
+
+function visiblePausePicks(): HTMLButtonElement[] {
+  return pausePicks.filter(b => getComputedStyle(b).display !== 'none');
+}
+function selectPause(button: HTMLButtonElement): void {
+  if (pauseSelected === button && button.classList.contains('selected') && pauseConfirm.parentElement === button) {
+    if (!pauseMenu.hidden && document.activeElement !== button) button.focus({ preventScroll: true });
+    return;
+  }
+  pauseSelected = button;
+  for (const b of pausePicks) {
+    const active = b === button;
+    b.classList.toggle('selected', active);
+    b.ariaCurrent = String(active);
+  }
+  button.append(pauseConfirm);
+  if (!pauseMenu.hidden && document.activeElement !== button) button.focus({ preventScroll: true });
+}
+function movePause(by: -1 | 1): void {
+  const shown = visiblePausePicks();
+  if (!shown.length) return;
+  const at = shown.indexOf(pauseSelected);
+  const next = shown[Math.max(0, Math.min(shown.length - 1, (at < 0 ? 0 : at) + by))];
+  selectPause(next);
+}
+for (const b of pausePicks) {
+  b.onfocus = () => selectPause(b);
+  b.onpointermove = () => selectPause(b);
+}
+
 function setPaused(on: boolean) {
   // Before the first stroke and after the last there is nothing to pause.
   if (on && (!game.elapsed || game.over)) return;
+  if (on === paused) return;
   paused = on; tries = false;
   if (on) announcer.clear();
   pauseMenu.hidden = !on;
   sound.silence(on || document.hidden);
-  if (on) input.still();
-  if (on) resume.focus({ preventScroll: true });
+  if (on) {
+    input.still();
+    selectPause(resume);
+  } else {
+    input.clear();
+  }
 }
 resume.onclick = () => setPaused(false);
 
@@ -261,6 +299,7 @@ function play(dt: number) {
 
 // One loop for the whole visit. It idles in the menus, where a controller still has to be read.
 let last = performance.now();
+let shownBrand: Brand | null = null;
 function frame(now: number) {
   requestAnimationFrame(frame);
   const dt = Math.min(.08, (now - last) / 1000);
@@ -269,19 +308,25 @@ function frame(now: number) {
   if (document.body.dataset.device !== input.device) {
     document.body.dataset.device = input.device;
     felt();
+    if (paused && getComputedStyle(pauseSelected).display === 'none') selectPause(resume);
     if (input.device === 'pad') sound.wake();
   }
+  if (shownBrand !== input.brand) showPrompts(document, shownBrand = input.brand);
   // While swimming nothing leads out: a slip of the finger would end the run.
   const leaving = input.pressed('back') || (input.pressed('confirm') && document.activeElement?.matches('.back'));
-  if (leaving && (game.over || paused || !game.elapsed)) goBack();
+  if (paused) {
+    if (input.pressed('pause', 'cancel')) setPaused(false);
+    else if (input.pressed('back')) goBack();
+    else if (input.pressed('feel')) stronger();
+    else if (input.pressed('left')) movePause(-1);
+    else if (input.pressed('right')) movePause(1);
+    else if (input.pressed('confirm', 'go')) pauseSelected.click();
+    if (tries) input.finger.resist(GRIPS.ready);
+  } else if (leaving && (game.over || !game.elapsed)) goBack();
   else if (game.over) {
     if (game.won) celebrate.tick(dt);
     else jaw.tick(dt);
     if (input.pressed('restart', 'confirm')) playAgain();
-  } else if (paused) {
-    if (input.pressed('feel')) stronger();
-    if (tries) input.finger.resist(GRIPS.ready);
-    if (input.pressed('pause', 'confirm')) setPaused(false);
   } else {
     if (input.pressed('pause') || input.lost) setPaused(true);
     if (!paused) play(dt);

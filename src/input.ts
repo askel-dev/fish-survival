@@ -7,16 +7,21 @@ import { Stick } from './stick';
 import type { Steering } from './player';
 
 export type Device = 'keys' | 'touch' | 'pad';
-type Press = 'pause' | 'restart' | 'confirm' | 'back' | 'feel';
+type Press = 'pause' | 'restart' | 'confirm' | 'back' | 'cancel' | 'feel' | 'left' | 'right' | 'go';
 
 const DASH_KEYS = ['Space', 'ShiftLeft', 'ShiftRight'];
-const KEY_PRESSES: Readonly<Record<string, Press>> = { KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm', KeyQ: 'back', Backspace: 'back' };
+const KEY_PRESSES: Readonly<Record<string, Press>> = {
+  KeyP: 'pause', Escape: 'pause', KeyR: 'restart', Enter: 'confirm', KeyQ: 'back', Backspace: 'back',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+};
 
 // Button numbers of the browser's "standard" gamepad layout.
 export const DASH_BUTTONS = [0, 5, 7]; // A or Cross, the right bumper, the right trigger.
-export const EAST = 1, NORTH = 3, START = 9;
+export const SOUTH = 0, EAST = 1, NORTH = 3, START = 9;
 const UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const DEAD_ZONE = .2;
+/** How far a stick goes over before it counts as a press in a menu, and how far back before it can be one again. */
+const OVER = .5, BACK = .3;
 
 /** Which way a controller points, from its D-pad or else its left stick. */
 export interface PadRead { x: number; y: number }
@@ -60,7 +65,7 @@ export class Input {
   private dashPointer: number | null = null;
   /** A dash tapped since the last frame, even if it was let go again before this one. */
   private dashQueued = false;
-  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, north: false };
+  private readonly pad = { x: 0, y: 0, dash: false, south: false, start: false, back: false, north: false, left: false, right: false };
   /** A dash button held through a restart does nothing until it is let go. */
   private padHeld = false;
 
@@ -114,9 +119,9 @@ export class Input {
 
   /** Reads the controllers, which send no events for their sticks and buttons. */
   poll(): void {
-    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, north: pad.north };
+    const { pad } = this, before = { dash: pad.dash, south: pad.south, start: pad.start, back: pad.back, north: pad.north, left: pad.left, right: pad.right };
     pad.x = pad.y = 0;
-    pad.dash = pad.start = pad.back = pad.north = false;
+    pad.dash = pad.south = pad.start = pad.back = pad.north = false;
     let reach = 0;
     const pads: Gamepad[] = [];
     for (const p of this.fine.pads()) {
@@ -128,16 +133,22 @@ export class Input {
       if (far || DASH_BUTTONS.some(down) || down(START) || down(EAST) || down(NORTH)) { this.brand = brandOf(p.id); this.used = p.index; }
       if (far > reach) { reach = far; pad.x = read.x; pad.y = read.y; }
       pad.dash ||= DASH_BUTTONS.some(down);
+      pad.south ||= down(SOUTH);
       pad.start ||= down(START);
       pad.back ||= down(EAST);
       pad.north ||= down(NORTH);
     }
     if (reach || pad.dash || pad.start || pad.back || pad.north) this.device = 'pad';
+    pad.left = pad.x < -(before.left ? BACK : OVER);
+    pad.right = pad.x > (before.right ? BACK : OVER);
     if (!pad.dash) this.padHeld = false;
     else if (!before.dash) this.dashQueued = true;
     if (pad.start && !before.start) this.presses.add('pause').add('confirm');
-    if (pad.back && !before.back) this.presses.add('back');
+    if (pad.back && !before.back) this.presses.add('back').add('cancel');
     if (pad.north && !before.north) this.presses.add('feel');
+    if (pad.south && !before.south) this.presses.add('go');
+    if (pad.left && !before.left) this.presses.add('left');
+    if (pad.right && !before.right) this.presses.add('right');
     // Let go before this frame's events. Otherwise two wireless controllers
     // can keep reading (and advancing) the same waveform.
     const next = this.device === 'pad' ? pads.find(p => p.index === this.used) : undefined;
