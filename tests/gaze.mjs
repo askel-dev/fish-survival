@@ -28,6 +28,29 @@ export async function testGaze(load) {
   missed.tick(dt, at, null, 'calm');
   assert.equal(missed.dizzy, 0, 'it stays dizzy');
 
+  // The lighthouse's light shuts them at once, whatever it was up to, and they open again a moment after it has gone.
+  for (const before of ['calm', 'set', 'missed']) {
+    const g = after(1, { x: 90, y: 0 }, before);
+    g.tick(dt, at, { x: 90, y: 0 }, 'dazzled');
+    assert.equal(g.lid, 1, `it looks into the light, having been ${before}`);
+    for (let i = 0; i < 60; i++) { g.tick(dt, at, { x: 90, y: 0 }, 'dazzled'); assert.equal(g.lid, 1, 'it peeps'); }
+    assert.ok(g.big < 0, 'they are not squeezed');
+    let shut = 0;
+    while (g.lid === 1 && shut < 2) { g.tick(dt, at, { x: 90, y: 0 }, 'calm'); shut += dt; }
+    assert.ok(shut > .2 && shut < .32, `they stayed shut for ${shut.toFixed(2)} seconds`);
+    for (let i = 0; i < 40; i++) g.tick(dt, at, { x: 90, y: 0 }, 'calm');
+    assert.ok(g.lid < .3 && Math.abs(g.big) < .05, 'they never opened');
+  }
+  // It shakes its head to both sides, less and less, and holds it still again.
+  {
+    const g = after(.5, null, 'dazzled'), wags = [];
+    assert.ok(g.wag === 0);
+    g.shake();
+    for (let i = 0; i < 40; i++) { g.tick(dt, at, null, 'dazzled'); wags.push(g.wag); }
+    assert.ok(Math.max(...wags) > .08 && Math.min(...wags) < -.06 && Math.max(...wags.map(Math.abs)) < .2, 'it hardly shakes its head');
+    assert.ok(wags.slice(-10).every(w => Math.abs(w) < 1e-9), 'it never stops shaking it');
+  }
+
   // Drawn, there is one at either end of the hammer, however it turns and swims, as deep as it is, and over the jaws once those are open.
   for (const h of [0, 1.1, 2.6, -1.9]) for (const beat of [0, 2]) for (const over of [false, true]) {
     const dots = [], view = { sees: () => true, under: (x, y, c, deep, mine) => dots.push([x, y, c, deep, mine]), foam: (x, y, c) => dots.push([x, y, c]) };
@@ -50,5 +73,5 @@ export async function testGaze(load) {
   // The line round the orange fish is darker than all of its skin, at every size it grows to.
   const light = c => (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11;
   for (const long of [22, 40, 59]) { const fish = orangeFish(long); assert.ok(light(fish.outline) < 60 && (fish.outline & 0xffffff) > 0, 'its line is not dark'); }
-  console.log('Passed the hammerhead’s eyes: what they follow, how they show aim and a miss, and where they sit.');
+  console.log('Passed the hammerhead’s eyes: what they follow, how they show aim, a miss and a light in them, and where they sit.');
 }

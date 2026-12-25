@@ -14,6 +14,7 @@ import { FINAL, hurryAt } from './countdown';
 import { clamp, lerp } from './grid';
 import { warmTerrain } from './ground';
 import { Tear, laneGlows, ripples } from './lane';
+import { Lens, glitter } from './lens';
 import { envAt } from './light';
 import { COLOURS, Lobby, goOn } from './lobby';
 import { drawMouthful, drawStars } from './mouthful';
@@ -224,14 +225,17 @@ function find(): void {
   go('chart');
   resize();
   chart.open(SPOTS.indexOf(spot));
+  lens.rise(chart.dives, calmer.matches);
 }
 /** It goes down there, and what is on the page then is where the first turn opens. */
 function seek(dt: number): void {
   if (!busy) {
     if (!chart.diving && since > SEEN && asked()) chart.hurry();
     chart.tick(dt);
+    if (!chart.diving) lens.roam(dt, calmer.matches);
   }
   for (const { what, k, pan } of chart.cues.splice(0)) {
+    if (what === 'dive') lens.dive(!!spot.sweep, calmer.matches);
     if (what === 'hop') sound.tick(k, false); else if (what === 'land') sound.ready(); else sound.dash(90, pan);
     for (const h of hands) seats.feel(h.seat, what === 'hop' ? 'clock' : what === 'land' ? 'ready' : 'dash', what === 'hop' ? lerp(.3, .8, k) : 1, pan * .8);
   }
@@ -239,7 +243,7 @@ function seek(dt: number): void {
   // Who lives there shows only once it is settled where that is.
   if (chart.diving) { match!.duel.drift(dt, STILL, STILL); stir(dt); ui.tick(0, nowOf()); draw(); return; }
   document.documentElement.classList.remove('night');
-  view.paint({ ...corner, t, env: envAt(hourAt(TURN)), glows: [], reefFade: .18, under() {}, surface() {}, over() {} });
+  view.paint({ ...corner, t, env: envAt(hourAt(TURN)), glows: [], reefFade: .18, sweep: lens.shown(null), under() {}, surface() {}, over() {} });
 }
 /** The jaws part on the film, which is only for two who have just joined: a rematch goes straight to the island. */
 function roll(): void {
@@ -443,7 +447,7 @@ function tell(e: DuelEvent): void {
   // It crunches as it is caught, and is felt and counted once it is down.
   if (e.kind === 'mouthful') { sound.eat(e.size, duel.fish.length, pan); feel('fish', 'eat', 1, ahead(duel.fish), 1); return; }
   if (e.kind === 'gulp') { balloon.glad(); sound.gulp(duel.fish.length, pan); feel('fish', 'meal', 1, ahead(duel.fish)); ui.eat(e.x, e.y, duel.eaten, e.n); return; }
-  if (e.kind === 'dazzled') return;
+  if (e.kind === 'dazzled') { gaze.shake(); feel('hunter', 'dazzled', e.broke ? 1 : .55); sound.dazzled(e.broke, pan); return; }
   if (e.kind === 'twitch') { feel('hunter', 'tired'); sound.tired(pan); return; }
   if (e.kind === 'spit') { sound.spit(duel.fish.length, pan); return; }
   if (e.kind === 'snap') { feel('hunter', 'strike'); sound.eat(duel.fish.length, duel.hunter.length, pan); return; }
@@ -578,6 +582,8 @@ const tear = new Tear();
 /** What a lunge into a wall does to whoever made it, and to the wall. */
 const dazed = new Dazed();
 const gaze = new Gaze();
+/** The light that goes round the lighthouse. */
+const lens = new Lens();
 let foam: { x: number; y: number; age: number; turn: number }[] = [];
 function stir(dt: number): void {
   flash = Math.max(0, flash - dt);
@@ -590,15 +596,16 @@ function stir(dt: number): void {
   balloon.tick(dt, s, meals, gold, calmer.matches, { food, threat: hunter, fear: hunter.wall ? 0 : sighted ? 1 : .5 * threat() + (lunges ? .3 : 0) });
   tear.tick(dt, hunter.bursting ? hunter : undefined);
   dazed.tick(dt);
+  lens.tick(dt);
   // A bite is no miss: they go after what it lets go of.
-  gaze.tick(dt, { x: hunter.x, y: hunter.y, h: hunter.heading }, s, lunges ? 'set' : hunter.stage === 'spent' && !s.whizzing ? 'missed' : 'calm', hunter.jaws);
+  gaze.tick(dt, { x: hunter.x, y: hunter.y, h: hunter.heading }, s, match!.duel.blind ? 'dazzled' : lunges ? 'set' : hunter.stage === 'spent' && !s.whizzing ? 'missed' : 'calm', hunter.jaws);
   if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
 }
 function draw(): void {
-  const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [];
+  const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [], sweep = lens.shown(duel.beam);
   document.documentElement.classList.toggle('night', env.night > .5);
   const charge = h.ready && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
-  const shark = { x: h.x, y: h.y, h: h.heading, ...lies(h), deep: Math.round(lerp(Math.min(9, h.deep), 120, sunk)), charge };
+  const shark = { x: h.x, y: h.y, h: h.heading + (calmer.matches ? 0 : gaze.wag), ...lies(h), deep: Math.round(lerp(Math.min(9, h.deep), 120, sunk)), charge };
   const { lane } = duel;
   if (env.night > .3) {
     shoals.glows(glows, t);
@@ -607,7 +614,7 @@ function draw(): void {
   }
   const jolt = calmer.matches ? 0 : shake;
   view.paint({
-    x: corner.x + Math.round(Math.sin(t * 71) * jolt), y: corner.y + Math.round(Math.cos(t * 83) * jolt * .7), t, env, glows, reefFade: .18,
+    x: corner.x + Math.round(Math.sin(t * 71) * jolt), y: corner.y + Math.round(Math.cos(t * 83) * jolt * .7), t, env, glows, reefFade: .18, sweep,
     under(v) {
       ui.under({ under: (x, y, c, deep) => v.under(x, y, c, deep), over() {} });
       shoals.draw(v, 0, duel.gold);
@@ -622,6 +629,7 @@ function draw(): void {
     },
     surface(v) {
       bubbles(v, t, true);
+      if (sweep && !sunk) glitter(v, shoals.schools, sweep.a, p => p.above.len < f.length, t, calmer.matches);
       if (lane) ripples(v, lane, calmer.matches);
       if (lane?.wall) thud(v, lane.wall);
       tear.draw(v);

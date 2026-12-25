@@ -3,6 +3,7 @@ import { CLOUD_BY, LAMP, LAMP_WET } from './light';
 import { CLOUD } from './shade';
 import { COMMON, FLAG, RANK, f, vec3 } from './shaders';
 import { SHINES } from './shaders-scene';
+import { SWEEP } from './sweep';
 
 /*
  * The hour's light and the lamps over the picture, and the picture on the page, a screen pixel at a time. Every art pixel
@@ -17,6 +18,16 @@ import { SHINES } from './shaders-scene';
  * sea's bed, so never on the land beside it. The top three bits are how soft: how many eighths of it are missing.
  */
 const ON = 1 << 10, LEAFY = 1 << 11, BED = 1 << 12, SOFT = 13;
+
+/**
+ * The light that goes round in a match (sweep.ts), a warm, pale gold. Blue water would turn it green, so `warms` is how much of
+ * a colour's own it takes, and `blue` how much more of water's. `on` is how much of what it falls on it lights up, `night` more
+ * of that after dark, `haze` what of it hangs in the air, and `deep` more of that the darker it is under it: there it has
+ * nothing to light up. Past `fades` it ends; no water that is played in is as far off.
+ */
+const GOLD = { rgb: [1, .9, .64], warms: .2, blue: .55, on: .3, night: .3, haze: .06, deep: 1.7, fades: [490, 680] } as const;
+/** How far the rays of the glint on its glass go as it points at whoever is watching, and how near south that is, as a cosine. */
+const GLINT = { rays: 10, south: .95 } as const;
 
 const LIT = `
 uniform sampler2D sky, shine;
@@ -36,6 +47,29 @@ vec3 shone(vec3 on, vec3 about, vec2 at) {
     light += (on * ${vec3(BEAM.rgb, BEAM.k)} + ${vec3(BEAM.haze)}) * side * side * max(0., 1. - along / ${f(BEAM.far)}) * lights.z;
   }
   return light;
+}
+/** How deep a spot of the view is in the light that goes round, as \`lightAt\` in sweep.ts has it, and how far out. */
+vec2 sweptAt(vec2 at) {
+  vec2 d = (at - sweep.xy) * vec2(1., ${f(SWEEP.squash)}), way = normalize(sweep.zw);
+  float along = dot(d, way);
+  return vec2(along < 0. ? along : 1. - abs(d.y * way.x - d.x * way.y) / (${f(SWEEP.wide)} + along * ${f(SWEEP.opens)}), along);
+}
+/** How bright the glint on its glass is, 0 to 1. */
+float glinting() { return smoothstep(${f(GLINT.south)}, 1., sweep.w); }
+/** What that light makes of a spot that is \`plain\` without it, and \`on\` in full daylight. Its edges are sharp, so that everybody sees who is in it. */
+vec3 swept(vec3 plain, vec3 on, vec2 at) {
+  if (sweep.zw == vec2(0.)) return plain;
+  float strong = length(sweep.zw), rays = glinting() * ${f(GLINT.rays)};
+  ivec2 q = abs(ivec2(floor(at - sweep.xy)));
+  int longest = max(q.x, q.y), least = min(q.x, q.y);
+  if (longest < 12 && ((least == 0 && float(longest) < rays) || (least == longest && float(longest) < rays * .45))) return mix(vec3(1., .99, .9), vec3(1., .86, .5), float(longest) / ${f(GLINT.rays)});
+  vec2 s = sweptAt(at);
+  if (s.x <= 0.) return plain;
+  const vec3 LIGHT = vec3(.3, .59, .11), HUE = ${vec3(GOLD.rgb)};
+  float by = strong * smoothstep(0., .05, s.x) * (.6 + .4 * s.x) * smoothstep(0., 12., s.y) * (1. - smoothstep(${f(GOLD.fades[0])}, ${f(GOLD.fades[1])}, s.y));
+  float dark = 1. - dot(on, LIGHT), warms = by * (${f(GOLD.warms)} + ${f(GOLD.blue)} * clamp((max(on.g, on.b) - on.r) * 3., 0., 1.));
+  vec3 warm = HUE * (dot(plain, LIGHT) * 1.2), lights = mix(on, vec3(1. - dark), .5);
+  return mix(plain, warm, warms) + HUE * (lights * (${f(GOLD.on)} + ${f(GOLD.night)} * DARK) + ${f(GOLD.haze)} * (1. + ${f(GOLD.deep)} * dark * dark)) * by;
 }
 /**
  * A colour of the picture as the hour and the lamps make it. \`k\` is what is known of the pixel it comes from, \`fall\` the
@@ -65,6 +99,7 @@ vec3 lit(uvec4 k, int fall, ivec2 q, vec2 at) {
     plain += shone(c, about.rgb * (raised ? .35 : 1.), at);
     plain = mix(plain, clamp(mix(grey, c, ${f(PURE)}) * ${f(SELF)}, 0., 1.), own * about.a);
   }
+  plain = swept(plain, c, at);
   float near = float(k.y >> 16 & 255u) / 255.;
   if (!raised && wet) near = max(0., near - ${f(LAMP_WET)});
   if (near > 0.) {
@@ -121,6 +156,8 @@ void main() {
     bool lies = lights.z > 0. && abs(d.x * beam.w - d.y * beam.z) - 1.5 < ${f(BEAM.wide)} + (abs(dot(d, beam.zw)) + 1.5) * ${f(BEAM.opens)};
     flat_ = !lies && about == vec3(0.) && !shines(s.r);
   }
+  // By day too, the edge of the light that goes round runs through a pixel.
+  if (flat_ && sweep.zw != vec2(0.) && (sweptAt(vec2(p) + .5).x > -.25 || (glinting() > 0. && distance(vec2(p), sweep.xy) < 12.))) flat_ = false;
   if ((fall & ${ON}) == 0) fall = 0;
   // Its light then goes where the rest was, whole, or the page would round it another way. The last ten bits of the first two stay empty: no pixel beside it takes it for one that has moved.
   if (flat_) { uvec3 c = floatBitsToUint(lit(o0, fall, p, vec2(p))); o0 = uvec4(c.gb & ~1023u, c.r, o0.w | 8u | (c.g & 1023u) << 4 | (c.b & 1023u) << 14); }

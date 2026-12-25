@@ -78,6 +78,8 @@ export class Chart {
   /** At the start, and whenever the window changes: all there is to choose from, what is on the page now, and what will be in the match. */
   fit(arenas: readonly Bounds[], from: Framing, to: Framing): void { this.arenas = arenas; this.from = from; this.to = to; if (this.way.length) this.show(); }
 
+  /** Seconds from its opening until it goes down, if nobody is in a hurry. */
+  get dives(): number { return LOOKS + this.at.at(-1)! + STAYS; }
   /** On its way down. */
   get diving(): boolean { return this.dove; }
   /** How far down it is, 0 to 1. */

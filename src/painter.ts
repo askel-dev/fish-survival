@@ -53,6 +53,8 @@ export interface Frame {
   x: number; y: number; t: number; env: Env;
   /** How far to soften the colours of the scenery behind the swimmers, 0 to 1. */
   reefFade?: number;
+  /** The lighthouse's light where it goes round in a match (sweep.ts), in place of its slow one: the way it points, and how strong it is, 0 to 1. */
+  sweep?: { readonly a: number; readonly by: number };
   /** Water stirred up, shining after dark. */
   glows: readonly Glow[];
   /** Draws what swims, after the weed and before the water. */
