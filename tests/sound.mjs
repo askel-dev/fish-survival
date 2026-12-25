@@ -136,9 +136,9 @@ export async function testSound(load) {
     assert.ok(c.sources.at(-1).started > c.currentTime + .25, 'the clack comes before the jaws meet');
     next();
 
-    // Time is up: whatever was heard is cut, and the night waits for a moment of nothing.
+    // Time is up: whatever was heard goes, and the night waits a moment, with everything under.
     s.dash(30, 0); c.pass(.05); s.dusk(true);
-    assert.ok(c.sources.at(-2).stopped <= c.currentTime + .05 && c.sources.at(-1).started > c.currentTime + .2, 'no silence as time runs out');
+    assert.ok(c.sources.at(-2).stopped <= c.currentTime + .11 && c.sources.at(-1).started > c.currentTime + .15, 'the night does not wait as time runs out');
     // A clock goes tick, tock.
     next();
     const clock = [0, 1, 2, 3].map(() => { s.tick(); return c.sources.at(-1).buffer; });
@@ -167,13 +167,16 @@ export async function testSound(load) {
     assert.equal(c.sources.length, begun + 1, 'the music started more than once');
     assert.ok(c.sources.at(-1).loop && c.sources.at(-1).offset === 0, 'the music does not go round from its start');
     const first = c.sources.at(-1);
-    s.music('last'); await s.loaded;
+    // It plays on until the next one is there, however long that takes.
+    s.music('last');
+    assert.equal(first.stopped, Infinity, 'the music stops before there is any other');
+    await s.loaded;
     const last = c.sources.at(-1), [rise] = last.to;
     assert.ok(last !== first && tunes() === 1, 'two pieces of music at once');
     assert.ok(first.stopped > c.currentTime + .5 && first.stopped < c.currentTime + 1.5, 'the last piece does not fade away');
-    assert.ok(last.started > c.currentTime && last.started < first.stopped, 'the next piece does not come in as the last one goes');
-    const swell = rise.gain.events;
-    assert.ok(swell[0].value === 0 && swell.at(-1).at - swell[0].at > 1 && swell.every((e, i) => !i || e.value >= swell[i - 1].value), 'the next piece does not swell up');
+    const swell = rise.gain.events, full = swell.at(-1).value, sinks = [...[...[...first.to][0].to][0].to][0].gain.events;
+    assert.ok(swell[0].value === 0 && swell.every((e, i) => !i || e.value >= swell[i - 1].value), 'the next piece does not swell up');
+    assert.ok(sinks.length === swell.length && swell.every((e, i) => Math.abs(e.at - sinks[i].at) < 1e-9 && Math.abs((e.value / full) ** 2 + sinks[i].value ** 2 - 1) < 1e-6), 'it is not as loud all the way from one piece to the next');
     // Down into the deep and up again is the same piece going on.
     const had = c.sources.length;
     for (const deep of [true, true, false, false, true]) s.music('last', deep);
@@ -186,7 +189,8 @@ export async function testSound(load) {
     const pace = () => last.playbackRate.events.at(-1)?.value;
     s.music('last', false, { danger: 0 }); const calm = heard();
     s.music('last', false, { danger: 1 }); const tense = heard();
-    assert.ok(tense.loud > calm.loud * 1.3 && tense.clear > calm.clear * 2, 'the music does not mind danger');
+    assert.ok(tense.loud > calm.loud * 1.1 && tense.clear > calm.clear * 2, 'the music does not mind danger');
+    assert.ok(tense.loud < calm.loud * 1.5, 'the music is much louder in danger');
     s.music('last', false, { danger: 0, hurry: 1 }); const [one, pressed] = [pace(), heard()];
     s.music('last', false, { danger: 0, hurry: 2 });
     assert.ok(one > 1.03 && pace() > one * 1.03 && pace() < 1.2 && pressed.loud > calm.loud, 'the music does not mind the time');
@@ -201,7 +205,19 @@ export async function testSound(load) {
     assert.equal(tunes(), 1, 'changing its mind leaves two pieces playing');
     s.warn(0); s.miss(0); s.jaw();
     assert.equal(tunes(), 1, 'another sound stops the music for good');
-    // A bite: a blow, and a lower note for each fish lost. The music runs down, is gone, and is back as fast as it was.
+    // Nothing takes the music away: it is always loud enough to be heard, whatever happens, and comes back all the way.
+    const gates = [s.dip.gain, s.hush.gain, s.near.gain];
+    for (const [name, happens] of Object.entries({ warn: () => s.warn(0), jaw: () => s.jaw(), dusk: () => s.dusk(), up: () => s.dusk(true), bitten: () => s.bitten(8, 0), bonk: () => s.bonk(true, 0), point: () => s.point(0), pause: () => { s.pause(true); s.pause(false); } })) {
+      next();
+      const was = gates.map(g => g.events.length);
+      happens();
+      gates.forEach((g, i) => {
+        const set = g.events.slice(was[i]);
+        assert.ok(set.every(e => e.value > (g === s.hush.gain ? .2 : .4)), `${name} silences the music`);
+        if (set.length && g !== s.near.gain) assert.equal(set.at(-1).value, 1, `${name} leaves it soft`);
+      });
+    }
+    // A bite: a blow, and a lower note for each fish lost. The music drags, and is back as fast as it was.
     next();
     const blow = c.sources.length, dips = s.dip.gain.events.length, turns = c.sources.findLast(o => o.loop && o.stopped === Infinity && o.playbackRate.events.length >= 0).playbackRate, spins = turns.events.length;
     s.bitten(4, 0);
@@ -209,8 +225,8 @@ export async function testSound(load) {
     assert.equal(notes.length, 4, 'not a note for each fish lost');
     assert.ok(notes.every((o, i) => !i || (o.started > notes[i - 1].started && o.playbackRate.value < notes[i - 1].playbackRate.value)), 'the notes do not fall one after the other');
     const dip = s.dip.gain.events.slice(dips), spin = turns.events.slice(spins);
-    assert.ok(dip.some(e => e.value === 0) && dip.at(-1).value === 1 && dip.at(-1).at < c.currentTime + 1.2, 'the music does not come back after a bite');
-    assert.ok(spin[0].value < .5 && spin.at(-1).value === 1, 'the music does not run down and up again');
+    assert.ok(dip.some(e => e.value < .7) && dip.at(-1).value === 1 && dip.at(-1).at < c.currentTime + 1.2, 'the music does not come back after a bite');
+    assert.ok(spin[0].value < .5 && spin.at(-1).value === 1, 'the music does not drag and catch up');
     assert.equal(tunes(), 1, 'a bite stops the music for good');
     next();
     const none = c.sources.length;
@@ -247,9 +263,10 @@ export async function testSound(load) {
     assert.equal(spoken.to.size, 0);
 
     // The score of the film is there once they have joined. It starts where the film is, once, and says where the ear is.
-    assert.equal(s.film(0), null, 'the film has a score before it is loaded');
+    assert.ok(s.film(0) === null && !s.scored, 'the film has a score before it is loaded');
     s.music('join'); await s.loaded;
-    assert.ok([...c.sources.at(-1).to][0].gain.events.at(-1).value < swell.at(-1).value * .6, 'the menu music is as loud as a turn');
+    assert.ok(s.scored, 'the score is not there once they have joined');
+    assert.ok(Math.abs([...c.sources.at(-1).to][0].gain.events.at(-1).value / full - 1) < .01, 'the menu music is not as loud as a turn');
     s.music(null); next();
     const silent = c.joined(), before_ = c.sources.length, near = (is, want) => is !== null && Math.abs(is - want) < .02;
     assert.ok(near(s.film(.2), .2), 'the score is not where the film is');
@@ -259,7 +276,8 @@ export async function testSound(load) {
     assert.equal(c.sources.length, before_ + 1, 'the score started more than once');
     assert.ok(near(s.film(1), 1) && score.stopped < c.currentTime + .1 && c.sources.length === before_ + 2, 'the score does not follow a jump');
     s.jaw();
-    assert.ok(c.sources[before_ + 1].stopped <= c.currentTime + .05, 'the score goes on under the jaws');
+    const ending = c.sources[before_ + 1].stopped - c.currentTime;
+    assert.ok(ending > .5 && ending < 1.5, 'the score does not go as the next music comes');
     assert.equal(s.film(9), null, 'the score goes on after its end');
     s.film(.1); s.muted = true;
     assert.equal(s.film(.1), null, 'the score is heard while muted');
@@ -272,17 +290,28 @@ export async function testSound(load) {
     delete c.outputLatency; s.film(null); next();
     assert.equal(c.joined(), silent, 'left the score joined up');
 
-    // Pausing fades, then stops the clock. Nothing starts meanwhile.
+    // A pause ends what was going on, and the music and the sea play on, deep down.
+    s.music('last'); await s.loaded; next();
+    s.lunge(0); c.pass(.1);
+    const rushing = c.sources.at(-1), loops = () => c.sources.filter(o => o.loop && o.stopped === Infinity).length;
+    s.pause(true); s.pause(true); await wait(140);
+    assert.ok(c.state === 'running' && loops() === 3, 'a pause is silent');
+    assert.ok(rushing.stopped <= c.currentTime + .31 && heard().clear < 1000 && heard().loud > .8, 'a pause does not sound like one');
+    s.pause(false);
+    assert.ok(heard().clear > 10000 && heard().loud === 1, 'the music stays down after a pause');
+    s.music(null); next();
+
+    // A page that nobody sees fades, then stops the clock. Nothing starts meanwhile.
     const from = c.sources.length;
     s.silence(true); s.eat(12, 30, 0); s.wake();
     assert.equal(c.state, 'running', 'cut off instead of fading');
     await wait(140);
-    assert.equal(c.state, 'suspended', 'goes on while paused');
-    assert.equal(c.sources.length, from, 'a sound started while paused');
+    assert.equal(c.state, 'suspended', 'goes on while nobody sees the page');
+    assert.equal(c.sources.length, from, 'a sound started while nobody sees the page');
     s.silence(false); await wait(0);
-    assert.equal(c.state, 'running', 'stays quiet after a pause');
+    assert.equal(c.state, 'running', 'stays quiet when the page is back');
     s.silence(true); s.silence(false); await wait(140);
-    assert.equal(c.state, 'running', 'a pause that was over stopped it later');
+    assert.equal(c.state, 'running', 'a page that is back is stopped later');
 
     // Muted in the middle of a sound: it fades out, and is gone rather than waiting when the sound comes back.
     s.warn(0); s.dusk(); c.pass(.1);

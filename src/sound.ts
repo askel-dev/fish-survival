@@ -6,13 +6,16 @@ import { clamp, lerp } from './grid';
  *
  *   announcer + a touch of room → effects
  *   effects ─┐
- *   sea ─────┴ hush ─┐
- *   growl, clack ────┤    (and the score of the film)
- *   music ─ far ─ dip┴ water ─ limiter ─ ceiling ─ master ─ out
+ *   sea ─────┴ hush ─┐    (and the score of the film)
+ *   music ─ far ─ dip┴ mouth ─┐
+ *   growl, clack ─────────────┴ water ─ glue ─ limiter ─ ceiling ─ master ─ out
  *
- * `hush` makes room for the growl, the one warning the fish gets, and for the clack of the jaws, and `dip` does so more
- * gently for the music. `far` is the music heard from deep down, while nobody is playing. `water` takes the same
- * edge off everything, so that recordings made in different places share a sea. Times are in seconds.
+ * It is one piece from the first press to the last: as loud on every screen, and never silent. What has to stand out makes
+ * the rest duller and a little softer, and nothing takes it away. `hush` makes room for the growl, the one warning the fish
+ * gets, and for the clack of the jaws, and `dip` does so more gently for the music. `far` is the music heard from deep down,
+ * while nobody is playing, and `mouth` all there is, heard from inside one. `water` takes the same edge off everything, so
+ * that recordings made in different places share a sea, and `glue` holds the loudness together: the music leans back by itself
+ * under a blow, and comes up again after it. Times are in seconds.
  */
 
 export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready' | 'tick' | 'drum' | 'hit' | 'lost' | 'pop' | 'whizz' | 'pfft' | 'burp' | 'bonk' | 'splat' | 'boing' | 'dizzy';
@@ -143,22 +146,22 @@ export const TUNES: Readonly<Record<Tune, string>> = {
 };
 /** What the opening film sounds like, from tools/sounds/film.mjs: music and noises in one, since both are cut to the picture. */
 export const SCORE = 'music-film.mp3';
-/** How loud the music is, on average, where it stays under the bites, and how much of the score is heard, which is all there is while it plays. */
-const MUSIC = .05, FILM = .62;
-/** How loud a piece is beside the others, once all are evened out. The menu is no turn, so its music stays softer. */
-const TUNE_GAIN: Readonly<Partial<Record<Tune, number>>> = { join: .55 };
-/** Seconds a piece takes to go, and the next to come. It waits a moment for the other, so that two tempos hardly meet. */
-const GO = .9, COME = 1.6, WAIT = .4;
-/** Music from deep down: how much of it is left, and up to what pitch. */
-const DEEP = { loud: .5, clear: 450 }, CLEAR = 12000;
-/** While a game is on, the music lies low as long as nothing is near, and comes out loud and clear as danger does. */
-const CALM = { loud: .8, clear: 2200 }, TENSE = { loud: 1.35, clear: CLEAR };
+/** How loud the music is, on average, where it stays under the bites, and how much of the score is heard, which is about as loud. */
+const MUSIC = .062, FILM = .42;
+/** Seconds in which one piece turns into the next, and in which one comes out of nothing. The one that goes sinks as it does (`SINKS`, up to what pitch), so that two tempos hardly meet. */
+const TURNS = .9, COMES = .3, SINKS = 500;
+/** Music from deep down: how loud it is, and up to what pitch. It is told by how dull it is: hardly any of it is lost. */
+const DEEP = { loud: 1, clear: 450 }, CLEAR = 12000;
+/** While a game is on, the music lies low as long as nothing is near, and comes out clear, and a little louder, as danger does. */
+const CALM = { loud: .88, clear: 2200 }, TENSE = { loud: 1.15, clear: CLEAR };
 /** How tense each step that time runs out makes it, however far off danger is, and how many times quicker, which is half a tone higher too. */
 const PRESSES = .3, QUICKER = 2 ** (1 / 12);
-/** Seconds nothing is heard once time is up, before the night comes. */
-const HUSH = .3;
-/** A bite that hits stops the music like a tape somebody holds: seconds it takes to run down, with nothing lost and with a lot, and seconds of nothing after. */
-const HELD = [.3, .55] as const, GAP = .2;
+/** Seconds everything goes under once time is up, before the night comes. */
+const HUSH = .2;
+/** All there is, heard from inside a mouth: up to what pitch, and when nothing is in the way. */
+const INSIDE = 420, OUTSIDE = 18000;
+/** A bite that hits slows the music like a tape somebody holds: seconds it takes, with nothing lost and with a lot, how fast it still goes, and how much of it is left. */
+const HELD = [.3, .55] as const, DRAGS = .42, LEFT = .5;
 /** Each fish lost sounds this many half tones under the first, and seconds after it. More than these are not told apart. */
 const FALLS = [0, 2, 3, 5, 7, 8, 10, 12] as const;
 export const LOSES = .075;
@@ -167,7 +170,7 @@ const SPRINGS = { reef: .59, glass: .89 }, SINGS = .45;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
 const LEVEL: Readonly<Record<Heard, number>> = {
-  sea: .042, eat: .42, gulp: .52, spit: .48, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4, tick: .34, drum: .62, hit: 1, lost: .4, pop: .8, whizz: .8, pfft: .7, burp: .42, bonk: 1, splat: 1, boing: .62, dizzy: .2,
+  sea: .07, eat: .56, gulp: .58, spit: .5, dash: .45, tired: .3, warn: 1, lunge: .7, miss: .56, jaw: 1, dusk: .45, join: .5, ready: .42, tick: .44, drum: .58, hit: .85, lost: .44, pop: .8, whizz: .62, pfft: .56, burp: .46, bonk: .9, splat: .9, boing: .58, dizzy: .24,
 };
 
 /** `even` brings it to the loudness all of them share. */
@@ -194,8 +197,12 @@ const FADE = .1;
 const SPOKEN = .82, ROOM = .13;
 /** The browser's limiter takes a moment to settle when it is first switched on, and is much too quiet until then. */
 const WARM = .08;
-/** How far under full the limiter steps in, in dB, and what undoes the loudness the browser adds of its own accord for that. */
-const LIMIT = 3, LIFT = 10 ** (-(LIMIT * (1 - 1 / 20) * .6) / 20);
+/** From how far under full the glue leans in, in dB, and how hard: of so many dB more, one is heard. The limiter only steps in at the very top. */
+const GLUE = { from: 18, ratio: 2 }, LIMIT = { from: 3, ratio: 20 };
+/** What undoes the loudness the browser adds of its own accord for either. */
+const undone = ({ from, ratio }: { from: number; ratio: number }): number => 10 ** (-(from * (1 - 1 / ratio) * .6) / 20);
+/** What the glue takes off the music when it is alone is given back. */
+const LIFT = 1.45;
 
 /** How fast a bite plays: a small mouth is high and quick, a big one low and slow, 1.75 times apart from 22 to 56 cm. */
 export const biteRate = (length: number): number => clamp((26 / Math.max(1, length)) ** .6, .5, 2);
@@ -203,17 +210,17 @@ export const biteRate = (length: number): number => clamp((26 / Math.max(1, leng
 export class Sound {
   private ctx: BaseAudioContext | null = null;
   private effects!: GainNode; private front!: GainNode; private hush!: GainNode; private master!: GainNode;
-  private wash!: GainNode; private veil!: BiquadFilterNode; private muffle!: BiquadFilterNode;
+  private wash!: GainNode; private veil!: BiquadFilterNode; private mouth!: BiquadFilterNode;
   private far!: BiquadFilterNode; private near!: GainNode; private dip!: GainNode;
   /** The sea that is playing. */
   private water: { clip: Clip; ears: { source: AudioBufferSourceNode; gain: GainNode }[] } | null = null;
   /** The music there should be, and what is playing. */
   private tune: Tune | null = null; private deep = false;
+  /** The piece that comes after it, if it is known, and whether the game waits. */
+  private next: Tune | null = null; private held = false;
   /** How tense the music is, 0 to 1, or null where there is nothing to fear, and how fast it plays. */
   private tense: number | null = null; private pace = 1;
-  /** When the next piece may come in: a moment after the last one began to go, however long it took to load. */
-  private free = 0;
-  private band: { tune: Tune; voice: Voice } | null = null;
+  private band: { tune: Tune; voice: Voice; edge: BiquadFilterNode } | null = null;
   private chosen = Object.fromEntries(Object.entries(TAKES).map(([k, v]) => [k, v[0]])) as Record<Heard, Take | undefined>;
   private bytes = new Map<string, Promise<ArrayBuffer | null>>();
   private decoded = new Map<string, Promise<void>>();
@@ -255,6 +262,15 @@ export class Sound {
     });
   }
 
+  /** The game waits: what was going on dies away, and the music plays on deep down, with the sea. */
+  pause(on: boolean): void {
+    if (this.held === on) return;
+    this.held = on;
+    const c = this.ctx;
+    if (c) this.attempt(() => { if (on) this.stopAll(.3); this.place(c); });
+  }
+
+  /** Nothing at all is heard, and time stands still: for a page that nobody sees. */
   silence(on: boolean): void {
     if (this.silent === on) return;
     this.silent = on;
@@ -294,6 +310,13 @@ export class Sound {
     if (c && other) this.attempt(() => this.strike(c));
   }
 
+  /** The piece that comes next, so that it is there by then. */
+  soon(tune: Tune): void {
+    if (this.next === tune) return;
+    this.next = tune;
+    if (!this.hushed) this.gather();
+  }
+
   /** A pop and a soft crunch: `size` is the prey, `length` whoever eats it. Something big takes a second crunch. */
   eat(size: number, length: number, pan: number): void {
     const big = clamp((size - 6) / 34), rate = biteRate(length) * lerp(.94, 1.06, Math.random()), loud = lerp(.85, 1.1, Math.random());
@@ -330,7 +353,7 @@ export class Sound {
     if (c && this.heard) this.attempt(() => {
       const { gain } = this.hush, now = c.currentTime;
       gain.cancelScheduledValues(now); gain.setTargetAtTime(.22, now, .015); gain.setTargetAtTime(1, now + WARNING - .05, .04);
-      this.dive(c, .35, .04, WARNING, .3);
+      this.dive(c, .45, .04, WARNING, .2);
     });
   }
 
@@ -344,7 +367,7 @@ export class Sound {
     this.play('miss', { pan });
   }
 
-  /** The jaws have hit, and shaken `n` out of the fish: a blow, a falling note for each, and the music runs down, is gone for a moment, and is back. */
+  /** The jaws have hit, and shaken `n` out of the fish: a blow, a falling note for each, and the music drags like a held tape, and is let go of. */
   bitten(n: number, pan: number): void {
     const { charge, ctx: c, band } = this, hard = clamp(n / 5);
     if (charge) this.attempt(() => this.stop(charge, .06));
@@ -352,11 +375,11 @@ export class Sound {
     this.play('hit', { pan: pan * .5, front: true, loud: lerp(.6, 1, hard), rate: lerp(1.12, .94, hard) });
     for (const [i, down] of FALLS.slice(0, n).entries()) this.play('lost', { pan, front: true, rate: 2 ** (-down / 12), after: .1 + i * LOSES });
     if (c && this.heard) this.attempt(() => {
-      const { gain } = this.dip, now = c.currentTime, held = now + lerp(HELD[0], HELD[1], hard), back = held + GAP;
+      const { gain } = this.dip, now = c.currentTime, back = now + lerp(HELD[0], HELD[1], hard);
       // It comes forward as it slows, or nobody would hear that it does.
-      gain.cancelScheduledValues(now); gain.setTargetAtTime(1.7, now, .02); gain.setTargetAtTime(0, held, .025); gain.setTargetAtTime(1, back, .12);
+      gain.cancelScheduledValues(now); gain.setTargetAtTime(1.3, now, .02); gain.setTargetAtTime(LEFT, now + (back - now) * .6, .06); gain.setTargetAtTime(1, back, .1);
       const rate = band?.voice.source.playbackRate;
-      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(.25, now, (held - now) * .4); rate?.setTargetAtTime(this.pace, back - .05, .01);
+      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(DRAGS, now, (back - now) * .35); rate?.setTargetAtTime(this.pace, back, .04);
     });
   }
 
@@ -378,38 +401,31 @@ export class Sound {
     this.play('dizzy', { pan, after: springs + SINGS });
     if (c && this.heard) this.attempt(() => {
       const { gain } = this.dip, now = c.currentTime, back = now + SPRINGS.reef;
-      gain.cancelScheduledValues(now); gain.setTargetAtTime(0, now + .02, .05); gain.setTargetAtTime(1, back, .1);
+      gain.cancelScheduledValues(now); gain.setTargetAtTime(LEFT, now + .02, .05); gain.setTargetAtTime(1, back, .1);
       const rate = band?.voice.source.playbackRate;
-      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(.35, now, .06); rate?.setTargetAtTime(this.pace, back - .1, .07);
+      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(DRAGS, now, .06); rate?.setTargetAtTime(this.pace, back - .1, .07);
     });
   }
 
-  /** Call it as the jaws start to shut on the screen: all else goes quiet at once, and the clack comes as they meet. */
+  /** Call it as the jaws start to shut on the screen: all else is swallowed at once, and goes on in there, and the clack comes as they meet. */
   jaw(): void {
     let shut = SHUT;
     try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) shut = .04; } catch { /* Not in a browser. */ }
     const c = this.ctx;
     if (c && this.heard) this.attempt(() => {
-      const { gain } = this.hush, { frequency } = this.muffle, now = c.currentTime;
-      this.stopAll(.03);
-      gain.cancelScheduledValues(now); gain.setTargetAtTime(0, now, .008); gain.setTargetAtTime(1, now + shut + .25, .3);
-      this.dive(c, 0, .008, shut + .35, .5);
-      // Inside a mouth: only the low end of the sea, clearing over a couple of seconds.
-      frequency.cancelScheduledValues(now); frequency.setTargetAtTime(170, now, .01); frequency.setTargetAtTime(12000, now + shut + .9, .7);
+      this.stopAll(.12);
+      this.swallow(c, shut + .3);
     });
     this.play('jaw', { front: true, after: shut });
   }
 
-  /** The day is over. If its time ran `out`, nothing at all is heard first, for a moment. */
+  /** The day is over. If its time ran `out`, everything goes under first, for a moment. */
   dusk(out = false): void {
     const c = this.ctx;
     if (c && this.heard) this.attempt(() => {
-      if (!out) { this.stopAll(.2); this.dive(c, .4, .15, 1.8, .6); return; }
-      const { gain } = this.hush, now = c.currentTime;
-      this.stopAll(.03);
-      gain.cancelScheduledValues(now); gain.setTargetAtTime(0, now, .008); gain.setTargetAtTime(1, now + HUSH, .3);
-      this.dive(c, 0, .008, HUSH + 1.8, .6);
-      this.dip.gain.setTargetAtTime(.4, now + HUSH, .3);
+      this.stopAll(out ? .1 : .2);
+      if (out) this.swallow(c, HUSH);
+      this.dive(c, .6, .1, 1.6, .5);
     });
     this.play('dusk', { front: true, after: out ? HUSH : 0 });
   }
@@ -438,7 +454,7 @@ export class Sound {
         source.buffer = clip!.buffer;
         gain.gain.value = 0;
         gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(FILM, start + .01);
-        source.connect(gain).connect(this.front);
+        source.connect(gain).connect(this.mouth);
         source.start(start, from);
         const voice = { source, gain, nodes: [source, gain], end: start + clip!.long - from };
         this.voices.push(voice);
@@ -448,6 +464,9 @@ export class Sound {
     });
     return ear;
   }
+
+  /** Whether the score is there. The music may play on until it is. */
+  get scored(): boolean { return this.clips.has(SCORE); }
 
   join(): void { this.play('join', { front: true }); }
   ready(): void { this.play('ready', { front: true }); }
@@ -459,7 +478,7 @@ export class Sound {
   point(pan: number): void {
     const c = this.ctx;
     this.play('hit', { pan: pan * .5, front: true });
-    if (c && this.heard) this.attempt(() => this.dive(c, .25, .01, .35, .25));
+    if (c && this.heard) this.attempt(() => this.dive(c, .5, .01, .3, .2));
   }
   /** One number runs into the other: a tap from whoever is behind, a real knock from whoever leads. */
   knock(hard: number, pan: number): void {
@@ -501,7 +520,7 @@ export class Sound {
     const { tune } = this;
     if (tune) for (const file of [TUNES[tune], SCORE, ...Object.values(TUNES)]) if (!this.bytes.has(file)) this.bytes.set(file, this.fetch(file));
     // The film follows the joining at once, and is cut to its score, which has to be there by then.
-    if (c) for (const file of tune === 'join' ? [TUNES.join, SCORE] : tune ? [TUNES[tune]] : []) if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, 'music'));
+    if (c) for (const file of [tune && TUNES[tune], tune === 'join' && SCORE, this.next && TUNES[this.next]]) if (file && !this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, 'music'));
   }
 
   private async fetch(file: string): Promise<ArrayBuffer | null> {
@@ -536,38 +555,45 @@ export class Sound {
     }
   }
 
-  /** Fades out music that is no longer wanted, and brings in what is once it is there. */
+  /** Turns the music that plays into what is wanted, once that is there. Until then it plays on, so that there is always some. */
   private strike(c: BaseAudioContext): void {
     const { band, tune } = this, clip = tune && this.clips.get(TUNES[tune]), now = c.currentTime;
-    if (band && band.tune !== tune) {
-      band.voice.gain.gain.setTargetAtTime(0, now, GO / 6);
-      band.voice.source.stop(now + GO); band.voice.end = now + GO;
-      this.fading.push(band.voice);
-      this.band = null; this.free = now + WAIT;
+    if (band?.tune === tune || (tune && !clip)) return;
+    // Together the two are as loud as one all the way: as much is won here as is lost there.
+    const fade = (p: AudioParam, from: number, over: number, way: (k: number) => number) => {
+      p.setValueAtTime(way(0), from);
+      for (let i = 1; i <= 12; i++) p.linearRampToValueAtTime(way(i / 12), from + over * i / 12);
+    };
+    if (band) {
+      const { voice, edge } = band;
+      fade(voice.gain.gain, now, TURNS, k => (k < 1 ? Math.cos(k * Math.PI / 2) : 0));
+      edge.frequency.setTargetAtTime(SINKS, now, TURNS / 6);
+      voice.source.stop(now + TURNS + .02); voice.end = now + TURNS + .02;
+      this.fading.push(voice);
+      this.band = null;
     }
-    if (!tune || !clip || this.band) return;
+    if (!tune || !clip) return;
     // It comes and goes by a fader each, so that it can go while it is still coming.
-    const source = c.createBufferSource(), rise = c.createGain(), gain = c.createGain(), at = Math.max(now, WARM, this.free);
+    const source = c.createBufferSource(), rise = c.createGain(), edge = c.createBiquadFilter(), gain = c.createGain(), full = MUSIC * clip.even;
     source.buffer = clip.buffer; source.loop = true; source.playbackRate.value = this.pace;
+    edge.type = 'lowpass'; edge.frequency.value = OUTSIDE; edge.Q.value = .5;
     rise.gain.value = 0;
-    rise.gain.setValueAtTime(0, at);
-    const full = MUSIC * clip.even * (TUNE_GAIN[tune] ?? 1);
-    // An even swell to the ear, where a straight line would jump out of the silence.
-    for (let i = 1; i <= 16; i++) rise.gain.linearRampToValueAtTime(full * (i / 16) ** 2, at + COME * i / 16);
-    source.connect(rise).connect(gain).connect(this.far);
+    const at = Math.max(now, WARM);
+    fade(rise.gain, at, band ? TURNS : COMES, k => full * Math.sin(k * Math.PI / 2));
+    source.connect(rise).connect(edge).connect(gain).connect(this.far);
     source.start(at);
-    this.band = { tune, voice: { source, gain, nodes: [source, rise, gain], end: Infinity } };
+    this.band = { tune, edge, voice: { source, gain, nodes: [source, rise, edge, gain], end: Infinity } };
   }
 
   /** How loud and how clear the music is where it is now. */
   private get air(): { loud: number; clear: number } {
-    const { deep, tense } = this;
+    const { tense } = this, deep = this.deep || this.held;
     // An even way up to the ear, which hears pitch in steps of so many times.
     return deep ? DEEP : tense === null ? { loud: 1, clear: CLEAR } : { loud: lerp(CALM.loud, TENSE.loud, tense), clear: CALM.clear * (TENSE.clear / CALM.clear) ** tense };
   }
   /** Down into the deep, or up out of it, which is quicker. Danger is there at once too, and is got over slowly (`eases`). */
   private place(c: BaseAudioContext, eases = false): void {
-    const { deep, air } = this, now = c.currentTime;
+    const { air } = this, deep = this.deep || this.held, now = c.currentTime;
     this.near.gain.setTargetAtTime(air.loud, now, eases ? .7 : deep ? .35 : .15);
     this.far.frequency.setTargetAtTime(air.clear, now, eases ? .7 : deep ? .2 : .4);
   }
@@ -576,6 +602,14 @@ export class Sound {
   private dive(c: BaseAudioContext, to: number, down: number, after: number, up: number): void {
     const { gain } = this.dip, now = c.currentTime;
     gain.cancelScheduledValues(now); gain.setTargetAtTime(to, now, down); gain.setTargetAtTime(1, now + after, up);
+  }
+
+  /** Everything but what is in front is heard from inside a mouth for `long`, and comes out of it. */
+  private swallow(c: BaseAudioContext, long: number): void {
+    const { gain } = this.hush, { frequency } = this.mouth, now = c.currentTime;
+    gain.cancelScheduledValues(now); gain.setTargetAtTime(.5, now, .03); gain.setTargetAtTime(1, now + long, .15);
+    this.dive(c, .85, .03, long, .15);
+    frequency.cancelScheduledValues(now); frequency.setTargetAtTime(INSIDE, now, .03); frequency.setTargetAtTime(OUTSIDE, now + long, .5);
   }
 
   /* ------------------------------------------------------------------ underneath */
@@ -687,8 +721,9 @@ export class Sound {
     this.fading.push(v);
   }
 
+  /** The score of the film is music, so it takes longer to go, and meets what comes after it. */
   private stopAll(over: number): void {
-    if (this.ctx) for (const v of this.voices) this.stop(v, over);
+    if (this.ctx) for (const v of this.voices) this.stop(v, v === this.reel?.voice && over > .03 ? over + TURNS : over);
     this.charge = this.spoken = null;
   }
 
@@ -699,7 +734,7 @@ export class Sound {
     this.fading = this.fading.filter(goes);
   }
 
-  /** Fades out for a pause or a mute, then stops the clock, so that whatever was playing goes on from there after a pause. */
+  /** Fades out for a mute or a page that nobody sees, then stops the clock, so that whatever was playing goes on from there. */
   private settle(): void {
     clearTimeout(this.timer);
     const quiet = this.silent || this.hushed, c = this.ctx as AudioContext | null;
@@ -710,8 +745,8 @@ export class Sound {
       const { gain } = this.master;
       gain.cancelScheduledValues(c.currentTime);
       gain.setTargetAtTime(quiet ? 0 : 1, c.currentTime, .012);
-      // The music swells back in after a pause, instead of bursting out where it was.
-      if (!quiet) this.dive(c, 0, .001, .03, .25);
+      // The music swells back in, instead of bursting out where it was.
+      if (!quiet) this.dive(c, 0, .001, .03, .12);
       if (quiet) this.timer = setTimeout(() => this.attempt(() => { c.suspend?.()?.catch(() => {}); }), FADE * 1000);
     });
   }
@@ -728,18 +763,23 @@ export class Sound {
     const gain = (value: number) => { const g = c.createGain(); g.gain.value = value; return g; };
     const low = (f: number) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = .5; return b; };
     this.effects = gain(1); this.front = gain(1); this.hush = gain(1); this.master = gain(1); this.wash = gain(0);
-    this.veil = low(3200); this.muffle = low(12000);
+    this.veil = low(3200); this.mouth = low(OUTSIDE);
     this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(1);
-    const water = low(9000), limiter = c.createDynamicsCompressor(), back = gain(LIFT), ceiling = c.createWaveShaper();
-    // It only works when several sounds meet.
-    limiter.threshold.value = -LIMIT; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = .002; limiter.release.value = .12;
+    const water = low(9000), back = gain(LIFT * undone(GLUE)), lift = gain(undone(LIMIT)), ceiling = c.createWaveShaper();
+    const press = ({ from, ratio }: { from: number; ratio: number }, attack: number, release: number) => {
+      const p = c.createDynamicsCompressor();
+      p.threshold.value = -from; p.knee.value = 0; p.ratio.value = ratio; p.attack.value = attack; p.release.value = release;
+      return p;
+    };
+    // Slow enough to let the first knock of a blow through.
+    const glue = press(GLUE, .008, .25), limiter = press(LIMIT, .002, .12);
     // What still gets past it is rounded off instead of cut.
     ceiling.curve = Float32Array.from({ length: 1025 }, (_, i) => { const x = i / 512 - 1, a = Math.abs(x); return Math.sign(x) * (a < .7 ? a : .7 + .22 * Math.tanh((a - .7) / .22)); });
     this.effects.connect(this.hush);
-    this.veil.connect(this.wash).connect(this.muffle).connect(this.hush);
-    this.far.connect(this.near).connect(this.dip).connect(water);
-    this.hush.connect(water); this.front.connect(water);
-    water.connect(limiter).connect(back).connect(ceiling).connect(this.master).connect(c.destination);
+    this.veil.connect(this.wash).connect(this.hush).connect(this.mouth);
+    this.far.connect(this.near).connect(this.dip).connect(this.mouth);
+    this.mouth.connect(water); this.front.connect(water);
+    water.connect(glue).connect(back).connect(limiter).connect(lift).connect(ceiling).connect(this.master).connect(c.destination);
     this.tide(c, .5);
   }
 }

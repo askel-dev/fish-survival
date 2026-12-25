@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 
 export async function testAnnouncer(load) {
   const { Commentary, JABS } = await load('announcer');
@@ -15,21 +16,28 @@ export async function testAnnouncer(load) {
   for (const kind of ['bonk', 'tiny', 'spill', 'gulp', 'spree', 'miss']) {
     const deck = new Commentary(() => 0);
     let last;
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 12; i++) {
       deck.tick(20);
       const line = deck.pick(kind);
       assert.ok(line && line !== last);
-      if (i < 8) all.add(line);
+      all.add(line);
       last = line;
     }
   }
-  assert.equal(all.size, 48);
-  // Between two matches he only says what he has a voice for, always something, and never the same twice running.
+  assert.equal(all.size, 59);
+  // Between two matches he always says something, and never the same twice running.
   const taunts = new Commentary();
   for (const [kind, { lines }] of Object.entries(JABS)) {
-    for (const line of lines) assert.ok(all.has(line), `nobody has recorded ${line}`);
+    for (const line of lines) all.add(line);
     let last;
     for (let i = 0; i < 12; i++) { const line = taunts.jab(kind); assert.ok(lines.includes(line) && line !== last, `${kind}: ${line} twice`); last = line; }
+  }
+  // He has a voice for all of them, under the name sound.ts looks for, and the sheet he is recorded from has them too.
+  const sheet = readFileSync(new URL('../src/voice/README.md', import.meta.url), 'utf8');
+  for (const line of all) {
+    const file = `${line.toLowerCase().replaceAll('’', '').replace(/[^a-z]+/g, '-').replace(/-$/, '')}.mp3`;
+    assert.ok(existsSync(new URL(`../src/voice/${file}`, import.meta.url)), `nobody has recorded ${line}`);
+    assert.ok(sheet.includes(`| ${line} | ${file} |`), `${line} is not on the sheet`);
   }
   // Every line can be set in the big letters, and in two rows it fits a narrow phone and is gone before its tag is.
   const { GLYPHS, HIGH, across, letterPixels, rowsOf } = await load('quip');

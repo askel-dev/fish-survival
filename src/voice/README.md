@@ -1,6 +1,6 @@
 # Sorry I Ate You — announcer
 
-The current 30 clips came from an OpenAI Sound performance. Each line was pitched down, tempo adjusted, equalized and compressed, with short reflections added. Lines without a matching file appear as text only.
+The clips are voice 1 of `tools/sounds/announcer.mjs` (ElevenLabs), with the silence at both ends cut off. Lines without a matching file appear as text only.
 
 A deep, cool bass with a smile just under the surface. You’re calling a championship match between a tiny orange fish and a hammerhead. Take it completely seriously.
 
@@ -20,6 +20,8 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Nice dodge! | nice-dodge.mp3 |
 | By a fin! | by-a-fin.mp3 |
 | Slippery! | slippery.mp3 |
+| That’s sad. | thats-sad.mp3 |
+| Denied! | denied.mp3 |
 
 ## Hammerhead hits a wall
 
@@ -33,6 +35,8 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Ouch. | ouch.mp3 |
 | Wall wins. | wall-wins.mp3 |
 | Still there. | still-there.mp3 |
+| Awkward. | awkward.mp3 |
+| Rock solid. | rock-solid.mp3 |
 
 ## Five quick bites
 
@@ -46,6 +50,8 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Pace yourself. | pace-yourself.mp3 |
 | Chew first. | chew-first.mp3 |
 | Family size! | family-size.mp3 |
+| Domination!! | domination.mp3 |
+| Unstoppable! | unstoppable.mp3 |
 
 ## Swallowed a gold fish
 
@@ -59,6 +65,7 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Worth it. | worth-it.mp3 |
 | Rich taste. | rich-taste.mp3 |
 | Cha-ching! | cha-ching.mp3 |
+| Money talks. | money-talks.mp3 |
 
 ## Lost a bellyful
 
@@ -72,6 +79,8 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Check, please. | check-please.mp3 |
 | To go! | to-go.mp3 |
 | Party platter! | party-platter.mp3 |
+| Easy come, easy go. | easy-come-easy-go.mp3 |
+| Clean up, aisle sea. | clean-up-aisle-sea.mp3 |
 
 ## A very small meal
 
@@ -85,3 +94,15 @@ Record each line separately, close to the mic, dry and clean. Aim for one second
 | Was that necessary? | was-that-necessary.mp3 |
 | A whole crumb! | a-whole-crumb.mp3 |
 | Picking on plankton? | picking-on-plankton.mp3 |
+| Monster! | monster.mp3 |
+| Too easy. | too-easy.mp3 |
+
+## Between two matches
+
+Many of the lines above are said here too. These are only said here.
+
+| Line | File |
+| --- | --- |
+| Plot twist! | plot-twist.mp3 |
+| Bring it! | bring-it.mp3 |
+| Bye-bye. | bye-bye.mp3 |

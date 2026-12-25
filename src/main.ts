@@ -92,7 +92,7 @@ function setPaused(on: boolean) {
   paused = on; tries = false;
   if (on) announcer.clear();
   pauseMenu.hidden = !on;
-  sound.silence(on || document.hidden);
+  sound.pause(on);
   if (on) input.still();
   if (on) resume.focus({ preventScroll: true });
 }
@@ -123,7 +123,7 @@ for (const b of backs) b.onclick = goBack;
 addEventListener('blur', () => setPaused(true));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setPaused(true);
-  sound.silence(document.hidden || paused);
+  sound.silence(document.hidden);
 });
 
 const volume = document.querySelector<HTMLButtonElement>('#sound')!;
@@ -134,6 +134,9 @@ function showSpeaker() {
 function mute() { sound.muted = !sound.muted; showSpeaker(); }
 showSpeaker();
 volume.onclick = mute;
+// Whoever comes from the start has pressed something there, so it may be heard at once.
+sound.wake();
+addEventListener('pageshow', e => { if (e.persisted) sound.wake(); });
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'touchend']) addEventListener(type, () => sound.wake());
 addEventListener('keydown', e => {
   if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute();
@@ -200,6 +203,8 @@ function updateHud() {
       celebrate.stop();
       jaw.bite();
       if (killedBy) sound.jaw();
+      // It plays on deep down until the next swim.
+      sound.music('first', true);
     }
     restart.focus({ preventScroll: true });
   }

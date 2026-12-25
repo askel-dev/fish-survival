@@ -3,25 +3,25 @@ import { quip, type Mood } from './quip';
 import type { Jab } from './rivalry';
 
 const calls = {
-  miss: ['Just missed it.', 'Too slow!', 'All water.', 'Airball.', 'So close.', 'Nice dodge!', 'By a fin!', 'Slippery!'],
-  bonk: ['That’s a wall.', 'Nailed it.', 'Head first.', 'Solid hit.', 'Use your head.', 'Ouch.', 'Wall wins.', 'Still there.'],
-  spree: ['Relax.', 'Save some.', 'Feeding frenzy!', 'Still hungry?', 'No crumbs.', 'Pace yourself.', 'Chew first.', 'Family size!'],
-  gulp: ['Payday!', 'Solid gold.', 'Jackpot!', 'Fancy.', 'Big spender.', 'Worth it.', 'Rich taste.', 'Cha-ching!'],
-  spill: ['Refund.', 'Catch and release.', 'Lunch is cancelled.', 'Spill the beans.', 'Free samples!', 'Check, please.', 'To go!', 'Party platter!'],
-  tiny: ['Real brave.', 'Bite size.', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Was that necessary?', 'A whole crumb!', 'Picking on plankton?'],
+  miss: ['Just missed it.', 'Too slow!', 'All water.', 'Airball.', 'So close.', 'Nice dodge!', 'By a fin!', 'Slippery!', 'That’s sad.', 'Denied!'],
+  bonk: ['That’s a wall.', 'Nailed it.', 'Head first.', 'Solid hit.', 'Use your head.', 'Ouch.', 'Wall wins.', 'Still there.', 'Awkward.', 'Rock solid.'],
+  spree: ['Relax.', 'Save some.', 'Feeding frenzy!', 'Still hungry?', 'No crumbs.', 'Pace yourself.', 'Chew first.', 'Family size!', 'Domination!!', 'Unstoppable!'],
+  gulp: ['Payday!', 'Solid gold.', 'Jackpot!', 'Fancy.', 'Big spender.', 'Worth it.', 'Rich taste.', 'Cha-ching!', 'Money talks.'],
+  spill: ['Refund.', 'Catch and release.', 'Lunch is cancelled.', 'Spill the beans.', 'Free samples!', 'Check, please.', 'To go!', 'Party platter!', 'Easy come, easy go.', 'Clean up, aisle sea.'],
+  tiny: ['Real brave.', 'Bite size.', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Was that necessary?', 'A whole crumb!', 'Picking on plankton?', 'Monster!', 'Too easy.'],
 };
 type Moment = keyof typeof calls;
-/** What he says between two matches: lines of the same voice that mean something else there, and how they look. */
+/** What he says between two matches: mostly lines from above that mean something else there, and how they look. */
 export const JABS: Readonly<Record<Jab, { readonly mood: Mood; readonly lines: readonly string[] }>> = {
   close: { mood: 'miss', lines: ['So close.', 'By a fin!', 'Just missed it.'] },
-  win: { mood: 'spree', lines: ['Too slow!', 'No crumbs.', 'Nailed it.', 'Solid hit.', 'Ouch.'] },
-  rout: { mood: 'bonk', lines: ['Picking on plankton?', 'Was that necessary?', 'Poor guy.', 'Big bully.', 'Tiny snack.'] },
-  streak: { mood: 'spree', lines: ['Still hungry?', 'Relax.', 'Save some.', 'Pace yourself.'] },
-  upset: { mood: 'gulp', lines: ['Payday!', 'Lunch is cancelled.', 'Worth it.'] },
-  level: { mood: 'spill', lines: ['Refund.', 'Still there.'] },
-  draw: { mood: 'miss', lines: ['Airball.', 'All water.'] },
-  dare: { mood: 'tiny', lines: ['Real brave.', 'Still hungry?', 'Use your head.'] },
-  leave: { mood: 'spill', lines: ['Check, please.', 'To go!'] },
+  win: { mood: 'spree', lines: ['Too slow!', 'No crumbs.', 'Nailed it.', 'Solid hit.', 'Ouch.', 'Denied!'] },
+  rout: { mood: 'bonk', lines: ['Picking on plankton?', 'Was that necessary?', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Domination!!', 'That’s sad.', 'Too easy.'] },
+  streak: { mood: 'spree', lines: ['Still hungry?', 'Relax.', 'Save some.', 'Pace yourself.', 'Unstoppable!', 'Domination!!'] },
+  upset: { mood: 'gulp', lines: ['Payday!', 'Lunch is cancelled.', 'Worth it.', 'Plot twist!'] },
+  level: { mood: 'spill', lines: ['Refund.', 'Still there.', 'Easy come, easy go.'] },
+  draw: { mood: 'miss', lines: ['Airball.', 'All water.', 'Awkward.', 'That’s sad.'] },
+  dare: { mood: 'tiny', lines: ['Real brave.', 'Still hungry?', 'Use your head.', 'Bring it!'] },
+  leave: { mood: 'spill', lines: ['Check, please.', 'To go!', 'Bye-bye.'] },
 };
 type Point = { x: number; y: number };
 /** Art pixels a line may be wide before it breaks in two, and those kept clear beside it. */

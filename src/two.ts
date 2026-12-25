@@ -161,7 +161,8 @@ modes.back.onclick = () => {
 function pick(): void {
   const choice = modes.read();
   if (choice === 'solo') {
-    turnTo(() => location.assign('one.html'));
+    // The jaws have shut on this page for good. Asked for again, it would start loading all over.
+    turnTo(() => { busy = true; location.assign('one.html'); });
   } else if (choice === 'couch') {
     sound.join();
     seats.still();
@@ -177,7 +178,7 @@ let busy = false;
 function turnTo(what: () => void): void {
   if (busy) return;
   busy = true;
-  sound.silence(false);
+  sound.pause(false);
   sound.jaw();
   ui.swallow(() => { busy = false; what(); });
 }
@@ -288,7 +289,7 @@ let away = false;
 function pause(on: boolean): void {
   paused = on; tries = false;
   if (on) announcer.clear();
-  sound.silence(on);
+  sound.pause(on);
   if (!on) { ui.resume(); seats.settle(); return; }
   match!.duel.cancelAim();
   bot?.release();
@@ -328,10 +329,15 @@ const leave = (): void => { if (swimming() && !busy) { if (!paused) pause(true);
 addEventListener('blur', leave);
 addEventListener('focus', () => { away = false; });
 // A browser may keep this page as it was left for the game for one, and show it again.
-addEventListener('pageshow', e => { if (e.persisted && phase === 'modes') { seats.clear(); modes.open('solo'); } });
+addEventListener('pageshow', e => {
+  if (!e.persisted) return;
+  busy = false;
+  sound.wake();
+  if (phase === 'modes') { seats.clear(); modes.open('solo'); }
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) leave();
-  sound.silence(document.hidden || paused);
+  sound.silence(document.hidden);
 });
 
 /* ------------------------------------------------------------------ a match */
@@ -603,8 +609,9 @@ function draw(): void {
 
 /** The first turns of matches take these in turn. */
 const OPENERS: readonly Tune[] = ['first', 'second', 'third'];
-/** The turn that decides has music of its own. */
-const tune = (): Tune | null => (phase === 'film' ? null : ashore() ? 'join' : phase === 'result' ? 'result' : match!.turn === 2 ? 'last' : OPENERS[(begun - 1) % OPENERS.length]);
+const opener = (): Tune => OPENERS[(begun - 1) % OPENERS.length];
+/** The turn that decides has music of its own, and so has the film, unless that is still on its way. */
+const tune = (): Tune | null => (phase === 'film' ? (sound.scored ? null : 'join') : ashore() ? 'join' : phase === 'result' ? 'result' : match!.turn === 2 ? 'last' : opener());
 
 let making = false;
 function join(dt: number): void {
@@ -648,7 +655,7 @@ function frame(dt: number): void {
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
   sound.music(tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
   if (ashore()) { join(dt); return; }
-  if (phase === 'film') { watch(dt); return; }
+  if (phase === 'film') { sound.soon(opener()); watch(dt); return; }
   if (!waits()) { since += dt; swim(dt); ui.tick(dt, nowOf()); }
   calm = either('go') ? 0 : calm + dt;
   sound.sea(envAt(hour()).night, phase === 'play' ? threat() : 0);
@@ -664,7 +671,8 @@ pressPrompts();
 ui.speaker(sound.muted);
 // The two on the title have an eye on whoever is there.
 addEventListener('pointermove', e => { if (phase === 'title') backdrop.point(e.clientX / u, e.clientY / u); });
-// A browser lets a page be heard only once somebody has pressed something.
+// A browser lets a page be heard only once somebody has pressed something, here or on the page they came from.
+sound.wake();
 for (const type of ['keydown', 'pointerup', 'touchend']) addEventListener(type, () => sound.wake());
 addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute(); });
 let last = performance.now();

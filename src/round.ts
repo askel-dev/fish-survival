@@ -1,7 +1,8 @@
 import './round.css';
-import { Countdown, FINAL, LAST, type Tick } from './countdown';
+import { Countdown, FINAL, LAST, glowAt, type Tick } from './countdown';
 import { arrow } from './devices';
 import { TURN, type Ending } from './duel';
+import { BAR, Bar, Edge, barWide } from './dusk';
 import { shining } from './glow';
 import { clamp, hash, lerp, smooth, TAU } from './grid';
 import { Jaw } from './jaw';
@@ -24,6 +25,7 @@ import { strength } from './touch';
  *
  * What it rests on: both players watch their own animal, so what is said to one of them is said there. What is for both,
  * the time and the count, lies big in the one dark bay of the arena, under whatever swims: a sun that sets, and a number.
+ * The time is on the page too (dusk.ts), so that nobody has to look for it.
  */
 
 export type Side = 'fish' | 'hunter';
@@ -203,8 +205,8 @@ export class RoundUi {
   private mark: number | null = null; private markOf: 1 | 2 = 1;
   private beatAt = -9; private count = 0;
   private readonly clock = new Countdown();
-  /** How much of the last beat is still to be seen, and how dark the edge is drawn. */
-  private pulse = 0; private dim = 0;
+  /** How much of the last beat is still to be seen. */
+  private pulse = 0;
   private rings: Rolling[] = [];
   private streaks: { x: number; y: number; born: number; gold?: boolean }[] = [];
   /** Those a bite has shaken out, on their way from the number back to where they are in the sea. */
@@ -214,7 +216,7 @@ export class RoundUi {
   private jawsWere = 0; private snap = 0;
   private now!: Now;
   private readonly root = el('round');
-  private readonly edge = el('edge'); private readonly hurt = el('hurt');
+  private readonly edge = new Edge(); private readonly bar = new Bar(); private readonly hurt = el('hurt');
   private readonly field = el('field'); private readonly veil = el('dark'); private readonly news = el('news');
   private readonly jawCanvas = cover('jaw'); private readonly jaw = new Jaw(this.jawCanvas);
   /** The jaws between two screens, over everything, and what is to be done behind them. */
@@ -240,7 +242,7 @@ export class RoundUi {
 
   constructor(parent: HTMLElement) {
     this.field.append(this.pop, this.cancel);
-    this.root.append(this.edge, this.hurt, this.field, this.veil, this.jawCanvas, this.news, this.speak, this.gulpCanvas);
+    this.root.append(this.edge.el, this.hurt, this.bar.el, this.field, this.veil, this.jawCanvas, this.news, this.speak, this.gulpCanvas);
     // A clicked button would keep the focus, and the players' own keys would press it.
     this.root.addEventListener('mousedown', e => e.preventDefault());
     parent.append(this.root);
@@ -252,6 +254,8 @@ export class RoundUi {
   fit(page: Page): void {
     this.page = page;
     this.jaw.fit(Math.ceil(page.w / page.u), Math.ceil(page.h / page.u), page.u);
+    this.edge.fit(Math.ceil(page.w / page.u), Math.ceil(page.h / page.u), page.u);
+    this.bar.fit(page.w / page.u, page.u);
     if (this.size) this.grow(...this.size);
   }
 
@@ -308,12 +312,12 @@ export class RoundUi {
     this.phase = 'none'; this.size = null;
     this.rivalry.close();
     this.root.classList.remove('stopped', 'calm');
-    this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = true;
+    this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = this.bar.el.hidden = true;
     this.news.className = 'news'; this.news.replaceChildren();
     for (const c of this.root.querySelectorAll('.jaw.half, .flying')) c.remove();
     this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.clock.reset(); this.pulse = this.jawsWere = this.snap = this.hurts = 0;
     for (const a of this.hurt.getAnimations()) a.cancel();
-    this.darken(0);
+    this.edge.draw(0, 0);
   }
   private after(s: number, what: () => void): void { this.later.push({ at: this.t + s, do: what }); }
 
@@ -322,7 +326,7 @@ export class RoundUi {
    * from the other animal first. `mark` is the count to beat, and whose it was.
    */
   meet(fish: Holder, hunter: Holder, swapped = false, mark: { n: number; of: 1 | 2 } | null = null): void {
-    this.phase = 'meet'; this.met = this.t;
+    this.phase = 'meet'; this.met = this.t; this.bar.el.hidden = false;
     this.mark = mark?.n ?? null; this.markOf = mark?.of ?? 1;
     if (!mark) this.level = 1;
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
@@ -440,7 +444,7 @@ export class RoundUi {
   private tell(how: Ending, of: 1 | 2, count: number): void {
     const night = how !== 'caught', won = how === 'won';
     // The number leaves the sea for whatever holds it now.
-    this.pop.hidden = true; this.shown = false; this.size = null;
+    this.pop.hidden = this.bar.el.hidden = true; this.shown = false; this.size = null;
     this.root.classList.remove('calm');
     this.veil.hidden = this.news.hidden = false;
     this.news.style.removeProperty('--u');
@@ -593,8 +597,8 @@ export class RoundUi {
       if (n > FINAL) glyph(n - FINAL, FINALE.tall);
       this.onbeat(beat);
     }
-    this.edge.classList.toggle('final', now.left <= FINAL);
-    this.darken(counts ? lerp(.3, 1, 1 - now.left / LAST) * (still.matches ? .7 : .45 + .55 * this.pulse) : 0);
+    this.edge.draw(this.phase === 'play' ? glowAt(now.left, still.matches) : 0, now.left);
+    this.bar.draw(now.left, still.matches ? 0 : this.pulse, still.matches ? 0 : t);
     this.snap = this.jawsWere > .5 && now.jaws < .5 ? .3 : Math.max(0, this.snap - dt);
     this.jawsWere = now.jaws;
     this.place(dt);
@@ -656,15 +660,12 @@ export class RoundUi {
       s.token.style.setProperty('--dive', `${snap(px - tx)}px ${snap(py - ty)}px`);
       s.ring.style.transform = beside ? `translate(${snap(bx + (left ? -out : out))}px, ${snap(clamp(by, 30 * u, h - 30 * u))}px)` : `translate(${snap(bx)}px, ${snap(by)}px)`;
     }
+    // Whoever swims under the bar is seen through it.
+    const wide = (barWide(w / u) / 2 + 8) * u;
+    this.bar.el.classList.toggle('over', [now.fish, now.hunter].some(b => { const [x, y] = at(b.x, b.y), r = b.length * .5 * scale; return Math.abs(x - w / 2) < wide + r && y - r < (BAR + 6) * u; }));
     // What it has lost is said where it lost it.
     const spot = this.robbed && this.hurts ? this.robbed : { x: now.fish.x, y: now.fish.y - 18.5 - (now.fish.half ?? 5.5) }, [x, y] = at(spot.x, spot.y);
     this.pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-  }
-
-  /** The edge of the page, `by` of it from 0 to 1: the middle, where they swim, stays clear. */
-  private darken(by: number): void {
-    const dim = Math.round(by * 24) / 24;
-    if (dim !== this.dim) { this.dim = dim; this.edge.style.opacity = String(dim); }
   }
 
   /** In the water, before anything that swims. */
