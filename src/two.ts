@@ -13,7 +13,7 @@ import { Gaze } from './gaze';
 import { FINAL, hurryAt } from './countdown';
 import { clamp, lerp } from './grid';
 import { warmTerrain } from './ground';
-import { Tear, laneGlows, ripples } from './lane';
+import { Shards, Tear, laneGlows, ripples, type Lane } from './lane';
 import { Lens, glitter } from './lens';
 import { envAt } from './light';
 import { COLOURS, Lobby, goOn } from './lobby';
@@ -279,6 +279,7 @@ function open(swapped: boolean): void {
   met = flash = 0;
   balloon.clear();
   dazed.clear();
+  shards.clear();
   seats.settle();
   ui.tick(0, nowOf());
   introduce(swapped);
@@ -447,7 +448,7 @@ function tell(e: DuelEvent): void {
   // It crunches as it is caught, and is felt and counted once it is down.
   if (e.kind === 'mouthful') { sound.eat(e.size, duel.fish.length, pan); feel('fish', 'eat', 1, ahead(duel.fish), 1); return; }
   if (e.kind === 'gulp') { balloon.glad(); sound.gulp(duel.fish.length, pan); feel('fish', 'meal', 1, ahead(duel.fish)); ui.eat(e.x, e.y, duel.eaten, e.n); return; }
-  if (e.kind === 'dazzled') { gaze.shake(); feel('hunter', 'dazzled', e.broke ? 1 : .55); sound.dazzled(e.broke, pan); return; }
+  if (e.kind === 'dazzled') { gaze.shake(); shards.add(duel.hunter, duel.fish.length, e.broke ? aimed : null); feel('hunter', 'dazzled', e.broke ? 1 : .55); sound.dazzled(e.broke, pan); return; }
   if (e.kind === 'twitch') { feel('hunter', 'tired'); sound.tired(pan); return; }
   if (e.kind === 'spit') { sound.spit(duel.fish.length, pan); return; }
   if (e.kind === 'snap') { feel('hunter', 'strike'); sound.eat(duel.fish.length, duel.hunter.length, pan); return; }
@@ -579,6 +580,9 @@ function swim(dt: number): void {
 const calmer = matchMedia('(prefers-reduced-motion: reduce)');
 /** The white water a lunge leaves, and foam thrown up behind a dash. */
 const tear = new Tear();
+/** The outline the hammerhead last aimed along, and what is left of those that the light broke. */
+let aimed: Lane | null = null;
+const shards = new Shards();
 /** What a lunge into a wall does to whoever made it, and to the wall. */
 const dazed = new Dazed();
 const gaze = new Gaze();
@@ -597,6 +601,8 @@ function stir(dt: number): void {
   tear.tick(dt, hunter.bursting ? hunter : undefined);
   dazed.tick(dt);
   lens.tick(dt);
+  shards.tick(dt);
+  aimed = match!.duel.lane;
   // A bite is no miss: they go after what it lets go of.
   gaze.tick(dt, { x: hunter.x, y: hunter.y, h: hunter.heading }, s, match!.duel.blind ? 'dazzled' : lunges ? 'set' : hunter.stage === 'spent' && !s.whizzing ? 'missed' : 'calm', hunter.jaws);
   if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
@@ -604,7 +610,7 @@ function stir(dt: number): void {
 function draw(): void {
   const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [], sweep = lens.shown(duel.beam);
   document.documentElement.classList.toggle('night', env.night > .5);
-  const charge = h.ready && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
+  const charge = h.ready && !duel.blind && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
   const shark = { x: h.x, y: h.y, h: h.heading + (calmer.matches ? 0 : gaze.wag), ...lies(h), deep: Math.round(lerp(Math.min(9, h.deep), 120, sunk)), charge };
   const { lane } = duel;
   if (env.night > .3) {
@@ -632,6 +638,7 @@ function draw(): void {
       if (sweep && !sunk) glitter(v, shoals.schools, sweep.a, p => p.above.len < f.length, t, calmer.matches);
       if (lane) ripples(v, lane, calmer.matches);
       if (lane?.wall) thud(v, lane.wall);
+      shards.draw(v, calmer.matches);
       tear.draw(v);
       if (!sunk) balloon.surface(v, calmer.matches);
       // Wherever it is, until it is down: in the jaws too, so the hammerhead sees who has it.
@@ -643,7 +650,7 @@ function draw(): void {
       }
     },
     over(v) {
-      if (!sunk) { dazed.face(v, h); dazed.stars(v, h, t, calmer.matches); }
+      if (!sunk) { gaze.glare(v, shark, calmer.matches); dazed.face(v, h); dazed.stars(v, h, t, calmer.matches); }
       ui.over({ under() {}, over: (x, y, c) => v.foam(x, y, c) });
       // Its jaws open over its head.
       if (h.jaws > .02 && !h.wall && !sunk) gaze.draw(v, shark, calmer.matches, true);

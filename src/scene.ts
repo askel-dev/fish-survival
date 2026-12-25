@@ -9,7 +9,7 @@ import * as life from './nature-reef';
 import { MORE_CLEAR, more, sunkAt } from './scene-more';
 import type { Bed } from './scene-more';
 import type { Lamp, Thing } from './things';
-import { cottage, dinghy, jetty } from './light-scenery';
+import { cottage, dinghy, jetty, path } from './light-scenery';
 interface Foot { x0: number; y0: number; x1: number; y1: number }
 const things: Thing[] = [], beds: Bed[] = [];
 export const lamps: Lamp[] = [];
@@ -38,14 +38,12 @@ const grow = (s: Sprite, x: number, y: number, extra: Partial<Thing> = {}): void
 /** What lies flat on the ground: whatever stands on it is drawn over it, so it is sorted by its back edge, `deep` pixels up from its front one. */
 const lying = (deep: number): Partial<Thing> => ({ over: -deep });
 
-/**
- * Rocks in the sea round the lighthouse: where, how wide, and which. Each touches the shore, or stands so far off it and any
- * other that a hammerhead gets by: at least 45 pixels. In a gap narrower than that both animals get stuck.
- */
+/** Boulders on the lighthouse's shore: where, how wide, and which. All of them lie on land: there is nothing in the water round it to swim into. */
 const LIGHT_ROCKS: readonly (readonly [x: number, y: number, w: number, k: number])[] = [
-  [1836, 1160, 26, 2], [1832, 1190, 18, 5], [1812, 1217, 20, 7], [1687, 1202, 24, 4], [1682, 1160, 15, 6], [1702, 1134, 20, 8],
-  [1902, 1112, 22, 3], [1612, 1098, 20, 1],
+  [1823, 1150, 22, 2], [1826, 1176, 13, 5], [1814, 1217, 18, 7], [1698, 1160, 16, 4], [1704, 1141, 12, 6], [1786, 1232, 12, 8],
 ];
+/** The way from its door past the cottage to the jetty. */
+const LIGHT_PATH = [[1762, 1225], [1742, 1220], [1712, 1207], [1718, 1222], [1724, 1238]] as const;
 
 /* ------------------------------------------------------------------ by hand */
 const far = (x: number, y: number, [px, py]: Pt, r: number): boolean => (x - px) ** 2 + ((y - py) * 1.3) ** 2 > r * r;
@@ -55,12 +53,13 @@ function setDown(): void {
   stand(nature.willow(), ...at.willow, { tall: true, sway: 1.6 });
   // The islets.
   stand(built.lighthouse(), ...at.lighthouse, { tall: true, mirror: true });
-  lamps.push({ x: at.lighthouse[0], y: at.lighthouse[1] - 66, r: 40 }, { x: at.lighthouse[0], y: at.lighthouse[1], r: 60 });
-  stand(cottage(), 1722, 1196, { mirror: false });
-  lamps.push({ x: 1722, y: 1196, r: 34 });
-  stand(jetty(), 1738, 1228, { over: -40, noShadow: true });
-  stand(dinghy(), 1757, 1252, { rides: 1.3, noShadow: true });
-  for (const [x, y, w, k] of LIGHT_ROCKS) { stand(nature.rock(k, w, 'sea'), x, y, { mirror: true }); block(x, y, w * .8, w * .4); }
+  lamps.push({ x: at.lighthouse[0], y: at.lighthouse[1] - built.GLASS, r: 40 }, { x: at.lighthouse[0], y: at.lighthouse[1], r: 60 });
+  stand(path(80, 60, LIGHT_PATH.map(([x, y]) => [x - 1700, y - 1190] as const)), 1700, 1190, { over: -60, noShadow: true });
+  stand(cottage(), 1712, 1200, { mirror: false });
+  lamps.push({ x: 1712, y: 1200, r: 34 });
+  stand(jetty(), 1726, 1238, { over: -46, noShadow: true });
+  stand(dinghy(), 1748, 1262, { rides: 1.3, noShadow: true });
+  for (const [x, y, w, k] of LIGHT_ROCKS) stand(nature.rock(k, w, 'land'), x, y);
   stand(nature.pine(9, 1.1), ...at.lonePine, { tall: true, sway: 2 });
   for (const [x, y, k] of [[1794, 500, 1], [1822, 482, 2], [1778, 484, 4]] as const) stand(life.palm(k), x, y, { tall: true, sway: 1.8, bare: true });
 }

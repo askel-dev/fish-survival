@@ -21,6 +21,9 @@ const BLINKS = 4.3, BLINK = .11;
 /** Seconds they stay shut once the light has gone, those a shake of the head takes, how often it goes to and fro meanwhile, and how far, in radians. */
 const DAZZLED = .25, SHAKES = .42, TOS = 3, FAR = .17;
 
+/** Rays round each eye while the light is in them: how far off they begin, how long the least of them is, how much more every other has, and how fast they flicker. */
+const RAYS = { from: 7, least: 5, more: 5, beats: 6 } as const;
+
 export class Gaze {
   /** Where they look, up to 1 each way, and how far the lids are down. */
   x = 0; y = 0; lid = .34;
@@ -50,14 +53,36 @@ export class Gaze {
     this.back = clamp(jaws);
   }
 
+  /** Where one of them is, from its middle: on its head, wherever that has swung to, as `sharkFragment` bends it. */
+  private eye({ h, beat, bend }: Hammerhead, side: number): [number, number] {
+    const { long, squash } = SHARK, c = Math.cos(h), q = Math.sin(h);
+    const a = long - 5 - this.back * 6, u = a / long, w = clamp((.55 - u) / 1.9), off = Math.sin(beat + u * 2.5) * w * w * 9 - bend * (u - .3) ** 2 * 7;
+    const across = side * (13.5 + this.back) + off;
+    return [Math.round(a * c - across * q), Math.round((a * q + across * c) * squash)];
+  }
+  /** The glare in them, for as long as they are squeezed shut: rays all round each, by turns long and short. `still` holds those. */
+  glare(v: Painter, s: Hammerhead, still = false): void {
+    if (!this.shut) return;
+    const beat = still ? 0 : Math.floor(this.t * RAYS.beats) % 2;
+    for (const side of [-1, 1]) {
+      const [X, Y] = this.eye(s, side);
+      for (let k = 0; k < 8; k++) {
+        const dx = Math.round(Math.cos(k * Math.PI / 4)), dy = Math.round(Math.sin(k * Math.PI / 4)), slant = dx && dy ? .71 : 1, long = RAYS.least + ((k + beat) % 2 ? RAYS.more : 0);
+        for (let d = Math.round(RAYS.from * slant); d < (RAYS.from + long) * slant; d++) {
+          const px = Math.round(s.x) + X + dx * d, py = Math.round(s.y) + Y + dy * d, tip = d >= (RAYS.from + long) * slant - 2;
+          v.foam(px, py, tip ? RAY : FLASH);
+          if (!tip) v.foam(px + (dy ? 1 : 0), py + (dy ? 0 : 1), RAY);
+        }
+      }
+    }
+  }
+
   /** Draws them. They shine after dark, as its jaws do, but less of that comes up the deeper it is. `still` is for whoever wants less motion: they don't go round. `over` puts them over the jaws, while those are open. */
   draw(v: Painter, s: Hammerhead, still = false, over = false): void {
     if (!v.sees(s.x, s.y, SHARK.reach + 4)) return;
-    const { long, squash } = SHARK, { x, y, h, beat, bend, deep, gold } = s, r = 4.25 + this.big * .85, out = Math.ceil(r + 1), c = Math.cos(h), q = Math.sin(h), lid = (gold ? GOLD_BACK : BACK)[3];
-    // On its head, wherever that has swung to: as `sharkFragment` bends it.
-    const a = long - 5 - this.back * 6, u = a / long, w = clamp((.55 - u) / 1.9), off = Math.sin(beat + u * 2.5) * w * w * 9 - bend * (u - .3) ** 2 * 7;
+    const { x, y, h, deep, gold } = s, r = 4.25 + this.big * .85, out = Math.ceil(r + 1), c = Math.cos(h), q = Math.sin(h), lid = (gold ? GOLD_BACK : BACK)[3];
     for (const side of [-1, 1]) {
-      const across = side * (13.5 + this.back) + off, X = Math.round(a * c - across * q), Y = Math.round((a * q + across * c) * squash);
+      const [X, Y] = this.eye(s, side);
       const turn = still ? 0 : this.dizzy * side, room = r - 2.6, lx = Math.round((this.x * Math.cos(turn) - this.y * Math.sin(turn)) * room), ly = Math.round((this.x * Math.sin(turn) + this.y * Math.cos(turn)) * room);
       for (let j = -out; j <= out; j++) for (let i = -out; i <= out; i++) {
         const d = Math.hypot(i, j);
@@ -73,3 +98,4 @@ export class Gaze {
   }
 }
 const BALL = ink('#fff0c0'), SHADE = ink('#dcb87c'), IRIS = ink('#ffab1f'), PUPIL = ink('#120c1c'), GLINT = P.foam[2];
+const FLASH = lit(P.foam[2]), RAY = lit(P.gold[4]);

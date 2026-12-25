@@ -131,7 +131,28 @@ export async function testSweep(load) {
     assert.ok(tight / n < loose / n, 'they don’t close up');
   }
 
-  // Bots, always the same ones: the sea takes its chances from a list of its own meanwhile. Over 192 turns they stood still 2.2% of the time, 1.4% with no rocks there, and with rocks a little way off the shore 9%.
+  // Nothing to get stuck on: whoever swims into the shore at a slant goes on along it. Before they felt which way it lies, two in three stopped dead.
+  {
+    const d = new Duel(31, light);
+    for (const s of [d.hunter, d.fish]) {
+      let tries = 0, stuck = 0;
+      for (let k = 0; k < 72; k++) {
+        const round = k / 72 * TAU, x = 1762 + Math.cos(round) * 130, y = 1177 + Math.sin(round) * 112;
+        if (!s.fits(x, y)) continue;
+        for (const slant of [-1, -.7, .7, 1]) {
+          const way = Math.atan2(-Math.sin(round) * 112, -Math.cos(round) * 130);
+          let sx = x, sy = y;
+          while (s.fits(sx + Math.cos(way), sy + Math.sin(way))) { sx += Math.cos(way); sy += Math.sin(way); }
+          s.x = sx; s.y = sy; s.heading = way + slant; s.vx = s.vy = 0;
+          for (let i = 0; i < 60; i++) s.tick(dt, { x: Math.cos(way + slant), y: Math.sin(way + slant), fast: false });
+          tries++; stuck += Math.hypot(s.x - sx, s.y - sy) < 14;
+        }
+      }
+      assert.ok(tries > 150 && stuck < tries * .1, `the ${s === d.fish ? 'fish' : 'hammerhead'} sticks to the shore ${stuck} times in ${tries}`);
+    }
+  }
+
+  // Bots, always the same ones: the sea takes its chances from a list of its own meanwhile.
   const chance = Math.random;
   let seed = 21;
   Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -146,7 +167,7 @@ export async function testSweep(load) {
         d.tick(dt, fish, hunter);
         sum.looks++; sum.blind += d.blind;
         for (const e of d.events) { if (e.kind === 'eat') { sum.caught++; sum.lit += lightAt(d.beam, e.x, e.y) > 0; } if (e.kind === 'spilt') sum.bites++; }
-        // Whoever has hardly moved since the last look may be stuck behind a rock.
+        // Whoever has hardly moved since the last look may be stuck.
         if (i % 90) continue;
         const now = [d.fish, d.hunter].map(s => [s.x, s.y]);
         if (was) now.forEach(([x, y], k) => { sum.checks++; sum.still += Math.hypot(x - was[k][0], y - was[k][1]) < 6; });

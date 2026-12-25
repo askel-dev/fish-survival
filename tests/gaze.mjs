@@ -41,6 +41,19 @@ export async function testGaze(load) {
     for (let i = 0; i < 40; i++) g.tick(dt, at, { x: 90, y: 0 }, 'calm');
     assert.ok(g.lid < .3 && Math.abs(g.big) < .05, 'they never opened');
   }
+  // The light glares in both for as long, and otherwise there is nothing of it. Held still, it doesn't flicker.
+  {
+    const shark = { x: 100, y: 100, h: 0, beat: 0, bend: 0, deep: 9 }, seen = (g, still) => { const dots = []; g.glare({ foam: (x, y) => dots.push(`${x},${y}`) }, shark, still); return dots; };
+    const g = after(.5, null, 'calm');
+    assert.equal(seen(g).length, 0, 'it is dazzled by nothing');
+    const looks = [new Set(), new Set()];
+    for (let i = 0; i < 60; i++) { g.tick(dt, at, null, 'dazzled'); [false, true].forEach((still, k) => looks[k].add(seen(g, still).join(' '))); }
+    assert.ok(looks[0].size === 2 && looks[1].size === 1 && !looks[1].has(''), 'it doesn’t glare');
+    const dots = seen(g).map(d => +d.split(',')[1]);
+    assert.ok(dots.some(y => y < 88) && dots.some(y => y > 112), 'it glares in one eye');
+    for (let i = 0; i < 30; i++) g.tick(dt, at, null, 'calm');
+    assert.equal(seen(g).length, 0, 'it goes on glaring');
+  }
   // It shakes its head to both sides, less and less, and holds it still again.
   {
     const g = after(.5, null, 'dazzled'), wags = [];
