@@ -41,7 +41,8 @@ export async function testDuel(load) {
 
   // It is told once that a hunter has its bubble back, and once that a fish has air again. Nothing but time brings either.
   d = new Duel(); d.hunter.air = 0; d.fish.air = .5;
-  const airs = run(d, hammerhead.refill + 2, idle, i => (i > 240 && i < 300 ? { ...idle, fast: i % 2 === 0 } : idle)).filter(e => e.kind === 'air' || e.who === 'hunter');
+  const vain = hammerhead.refill * .75 / dt;
+  const airs = run(d, hammerhead.refill + 2, idle, i => (i > vain && i < vain + 30 ? { ...idle, fast: i % 2 === 0 } : idle)).filter(e => e.kind === 'air' || e.who === 'hunter');
   assert.deepEqual([...new Set(airs.map(e => `${e.who} ${e.kind}`))], ['fish air', 'hunter tired', 'hunter air'], 'a press in vain was not answered');
   assert.equal(airs.filter(e => e.kind === 'air').length, 2);
   near(airs[0].at, orange.refill / 2, 'air for the fish'); near(airs.at(-1).at, hammerhead.refill, 'the bubble of the hunter');
@@ -100,7 +101,8 @@ export async function testDuel(load) {
   near(noon - d.left, 1, 'sun a bite takes');
   assert.ok(Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y) < 60, 'a bite put them back at their starts');
   // The hunter chews, slow, and its bubble is as long in coming back as after a miss.
-  assert.ok(d.hunter.stage === 'spent' && d.hunter.bubbles < .1, 'the hunter did not chew');
+  assert.equal(d.hunter.stage, 'spent', 'the hunter did not chew');
+  near(d.hunter.bubbles * hammerhead.refill, 1 - bite.find(e => e.kind === 'bitten').at, 'the bubble since the bite');
   const wait = run(d, hammerhead.refill, idle, idle).find(e => e.kind === 'air' && e.who === 'hunter');
   near(wait.at + 1 - bite.find(e => e.kind === 'bitten').at, hammerhead.refill, 'the bubble after a bite');
 

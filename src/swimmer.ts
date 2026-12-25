@@ -53,7 +53,7 @@ export const KINDS = {
   },
   hammerhead: {
     length: 58, cruise: 62, glide: .14, turn: [4, 2.8], nimble: 10, keen: 7, gather: 3, coast: 1.7, grip: 8,
-    burst: { speed: 250, lasts: .55, turn: Math.PI / 4 / .55 }, warns: .45, curls: 5.2, spent: .5, bubbles: 1, refill: 8,
+    burst: { speed: 250, lasts: .55, turn: Math.PI / 4 / .55 }, warns: .45, curls: 5.2, spent: .5, bubbles: 1, refill: 4,
     least: 22, room: 16, margin: 18, keeps: 18, tail: [2, 6],
   },
 } as const satisfies Record<string, Kind>;

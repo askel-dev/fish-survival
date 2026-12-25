@@ -84,7 +84,7 @@ export async function testBonk(load) {
     let secs = 0;
     while (h.stage === 'dazed') { d.tick(dt, idle, idle); secs += dt; }
     const { heading } = h, air = h.bubbles, from = [h.x, h.y];
-    assert.ok(air > .2 && air < .45, `${air.toFixed(2)} of a bubble`);
+    assert.ok(Math.abs(air - DAZED / hammerhead.refill) < .03, `${air.toFixed(2)} of a bubble`);
     for (let i = 0; i < 30; i++) d.tick(dt, idle, along(heading + 1));
     assert.ok(h.heading > heading + .4 && Math.hypot(h.x - from[0], h.y - from[1]) > 8, 'slow to answer');
     h.air = 1; d.tick(dt, idle, { ...idle, fast: true });
