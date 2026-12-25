@@ -478,6 +478,9 @@ export class Sound {
 
   join(): void { this.play('join', { front: true }); }
   ready(): void { this.play('ready', { front: true }); }
+  botLevel(level: 1 | 2 | 3): void {
+    this.play('join', { front: true, rate: [0.85, 1.05, 1.3][level - 1], loud: [0.55, 0.72, 0.88][level - 1] });
+  }
   /** Feedback while typing the room code: climbing pop on add, soft low pop on delete, brief dud on invalid submit. */
   typeKey(kind: 'add' | 'del' | 'no', len: number): void {
     if (kind === 'no') { this.play('tired', { front: true, rate: 1.1, loud: .35, most: .18 }); return; }

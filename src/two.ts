@@ -1,3 +1,5 @@
+import { dodge, playerBox } from './quip';
+import { SHARK } from './shark-above';
 import { Announcer } from './announcer';
 import { Backdrop, HERE } from './backdrop';
 import { GRIPS, LIGHTS, SLACK, airGrip, chargeGrip } from './dualsense';
@@ -341,7 +343,7 @@ function begin(): void {
   const start = lobby.start!, { players } = lobby, all = seats.all;
   const hold = (n: 1 | 2): Hands => {
     const { seat } = players.find(p => p.n === n)!;
-    if (seat === 'bot') return { n, seat, kind: 'bot', brand: 'xbox' };
+    if (seat === 'bot') return { n, seat, kind: 'bot', brand: 'xbox', botLevel: lobby.botLevel };
     const { kind, brand } = all.find(s => s.id === seat)!;
     return { n, seat, kind, brand };
   };
@@ -429,7 +431,8 @@ function open(swapped: boolean): void {
   highlights.turn(swapped);
   announcer.reset();
   go('meet');
-  bot = !online && hands.some(h => h.kind === 'bot') ? new Bot() : null;
+  const botHand = hands.find(h => h.kind === 'bot');
+  bot = !online && botHand ? new Bot(botHand.botLevel ?? 2, begun * 31 + (swapped ? 17 : 1)) : null;
   met = flash = 0;
   localMeetSent = false;
   balloon.clear();
@@ -457,7 +460,7 @@ function on(): void {
       return;
     }
     const keys = seats.all.filter(s => hands.some(h => h.seat === s.id)).map(goOn);
-    if (highlights.open(keys)) { seats.still(); go('reel'); }
+    if (highlights.open(keys)) { seats.still(); sound.drum(); go('reel'); }
     else results();
     return;
   }
@@ -491,20 +494,23 @@ const back = (): void => turnTo(() => {
   ui.clear();
   ui.connection(null);
   seats.clear();
-  resize();
+  // The menus have a size of their own, which `resize` goes by the phase for.
   if (wasOnline && !lost) {
     if (wasOnline.transport.role === 'host') {
       wasOnline.resetLobbyAfterMatch();
       wasOnline.sendPhase({ phase: 'lobby' });
     }
     go('online-lobby');
+    resize();
     onlineLobby.open(wasOnline.transport.role);
   } else if (wasOnline) {
     closeOnline();
     go('modes');
+    resize();
     modes.open('online');
   } else {
     go('lobby');
+    resize();
     lobby.open();
   }
 });
@@ -1059,7 +1065,8 @@ function stir(dt: number): void {
   gaze.tick(dt, { x: hunter.x, y: hunter.y, h: hunter.heading }, s, match!.duel.blind ? 'dazzled' : lunges ? 'set' : hunter.stage === 'spent' && !s.whizzing ? 'missed' : 'calm', hunter.jaws);
   if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
 }
-function draw(): void {
+/** `bare`: without the numbers and the rings in the sea, for the replay. */
+function draw(bare = false): void {
   const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [], sweep = duel.beam ?? undefined;
   document.documentElement.classList.toggle('night', env.night > .5);
   const charge = h.ready && !duel.blind && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
@@ -1071,10 +1078,11 @@ function draw(): void {
     if (lane) laneGlows(glows, lane);
   }
   const jolt = calmer.matches ? 0 : shake;
+  const x = corner.x + Math.round(Math.sin(t * 71) * jolt), y = corner.y + Math.round(Math.cos(t * 83) * jolt * .7);
   view.paint({
-    x: corner.x + Math.round(Math.sin(t * 71) * jolt), y: corner.y + Math.round(Math.cos(t * 83) * jolt * .7), t, env, glows, reefFade: .18, sweep,
+    x, y, t, env, glows, reefFade: .18, sweep,
     under(v) {
-      ui.under({ under: (x, y, c, deep) => v.under(x, y, c, deep), over() {} });
+      if (!bare) ui.under({ under: (x, y, c, deep) => v.under(x, y, c, deep), over() {} });
       shoals.draw(v, 0, duel.gold);
       bubbles(v, t, false);
       if (sunk < 1) {
@@ -1103,11 +1111,21 @@ function draw(): void {
     },
     over(v) {
       if (!sunk) { gaze.glare(v, shark, calmer.matches); dazed.face(v, h); dazed.stars(v, h, t, calmer.matches); }
-      ui.over({ under() {}, over: (x, y, c) => v.foam(x, y, c) });
+      ui.over({ under() {}, over: (x, y, c) => v.foam(x, y, c) }, bare);
       // Its jaws open over its head.
       if (h.jaws > .02 && !h.wall && !sunk) gaze.draw(v, shark, calmer.matches, true);
     },
   });
+  const live = announcer.tag.parentNode === document.body && announcer.tag.firstChild;
+  if (bare || live || ui.toll.firstChild) {
+    const camera = { x, y, w: view.w, h: view.h };
+    const players = [playerBox(f, balloon.radius, camera), playerBox(h, SHARK.reach, camera)];
+    if (bare) highlights.capture(canvas, view.w, players);
+    else {
+      const toll = dodge(ui.toll, players);
+      if (live) dodge(announcer.tag, players, toll);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ the loop */
@@ -1161,7 +1179,7 @@ function join(dt: number): void {
   if (phase === 'lobby' && !lobby.players.length) modes.controls();
   if (phase === 'online-lobby') modes.controls();
   for (const { what } of lobby.events) {
-    if (what === 'join') sound.join(); else if (what === 'ready') sound.ready();
+    if (what === 'join') sound.join(); else if (what === 'ready') sound.ready(); else if (what === 'tune') sound.botLevel(lobby.botLevel);
   }
   sound.sea(0, 0);
   const stands = phase === 'modes' ? [] : phase === 'online-lobby' ? onlineLobby.stands : lobby.stands;
@@ -1186,26 +1204,29 @@ function frame(dt: number): void {
   handleOnlineIncoming();
   shake = Math.max(0, shake - dt * 16); scare = Math.max(0, scare - dt / SCARES);
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
-  sound.music(phase === 'reel' && highlights.credits ? null : tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
+  sound.music(tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
   if (ashore()) { ui.connection(null); join(dt); return; }
   ui.connection(online ? online.quality : null);
   if (phase === 'film') { sound.soon(opener()); watch(dt); return; }
   if (phase === 'reel') {
     since += dt;
-    if (either('go') || either('back') || seats.paused || highlights.tick(since, sound, calmer.matches)) {
+    if (either('go') || either('back') || seats.paused || highlights.tick(since, calmer.matches, (kind, on) => announcer.replay(kind, on))) {
       highlights.close();
+      announcer.clear();
       calm = 0;
       results();
       draw();
     }
     return;
   }
-  const playing = phase === 'play';
+  // A bite makes time crawl. The replay is slow by itself, so it goes by the game's.
+  const recording = !online && !paused && (phase === 'play' || phase === 'over'), lived = phase === 'play' ? dt - Math.min(crawl, dt) * (1 - CRAWLS) : dt;
   if (!waits()) { since += dt; swim(dt); ui.tick(dt, nowOf()); }
   calm = either('go') ? 0 : calm + dt;
   sound.sea(envAt(hour()).night, phase === 'play' ? threat() : 0);
+  // The page only ever shows what was drawn last.
+  if (recording && highlights.due(lived, phase !== 'play')) draw(true);
   draw();
-  if (playing && !paused && !online) highlights.capture(canvas, dt, phase === 'over');
 }
 
 resize();

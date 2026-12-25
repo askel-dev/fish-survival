@@ -1,4 +1,4 @@
-import { ASIDE, lay, quip, unit, type Mood } from './quip';
+import { ASIDE, lay, quip, resetPlacement, unit, type Mood } from './quip';
 import type { Jab } from './rivalry';
 
 const calls = {
@@ -7,9 +7,10 @@ const calls = {
   spree: ['Relax.', 'Save some.', 'Feeding frenzy!', 'Still hungry?', 'No crumbs.', 'Pace yourself.', 'Chew first.', 'Family size!', 'Domination!!', 'Unstoppable!'],
   gulp: ['Payday!', 'Solid gold.', 'Jackpot!', 'Fancy.', 'Big spender.', 'Worth it.', 'Rich taste.', 'Cha-ching!', 'Money talks.'],
   spill: ['Refund.', 'Catch and release.', 'Lunch is cancelled.', 'Spill the beans.', 'Free samples!', 'Check, please.', 'To go!', 'Party platter!', 'Easy come, easy go.', 'Clean up, aisle sea.'],
+  beaten: ['Payday!', 'Too slow!', 'No crumbs.', 'Denied!', 'Worth it.', 'Nailed it.'],
   tiny: ['Real brave.', 'Bite size.', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Was that necessary?', 'A whole crumb!', 'Picking on plankton?', 'Monster!', 'Too easy.'],
 };
-type Moment = keyof typeof calls;
+export type Moment = keyof typeof calls;
 /** What he says between two matches: mostly lines from above that mean something else there, and how they look. */
 export const JABS: Readonly<Record<Jab, { readonly mood: Mood; readonly lines: readonly string[] }>> = {
   close: { mood: 'miss', lines: ['So close.', 'By a fin!', 'Just missed it.'] },
@@ -25,7 +26,7 @@ export const JABS: Readonly<Record<Jab, { readonly mood: Mood; readonly lines: r
 type Point = { x: number; y: number };
 /** Art pixels a line may be wide before it breaks in two. */
 const ROOM = 145;
-const chance = { miss: .28, bonk: .45, spree: .8, gulp: .75, spill: .65, tiny: .05 };
+const chance = { miss: .28, bonk: .45, spree: .8, gulp: .75, spill: .65, tiny: .05, beaten: 0 };
 
 /** Keep the decks across lives and role swaps. Only time spent playing counts. */
 export class Commentary {
@@ -47,7 +48,7 @@ export class Commentary {
     this.now += dt;
   }
 
-  meal(size: number, length: number): Moment | undefined {
+  meal(size: number, length: number): Mood | undefined {
     this.bites = this.bites.filter(t => this.now - t <= 3);
     this.bites.push(this.now);
     if (this.bites.length === 5) { this.bites.length = 0; return 'spree'; }
@@ -59,6 +60,8 @@ export class Commentary {
     this.wait = 13 + this.random() * 7;
     return this.draw(kind, calls[kind]);
   }
+  /** So he does about what is shown again. */
+  again(kind: Moment): string { return this.draw(kind, calls[kind]); }
   /** Between two matches he always has something to say. */
   jab(kind: Jab): string { return this.draw(kind, JABS[kind].lines); }
 
@@ -91,7 +94,7 @@ export class Announcer extends Commentary {
   override reset(): void { super.reset(); this.clear(); }
 
   /** Where it happened, but clear of `other`, which was there first. */
-  react(kind: Moment | undefined, at: Point, camera: Point & { w: number; h: number }, other?: HTMLElement): void {
+  react(kind: Mood | undefined, at: Point, camera: Point & { w: number; h: number }, other?: HTMLElement): void {
     if (!kind) return;
     const line = this.pick(kind);
     if (!line) return;
@@ -107,13 +110,19 @@ export class Announcer extends Commentary {
 
   /** In a row of its own on the board (rivalry.ts), as large as the rest of that. */
   tease(kind: Jab, stage: HTMLElement): void {
-    const line = this.jab(kind), { mood } = JABS[kind], { tag } = this;
+    this.put(this.jab(kind), JABS[kind].mood, stage, Infinity);
+  }
+  /** Over the best moment of a match (highlights.ts). */
+  replay(kind: Moment, on: HTMLElement): void { this.put(this.again(kind), kind === 'beaten' ? 'gulp' : kind, on, ROOM); }
+  private put(line: string, mood: Mood, on: HTMLElement, room: number): void {
+    const { tag } = this;
     tag.dataset.kind = mood;
+    resetPlacement(tag);
     tag.style.left = tag.style.top = '';
     // One that is still there is said over: its letters start again.
     tag.replaceChildren();
-    stage.append(tag);
-    tag.replaceChildren(...quip(line, mood, Infinity));
+    on.append(tag);
+    tag.replaceChildren(...quip(line, mood, room));
     this.speak(line);
   }
 }

@@ -1,3 +1,4 @@
+import { dodge, playerBox } from './quip';
 import { Announcer } from './announcer';
 import { GRIPS, ORANGE, airGrip } from './dualsense';
 import { Game } from './game';
@@ -250,6 +251,7 @@ function updateHud() {
 
 function render() {
   game.draw(view);
+  if (announcer.tag.firstChild) dodge(announcer.tag, [playerBox(game.player, game.player.radius, game.camera)]);
 }
 
 const heart = new Heart();

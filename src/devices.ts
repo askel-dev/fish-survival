@@ -1,3 +1,4 @@
+import { BOT_NAMES, type BotLevel } from './bot';
 import { ink, type Color } from './kit';
 import { P } from './palette';
 import { picture, type Brand } from './prompts';
@@ -78,23 +79,56 @@ export function waves(): HTMLCanvasElement {
   return picture(59, 28, '', (x, y) => (on(x, y) ? P.foam[2] : near.some(j => near.some(i => on(x + i, y + j))) ? LINE : 0));
 }
 
+/** The bots, each up to its middle, which is the last column: a toy with a propeller, a quick one with fins, and one with horns and teeth. */
+const ROBOTS: Readonly<Record<BotLevel, readonly string[]>> = {
+  1: [
+    '....ffffff.....', '.....gggggggfff', '..............k', '..............k', '..........wwwww',
+    '.......wwwwwwww', '......wwwbbbbbb', '.....wwbbbbbbbb', '....wwbbbbbbbbb', '....wbboooooooo',
+    '...wbbooooooooo', '...wboooooooooo', '..fbboooeeooooo', '.ffbbooeooeoooo', '.ffbbooeooeoooo',
+    '.gfbboooooooooo', '..gbboooooomooo', '...bbooooooommm', '...sbbooooooooo', '....sbboooooooo',
+    '....ssbbbbbbbbb', '.....sssbbbbbbb', '.......ssssssss', '..........sssss', '.........kk....',
+  ],
+  2: [
+    '.............ff', '.............ff', '..............k', '..............k', '....wwwwwwwwwww',
+    '...wwwwwwwwwwww', '...wbbbbbbbbbbb', 'f..wbbbbbbbbbbb', 'ff.wboooooooooo', 'fffwboooooooooo',
+    'gffbbooooeeoooo', '.gfbbooooeeoooo', '..gbbooooeeoooo', '..gbbooooeeoooo', '...bboooooooooo',
+    '...bboooooomooo', '...bbooooooommm', '...bboooooooooo', '...sbbbbbbbbbbb', '...ssssssssssss',
+    '....sssssssssss', '...........kkkk', '.........wbbbbb', '........wbbbbff', '........sssssss',
+  ],
+  3: [
+    '..f............', '..ff...........', '..gff.........f', '...gff.......ff', '....gffwwwwwwff',
+    '.....wwwwwwwwff', '...wwwbbbbbbbgg', '..wwbbbbbbbbbbb', '.wwbbbbbbbbbbbb', '.wbbooooooooooo',
+    '.bboeeooooooooo', '.bbooeeeooooooo', '.bboooeeeeooooo', '.sbbooooeeooooo', '..sbboooooooooo',
+    '..sbboooooooooo', '...sbbototttott', '....sbooootooot', '....sbboooooooo', '.....ssbbbbbbbb',
+    '......sssssssss', '...........kkkk', '........bbbbbbb', '......bbbbbbbff', '......sssssssss',
+  ],
+};
+/** Light, body and shade, what sticks out and its shade, and what glows on the face. */
+const PAINTS: Readonly<Record<BotLevel, Readonly<Record<string, Color>>>> = {
+  1: { w: P.foam[2], b: P.foam[0], s: P.teal[3], f: P.gold[4], g: P.gold[2], e: P.foam[2], m: P.foam[1] },
+  2: { w: PALE, b: P.blue[5], s: P.blue[3], f: LIT, g: LIT_LOW, e: P.sea[0], m: P.foam[1] },
+  3: { w: P.rock[4], b: P.rock[3], s: P.rock[1], f: P.red[3], g: P.red[1], e: P.gold[4], t: P.foam[2] },
+};
+
 /** The other player when nobody else has joined. */
-export function robot(): HTMLCanvasElement {
-  return picture(31, 26, 'Bot', (x, y) => {
-    const i = Math.abs(x - 15);
-    if (y < 7) {
-      if (y < 5 && i <= 2) return i === 2 || !y || y === 4 ? LINE : y === 1 ? P.gold[4] : LIT;
-      return i > 1 ? 0 : i ? LINE : KEY;
-    }
-    if (i > 12) return y < 13 || y > 20 ? 0 : i === 15 || y === 13 || y === 20 ? LINE : y < 18 ? LIT : LIT_LOW;
-    const edge = Math.min(12 - i, y - 7, 25 - y, 19 - i - Math.abs(y - 16));
-    if (edge <= 0) return edge ? 0 : LINE;
-    if (i <= 9 && y >= 11 && y <= 21 && i + Math.abs(y - 16) < 14) {
-      if (i >= 4 && i <= 5 && y >= 14 && y <= 17) return P.sea[0];
-      if (i <= 2 && y === (i === 2 ? 18 : 19)) return P.foam[1];
-      return LINE;
-    }
-    return y <= 9 ? PALE : y >= 23 || i === 11 ? P.blue[3] : P.blue[5];
+export function robot(level: BotLevel = 2): HTMLCanvasElement {
+  const rows = ROBOTS[level], paint = PAINTS[level], near = [-1, 0, 1];
+  const at = (x: number, y: number) => rows[y - 2]?.[14 - Math.abs(x - 15)] ?? '.';
+  return picture(31, 28, `${BOT_NAMES[level]} bot`, (x, y) => {
+    const c = at(x, y);
+    if (c !== '.') return c === 'o' ? LINE : c === 'k' ? KEY : paint[c];
+    return near.some(j => near.some(i => at(x + i, y + j) !== '.')) ? LINE : 0;
+  });
+}
+
+/** How strong a bot is: bars that light up from the bottom, each longer than the one below it. */
+export function strength(level: BotLevel): HTMLCanvasElement {
+  const [face, low] = level === 1 ? [P.foam[1], P.teal[3]] : level === 2 ? [P.gold[4], P.gold[2]] : [P.red[3], P.red[1]];
+  return picture(14, 23, '', (x, y) => {
+    const row = Math.floor(y / 8), j = y % 8, end = 13 - row * 3;
+    if (j > 6 || x > end || ((!x || x === end) && (!j || j === 6))) return 0;
+    if (!x || x === end || !j || j === 6) return LINE;
+    return 3 - row > level ? P.rock[1] : j === 5 ? low : face;
   });
 }
 

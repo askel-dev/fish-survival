@@ -412,11 +412,29 @@ export async function testPicture() {
         state = mkPad(axes, down);
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
       };
-      // Join with PlayStation controller, pick fish (right), call bot (up) to start match.
+      // Join with PlayStation controller, pick fish (right), summon bot (up), tune tier with up/down/click, then Cross to start.
       await step();
       await step([0, 0], [0]); await step(); // join
       await step([1, 0]); await step(); // pick right side (fish)
-      await step([0, -1]); await step(); // up -> start vs bot
+      await step([0, -1]); await step(); // up -> summon bot (default level 2)
+      const opp = () => document.querySelector('.opponent.bot');
+      const botLabel = () => opp()?.querySelector('.holds canvas')?.ariaLabel;
+      const lvl = () => opp()?.dataset.level;
+      if (!opp() || lvl() !== '2' || botLabel() !== 'Nimble bot') throw Error('bot summon UI wrong: ' + JSON.stringify({ has: !!opp(), lvl: lvl(), label: botLabel() }));
+      await step([0, -1]); await step(); // up -> level 3
+      const lvl3 = { lvl: lvl(), label: botLabel() };
+      await step([0, 1]); await step(); // down -> level 2
+      await step([0, 1]); await step(); // down -> level 1
+      const lvl1 = { lvl: lvl(), label: botLabel() };
+      opp().querySelector('.holds button')?.click(); await step(); // click -> cycle 1 -> 2
+      const cycled = { lvl: lvl(), label: botLabel() };
+      await step([0, -1]); await step(); await step([0, -1]); await step(); // up twice -> past the strongest, round to level 1
+      const round = { lvl: lvl(), label: botLabel() };
+      await step([0, -1]); await step(); // up -> level 2
+      if (lvl3.lvl !== '3' || lvl3.label !== 'Cunning bot' || lvl1.lvl !== '1' || lvl1.label !== 'Breezy bot' || cycled.lvl !== '2' || cycled.label !== 'Nimble bot' || round.lvl !== '1' || round.label !== 'Breezy bot') {
+        throw Error('bot tier UI wrong: ' + JSON.stringify({ lvl3, lvl1, cycled, round }));
+      }
+      await step([0, 0], [0]); await step(); // Cross -> ready and start vs bot
       // Wait for match (skip film once if it opens).
       let skipped = false;
       for (const end = performance.now() + 25e3; performance.now() < end && !['meet', 'play'].includes(window.two.phase);) {

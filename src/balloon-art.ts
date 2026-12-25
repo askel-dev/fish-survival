@@ -82,6 +82,8 @@ export class Balloon {
 
   constructor(length: number) { this.slim = orangeFish(length); }
 
+  /** Include the tail, which moves back as the belly fills. */
+  get radius(): number { return Math.max(this.r + 10, this.slim.radius + Math.max(0, this.r - 6.5)); }
   /** Half its width as it is drawn now. */
   get half(): number { return Math.max(SLIM, this.r); }
   /** Nose to tail, and half its height, for what is laid round it. */

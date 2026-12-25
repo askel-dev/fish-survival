@@ -1,3 +1,4 @@
+import type { BotLevel } from './bot';
 import { controller, keyboard, robot, signalBadge, tick as done } from './devices';
 import { clamp } from './grid';
 import { ink, type Color } from './kit';
@@ -11,7 +12,7 @@ import { mapped, picture, prompt, type Brand } from './prompts';
  */
 
 /** Who steers: which player, and what they hold. */
-export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand; readonly remote?: boolean }
+export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand; readonly remote?: boolean; readonly botLevel?: BotLevel }
 /** The line round everything, the crown's gold, and half the width of the moon. */
 export const LINE = P.sea[8], GOLD = P.gold[3], MOON = 82;
 
@@ -106,7 +107,7 @@ export const moon = () => picture(MOON * 2 + 1, MOON * 2 + 1, '', (x, y) => {
 
 export const el = (className: string, ...inside: (Node | string)[]): HTMLElement => { const e = document.createElement('div'); e.className = className; e.append(...inside); return e; };
 export const cap = (code: string, face: Node | string) => { const k = document.createElement('kbd'); k.dataset.key = code; k.append(face); return k; };
-export const device = (h: Holder) => (h.kind === 'bot' ? robot() : h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
+export const device = (h: Holder) => (h.kind === 'bot' ? robot(h.botLevel) : h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
 export const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : Object.assign(cap('ShiftRight', 'Shift'), { ariaLabel: 'Right Shift' }));
 export const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('KeyU', 'U'));
 export const cancelKey = (h: Holder) => `${h.n}-${h.kind}-${h.brand}`;

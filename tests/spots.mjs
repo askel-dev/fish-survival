@@ -37,8 +37,8 @@ export async function testSpots(load) {
       }
     }
     // The signs are written in water that shows in the smallest window. The last seconds are about 90 wide.
-    const a = arenaOf(spot, LEAST.w, LEAST.h), { sun, count, finale } = spot.signs;
-    for (const [[x, y], wide, high] of [[sun, 33, 33], [count, 40, 29], [finale, 45, 65]]) {
+    const a = arenaOf(spot, LEAST.w, LEAST.h), { count, finale } = spot.signs;
+    for (const [[x, y], wide, high] of [[count, 40, 29], [finale, 45, 65]]) {
       assert.ok(x - wide >= a.x0 && x + wide <= a.x1 && y - high >= a.y0 && y + high <= a.y1, `${spot.id}: a sign is cut off at ${x}/${y}`);
       for (const [p, q] of [[0, 0], [-wide, 0], [wide, 0], [0, -high], [0, high]]) assert.ok(depthOf(x + p, y + q) > 0, `${spot.id}: a sign lies ashore at ${x + p}/${y + q}`);
     }

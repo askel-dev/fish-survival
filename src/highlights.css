@@ -1,31 +1,9 @@
-.highlights {
-  position: fixed; inset: 0; z-index: 100; background: #070d21;
-  display: grid; place-items: center; color: #fff3d4;
-  font-size: 4vmin; line-height: 1.1; text-transform: uppercase;
-}
-.highlights > canvas {
-  position: absolute; width: 100%; height: 82%; object-fit: contain;
-}
-.highlights > div:first-of-type {
-  position: absolute; top: 2.5%; left: 4%; color: #ffba52; white-space: pre;
-}
-.highlights > div:last-of-type {
-  position: absolute; bottom: 1.4%; font-size: 5.5vmin; text-align: center;
-}
-.highlights.credits > div:last-of-type {
-  position: relative; bottom: auto; font-size: min(9vmin, 7vw); color: #ffb447;
-}
-.highlights.credits > div > canvas { width: min(75vw, 128vh) !important; height: auto !important; }
+.highlights { position: fixed; inset: 0; z-index: 100; background: #070d21; }
+.highlights > canvas { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+/* What the announcer says is as large as it gets on one page, in whole pixels, and clear of the middle, where it happens. */
+.highlights .callout { --u: max(1px, round(down, min(.65vh, .6vw), 1px)); position: absolute; left: 50%; bottom: 7%; translate: -50% 0; }
 .highlights button {
-  position: absolute; right: 3%; top: 1%; height: 7%; display: flex; align-items: center;
+  position: absolute; right: 3%; top: 2%; height: 7%; display: flex; align-items: center;
   gap: 1.4vmin; border: 0; background: transparent; color: #fff3d4; cursor: pointer;
   font-size: 2.6vmin; --u: min(.34vh, .45vw);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .highlights.credits > div > canvas { animation: reel-slam .28s steps(7) both; }
-}
-@keyframes reel-slam {
-  from { transform: scale(1.7); opacity: 0; }
-  55% { transform: scale(.91); opacity: 1; }
-  to { transform: scale(1); }
 }

@@ -122,6 +122,8 @@ export class Duel {
   /** What happened in the last tick only. */
   get events(): readonly DuelEvent[] { return this.happened; }
   get eaten(): number { return this.count; }
+  /** What the fish has to beat on the second turn, or null on the first. */
+  get target(): number | null { return Number.isFinite(this.mark) ? this.mark : null; }
   /** Seconds left before dusk. */
   get left(): number { return Math.max(0, TURN - this.elapsed); }
   get over(): '' | Ending { return this.ended; }

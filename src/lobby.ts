@@ -1,5 +1,6 @@
 import './lobby.css';
-import { controller, keyboard, push, robot, tick, waves } from './devices';
+import { BOT_NAMES, type BotLevel } from './bot';
+import { controller, keyboard, push, robot, strength, tick, waves } from './devices';
 import { clamp, lerp } from './grid';
 import pill from './pill-on.svg?raw';
 import { prompt } from './prompts';
@@ -15,17 +16,25 @@ export interface Player {
   readonly ready: boolean;
 }
 /** `no` is a press that can't be done: a side that is settled, or ready with nobody picked. */
-export interface Happening { readonly n: 1 | 2; readonly what: 'join' | 'swim' | 'ready' | 'back' | 'leave' | 'no' }
+export interface Happening { readonly n: 1 | 2; readonly what: 'join' | 'swim' | 'ready' | 'back' | 'leave' | 'no' | 'tune' }
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 
 /** In one frame a player swims first and then gets ready, and whoever wants out gets the last word. */
 const ORDER = ['up', 'down', 'left', 'right', 'go', 'start', 'back'] as const satisfies readonly SeatPress[];
 
+/** The next stronger bot, or the next weaker. They go round: past the strongest comes the weakest. */
+const besides = (level: BotLevel, way: 'up' | 'down') => ((level + (way === 'up' ? 0 : 1)) % 3 + 1) as BotLevel;
+
 /** The rules of joining: whoever presses is in, picks a side, and gets ready. */
 export class Joining {
   /** In the order they came. */
   players: readonly Writable<Player>[] = [];
+  botLevel: BotLevel;
   private deaf = false;
+
+  constructor(level: BotLevel = 2) {
+    this.botLevel = level;
+  }
 
   on(side: -1 | 1): Player | undefined { return this.players.find(p => p.side === side); }
 
@@ -39,15 +48,23 @@ export class Joining {
     if (seat === 'bot' || this.start) return null;
     const what = pressed === 'start' ? 'go' : pressed;
     const me = this.players.find(p => p.seat === seat);
+    const bot = this.players.find(p => p.seat === 'bot');
     if (!me) {
-      if (what !== 'go' || this.players.length === 2) return null;
+      if (what !== 'go') return null;
+      if (this.players.length === 2) {
+        if (!bot) return null;
+        this.dismissBot();
+      }
       const n = this.players.some(p => p.n === 1) ? 2 : 1;
       this.players = [...this.players, { n, seat, side: 0, ready: false }];
       return { n, what: 'join' };
     }
     const { n } = me;
     if (what === 'back') {
-      if (me.ready) me.ready = false; else if (me.side) me.side = 0; else return this.leave(me);
+      if (me.ready) me.ready = false;
+      else if (bot) { this.dismissBot(); return { n: bot.n, what: 'leave' }; }
+      else if (me.side) me.side = 0;
+      else return this.leave(me);
       return { n, what: 'back' };
     }
     if (what === 'go') {
@@ -55,16 +72,22 @@ export class Joining {
       me.ready = !me.ready;
       return { n, what: me.ready ? 'ready' : 'back' };
     }
-    // Up on an empty opposite side starts a match immediately, even if already waiting for a friend.
+    // Up on an empty opposite side summons a ready bot; if P1 was already ready, start immediately.
     if (what === 'up' && me.side && this.players.length === 1) {
-      me.ready = true;
-      this.players = [me, { n: n === 1 ? 2 : 1, seat: 'bot', side: me.side === 1 ? -1 : 1, ready: true }];
-      return { n, what: 'ready' };
+      const botN: 1 | 2 = n === 1 ? 2 : 1;
+      this.players = [me, { n: botN, seat: 'bot', side: me.side === 1 ? -1 : 1, ready: true }];
+      return { n: botN, what: me.ready ? 'ready' : 'join' };
+    }
+    // From then on up and down go round the bots.
+    if (bot && !me.ready && (what === 'up' || what === 'down')) {
+      this.botLevel = besides(this.botLevel, what);
+      return { n: bot.n, what: 'tune' };
     }
     if (me.ready) return null;
     if (what !== 'left' && what !== 'right') return null;
     const to = clamp(me.side + (what === 'left' ? -1 : 1), -1, 1) as Player['side'];
     if (to === me.side) return null;
+    if (to === 0 && bot) this.dismissBot();
     const other = this.players.find(p => p !== me && p.side === to);
     if (to && other) {
       // One hunter, one fish: a taken side is a swap, unless whoever is there has settled.
@@ -146,8 +169,22 @@ function press(className: string, name: string, does: () => void, ...inside: Nod
 }
 function group(name: string, el: HTMLElement, role = 'group'): HTMLElement { el.role = role; el.ariaLabel = name; return el; }
 
+const BOT_KEY = 'fish-survival.bot';
+function loadBotLevel(): BotLevel {
+  try {
+    const v = Number(localStorage.getItem(BOT_KEY));
+    if (v === 1 || v === 2 || v === 3) return v;
+  } catch { /* Unavailable storage falls back to default. */ }
+  return 2;
+}
+function saveBotLevel(level: BotLevel): void {
+  try { localStorage.setItem(BOT_KEY, String(level)); } catch { /* Lasts until the page closes. */ }
+}
+
 const PLACES = { '-1': 'hammerhead', 0: 'choosing', 1: 'orange fish' } as const;
 const placeOf = (p: Player) => PLACES[p.side];
+/** The bot's place: up and down roll another one into its window, and the bars beside it tell how strong it is. */
+interface Reel { readonly key: string; readonly el: HTMLElement; readonly up: HTMLElement; readonly down: HTMLElement; readonly bot: HTMLElement; readonly window: HTMLElement; readonly bars: HTMLElement; level: BotLevel }
 interface Token { readonly key: string; readonly el: HTMLElement; readonly left: HTMLElement; readonly right: HTMLElement; readonly go: HTMLElement; readonly link: HTMLElement }
 
 /**
@@ -158,12 +195,13 @@ interface Token { readonly key: string; readonly el: HTMLElement; readonly left:
 export class Lobby {
   /** What the players did since the last tick, for sounds. */
   events: readonly Happening[] = [];
-  private readonly joining = new Joining();
+  private readonly joining = new Joining(loadBotLevel());
+  private savedLevel: BotLevel = this.joining.botLevel;
   private readonly beasts = (['hunter', 'fish'] as const).map(side => ({ side, up: 0, off: 0, x: 0, y: 0, wide: 0 }));
   private readonly el: HTMLElement;
   private readonly stages = [group('Hammerhead', box('stage'), 'img'), group('Orange fish', box('stage'), 'img')];
   private readonly docks = [group('Hammerhead', box('dock')), group('Orange fish', box('dock'))];
-  private readonly opponent = box('opponent');
+  private reel: Reel | null = null;
   private readonly lanes = box('lanes');
   private readonly waiting = document.createElement('ul');
   private readonly middle = group('Joining', box('middle', this.lanes, this.waiting));
@@ -191,6 +229,7 @@ export class Lobby {
   get start(): { fish: SeatId; hunter: SeatId } | null { return this.joining.start; }
   /** Who is P1 and who is P2, in the order they came. */
   get players(): readonly Player[] { return this.joining.players; }
+  get botLevel(): BotLevel { return this.joining.botLevel; }
   reseat(n: 1 | 2, seat: SeatId): void { this.joining.reseat(n, seat); }
 
   open(): void {
@@ -254,9 +293,36 @@ export class Lobby {
     return { key, el, left, right, go, link };
   }
 
+  private reelFor(seat: Seat, key: string, level: BotLevel): Reel {
+    const way = (to: 'up' | 'down') => press(`way ${to}`, '', () => this.click(seat.id, to), wayOn(seat, to));
+    const up = way('up'), down = way('down'), window = box('window', robot(level)), bars = box('bars', strength(level));
+    const bot = press('bot-is', '', () => this.click(seat.id, 'up'), window, bars);
+    return { key, el: group('Bot', box('opponent', up, box('holds', bot), down, box('go', tick()))), up, down, bot, window, bars, level };
+  }
+
+  /** The next bot comes in from the side of the key that called it, and pushes the last one out. */
+  private roll(reel: Reel, level: BotLevel): void {
+    const up = level === besides(reel.level, 'up'), last = reel.window.firstElementChild!, next = robot(level);
+    reel.level = level;
+    reel.window.replaceChildren(next);
+    reel.bars.replaceChildren(strength(level));
+    if (still()) return;
+    const u = unit(), far = (up ? -30 : 30) * u, timing = { duration: 240, easing: 'cubic-bezier(.3, .7, .3, 1)' };
+    last.ariaHidden = 'true';
+    reel.window.append(last);
+    next.animate({ translate: [`0 ${far}px`, `0 ${-Math.sign(far) * 2 * u}px`, '0 0'], offset: [0, .75, 1] }, timing);
+    last.animate({ translate: ['0 0', `0 ${-far}px`, `0 ${-far}px`], offset: [0, .75, 1] }, timing).onfinish = () => last.remove();
+    (up ? reel.up : reel.down).animate({ translate: [`0 ${2 * u}px`, '0 0'] }, { duration: 240, easing: 'steps(2, jump-none)' });
+  }
+
   /** Puts every player where they belong, if anything changed. Those that were elsewhere swim over. */
   private lay(): void {
-    const { players } = this, all = this.seats.all, now = JSON.stringify([players, all, players.map(p => this.seats.unlinked(p.seat))]);
+    const { players } = this, all = this.seats.all, level = this.joining.botLevel;
+    if (level !== this.savedLevel) {
+      this.savedLevel = level;
+      saveBotLevel(level);
+    }
+    const now = JSON.stringify([players, all, players.map(p => this.seats.unlinked(p.seat)), level]);
     if (now === this.shown) return;
     this.shown = now;
     const before = new Map([...this.tokens.values()].map(({ el }) => [el, el.getBoundingClientRect()]));
@@ -278,20 +344,23 @@ export class Lobby {
       const home = p.side < 0 ? this.docks[0] : p.side > 0 ? this.docks[1] : this.lanes;
       if (el.parentElement !== home) home.append(el);
     }
-    const [one] = players, seat = players.length === 1 && all.find(s => s.id === one.seat);
-    this.opponent.remove();
-    const bot = players.find(p => p.seat === 'bot');
-    if (bot || (seat && one.side)) {
-      const dock = this.docks[one.side === 1 ? 0 : 1];
-      if (bot) {
-        const holds = box('holds', robot());
-        holds.style.setProperty('--pill', pillOf(bot.n));
-        this.opponent.replaceChildren(holds, tick());
-      } else if (seat) {
-        this.opponent.replaceChildren(press('versus', `Play against a bot as the ${placeOf(one)}`, () => this.click(seat.id, 'up'), robot(), box('nudge', wayOn(seat, 'up'))));
-      }
-      dock.append(this.opponent);
-    }
+    const bot = players.find(p => p.seat === 'bot'), human = players.find(p => p.seat !== 'bot');
+    const seat = human?.side && (bot || players.length === 1) ? all.find(s => s.id === human.seat) : undefined;
+    if (human && seat) {
+      const key = seat.id + seat.brand;
+      if (this.reel?.key !== key) { this.reel?.el.remove(); this.reel = this.reelFor(seat, key, level); }
+      const { reel } = this, n = human.n === 1 ? 2 : 1, dock = this.docks[human.side === 1 ? 0 : 1];
+      if (reel.level !== level) this.roll(reel, level);
+      reel.el.classList.toggle('bot', !!bot);
+      reel.el.classList.toggle('starting', !!this.start);
+      reel.el.dataset.level = String(level);
+      reel.el.style.setProperty('--pill', pillOf(n));
+      reel.up.classList.toggle('nudge', !bot);
+      reel.up.ariaLabel = bot ? `Bot: ${BOT_NAMES[besides(level, 'up')]}` : `Play against a bot as the ${placeOf(human)}`;
+      reel.down.ariaLabel = `Bot: ${BOT_NAMES[besides(level, 'down')]}`;
+      reel.bot.ariaLabel = bot ? `${BOT_NAMES[level]} bot, ${placeOf(bot)}` : reel.up.ariaLabel;
+      if (reel.el.parentElement !== dock) dock.append(reel.el);
+    } else this.reel?.el.remove();
     this.list();
     this.tell();
     if (still()) return;
@@ -328,7 +397,7 @@ export class Lobby {
   private tell(): void {
     const news: string[] = [];
     for (const n of [1, 2] as const) {
-      const p = this.players.find(p => p.n === n), is = p ? `${p.seat === 'bot' ? 'Bot' : 'P' + n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
+      const p = this.players.find(p => p.n === n), is = p ? `${p.seat === 'bot' ? `Bot, ${BOT_NAMES[this.joining.botLevel]}` : 'P' + n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
       if (is !== (this.told.get(n) ?? '')) news.push(is || `P${n} left`);
       this.told.set(n, is);
     }

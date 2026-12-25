@@ -172,6 +172,7 @@ body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:n
 
 /* What the announcer says, where the play happened: letters cut in art pixels (quip.ts), which move by whole ones. */
 .callout { position: fixed; pointer-events: none; }
+.callout[data-blocked] .words { visibility: hidden; }
 .callout:empty { display: none; }
 .callout:not(:empty) { animation: quip 1.65s both; }
 .callout .words { position: relative; display: grid; justify-items: center; }

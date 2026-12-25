@@ -124,7 +124,7 @@ function bitOf({ rows, key }: Bit): HTMLCanvasElement {
 /** Art pixels kept clear beside it, and between two of them one above the other: what flies off them has room there. */
 export const ASIDE = 14;
 const APART = 16;
-interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+export interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 /** The top nearest to that of `box` with which it is `gap` clear of `other`, and its middle is between `low` and `high`. */
 export function clearOf(box: Box, other: Box, gap: number, low: number, high: number): number {
   const { left, top, width, height } = box, over = other.top - gap - height, under = other.top + other.height + gap;
@@ -135,6 +135,7 @@ export function clearOf(box: Box, other: Box, gap: number, low: number, high: nu
 }
 /** Lays a tag with words in it (`quip`) with its middle at (x, y) of the page, or as near to that as keeps it on the page and clear of `other`, if there is anything in that. */
 export function lay(tag: HTMLElement, x: number, y: number, other?: HTMLElement): void {
+  resetPlacement(tag);
   // On whole screen pixels, or its own would come out uneven. What flies off it has room at the sides.
   const u = unit(), width = tag.offsetWidth, height = tag.offsetHeight, fine = devicePixelRatio || 1, snap = (v: number) => `${Math.round(v * fine) / fine}px`;
   const side = Math.min(ASIDE * u, Math.max(0, (innerWidth - width) / 2)), low = .2 * innerHeight, high = .84 * innerHeight;
@@ -172,4 +173,59 @@ export function quip(line: string, mood: Mood, room: number): HTMLElement[] {
     art.append(bit);
   }
   return [said, art];
+}
+
+/** Fractions of the rendered frame, so replays can crop and zoom the same bounds. */
+export function playerBox(p: { x: number; y: number }, radius: number, camera: { x: number; y: number; w: number; h: number }): Box {
+  const r = radius + 3;
+  return { left: (p.x - camera.x - r) / camera.w, top: (p.y - camera.y - r) / camera.h, width: 2 * r / camera.w, height: 2 * r / camera.h };
+}
+
+/** Stay put until blocked. Every free region has an edge at the viewport or an obstacle. */
+export function safePlace(box: Box, obstacles: Box[], w: number, h: number, gap: number): Box | undefined {
+  const { width, height } = box, right = w - width, bottom = h - height;
+  if (right < 0 || bottom < 0) return;
+  const free = (x: number, y: number) => obstacles.every(b =>
+    x + width <= b.left - gap || x >= b.left + b.width + gap || y + height <= b.top - gap || y >= b.top + b.height + gap);
+  const x = clamp(box.left, 0, right), y = clamp(box.top, 0, bottom);
+  if (free(x, y)) return { left: x, top: y, width, height };
+  const xs = [x, 0, right], ys = [y, 0, bottom];
+  for (const b of obstacles) {
+    xs.push(Math.floor(b.left - width - gap), Math.ceil(b.left + b.width + gap));
+    ys.push(Math.floor(b.top - height - gap), Math.ceil(b.top + b.height + gap));
+  }
+  let best: Box | undefined, cost = Infinity;
+  for (const left of xs) for (const top of ys) {
+    if (left < 0 || left > right || top < 0 || top > bottom || !free(left, top)) continue;
+    const distance = Math.hypot(left - x, top - y);
+    if (distance < cost) { cost = distance; best = { left, top, width, height }; }
+  }
+  return best;
+}
+
+export function resetPlacement(tag: HTMLElement): void {
+  tag.style.transform = '';
+  tag.removeAttribute('data-blocked');
+}
+
+/** Leave room for the animated letters and flying bits. Hide only the artwork if boxed in. */
+export function dodge(tag: HTMLElement, players: Box[], other?: Box): Box | undefined {
+  if (!tag.firstChild) return;
+  const box = tag.getBoundingClientRect(), letter = tag.querySelector('canvas')!;
+  const u = letter.getBoundingClientRect().width / letter.width;
+  const obstacles = players.map(p => ({
+    left: p.left * innerWidth, top: p.top * innerHeight, width: p.width * innerWidth, height: p.height * innerHeight,
+  }));
+  if (other) obstacles.push(other);
+  const gap = APART * u + 1;
+  let next = safePlace(box, obstacles, innerWidth, innerHeight, gap);
+  tag.toggleAttribute('data-blocked', !next);
+  if (!next) return;
+  if (next.left !== box.left || next.top !== box.top) {
+    // Give a moving player some headroom before the words need to move again.
+    next = safePlace(box, obstacles, innerWidth, innerHeight, gap + 10 * u) ?? next;
+    const offset = new DOMMatrix(tag.style.transform || undefined);
+    tag.style.transform = `translate(${offset.e + next.left - box.left}px, ${offset.f + next.top - box.top}px)`;
+  }
+  return next;
 }

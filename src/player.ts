@@ -68,6 +68,7 @@ export class Player {
   }
 
   get speed(): number { return Math.hypot(this.vx, this.vy); }
+  get radius(): number { return this.art.radius; }
   get length(): number { return this.art.len; }
   get dashing(): boolean { return this.burst > 0; }
   /** Dashing or sprinting: cuts straight through a hunter's pull. */

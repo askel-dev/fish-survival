@@ -17,7 +17,6 @@ import { JAW, jawAt } from './shark-above';
 import {
   CROWN, FRY, GOLD, Ink, LINE, MARKS, MOON, ON, backOf, bite, cancelButton, cancelKey, cancelMark, cap, crown, crownAt, device, el, glyph, goOf, huntOf, moon, numeral, plain, tag, token, type Holder,
 } from './signs';
-import type { Pt } from './field';
 import { LOSES } from './sound';
 import { HOME_SPOT, type Signs } from './spots';
 import { strength } from './touch';
@@ -26,9 +25,8 @@ import { strength } from './touch';
  * What two players see from the moment a round opens until the match is won. It knows nothing of how the sea or the
  * animals are drawn, and none of the rules: it is told how things stand (`Now`) and what has happened.
  *
- * What it rests on: both players watch their own animal, so what is said to one of them is said there. What is for both,
- * the time and the count, lies big in the one dark bay of the arena, under whatever swims: a sun that sets, and a number.
- * The time is on the page too (dusk.ts), so that nobody has to look for it.
+ * What it rests on: both players watch their own animal, so what is said to one of them is said there.
+ * The count lies in the water under whatever swims. The time is on the page (dusk.ts).
  */
 
 export type Side = 'fish' | 'hunter';
@@ -44,8 +42,8 @@ export interface Sea { under(x: number, y: number, c: Color, deep: number): void
 /** Where a spot of the sea is on the page, and how many of the page's pixels an art pixel of the sea is. */
 export interface Page { at(x: number, y: number): readonly [number, number]; readonly scale: number; readonly u: number; readonly w: number; readonly h: number }
 
-/** The two signs, in dark water where nothing grows: half the sun, and how high the count is. Where they lie is up to the spot (spots.ts). */
-const SUN = 33, COUNT = 58;
+/** Height of the count in the water. */
+const COUNT = 58;
 /** How high the number is that ends a turn, how high one of two digits is on the moon, and half that moon. */
 const BIG = 84, SNUG = 62;
 /** How high the last seconds are, written in the water in the middle of it all, under whatever swims. */
@@ -144,28 +142,6 @@ function drawJaws(sea: Sea, b: Body, open: number, shake: number): void {
 
 /** A sign shines by itself once it is dark. */
 const sign = (c: Color) => shining(c, 1);
-const DAY = [P.gold[5], P.gold[4], ink('#ffc95c')] as const, DUSK = [ink('#ffb066'), ink('#ff8a50'), ink('#f56a4c')] as const;
-const mix = (a: Color, b: Color, t: number): Color => [0, 8, 16].reduce((out, s) => out | Math.round(lerp(a >> s & 255, b >> s & 255, t)) << s, 255 << 24) >>> 0;
-
-/** Time: the sun on the water, set by dusk. Where it has been stays as a dotted line, so what is left of it can be told. The line is whole in the last seconds. */
-function drawSun(sea: Sea, [x, y]: Pt, left: number, t: number, beat: number): void {
-  const r = SUN, gone = 1 - clamp(left / TURN), foot = y + r, low = smooth((gone - .55) / .35), last = left < LAST && left > 0, big = r + (beat > 0 ? Math.round(beat * 2) : 0);
-  for (let k = 0; k < 240; k++) if (last || k % 12 < 6) for (const o of [0, 1]) sea.under(x + Math.round(Math.cos(k / 240 * TAU) * (r - o)), y + Math.round(Math.sin(k / 240 * TAU) * (r - o)), sign(last ? DUSK[1] : P.sea[1]), 6);
-  for (let j = -big; j <= big; j++) {
-    const at = y + j + gone * r * 2, half = Math.sqrt(big * big - j * j), py = Math.round(at);
-    if (at > foot) break;
-    // Broken by the waves in its lower half, as a low sun is.
-    const down = (py - y) / r, gap = down > -.1 && (py + Math.floor(t * 2.5)) % 6 === 0, sway = Math.round(Math.sin(py * .8 + t * 2.4) * (1 + down));
-    for (let i = -Math.round(half); i <= half; i++) {
-      if (gap && Math.abs(i) > half * .25) continue;
-      const tone = clamp(Math.floor((j / big + 1) * 1.5), 0, 2);
-      sea.under(x + i + sway, py, sign(mix(DAY[tone], DUSK[tone], low)), 6);
-    }
-  }
-  // Its light on the water in front of it.
-  const half = Math.sqrt(Math.max(0, r * r - (r - gone * r * 2) ** 2));
-  for (let k = 0; k < 3; k++) { const w = Math.round(half * (.8 - k * .24) + Math.sin(t * 2 + k * 2) * 2); for (let i = -w; i <= w; i++) sea.under(x + i, foot + 3 + k * 3, sign(mix(DAY[2], DUSK[1], low)), 6); }
-}
 
 /* ------------------------------------------------------------------ the jaws over the page */
 
@@ -408,7 +384,6 @@ export class RoundUi {
     this.phase = 'play';
     this.root.classList.add('calm');
     for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('moved'); this.wakes[s.side].wake(); }
-    this.ripple(this.signs.sun[0], this.signs.sun[1], sign(P.gold[4]), 260, 520, 2);
   }
 
   /** Straight into the middle of a turn, with nothing still on its way. */
@@ -497,8 +472,8 @@ export class RoundUi {
     if (!night) { this.jawCanvas.hidden = false; this.jaw.bite(); return; }
     this.news.prepend(el('moon', moon()));
     if (still.matches) return;
-    // It comes up where the sun went down.
-    const [x, y] = this.page.at(this.signs.sun[0], this.signs.sun[1]), { w, h } = this.page;
+    // The moon rises from the score.
+    const [x, y] = this.page.at(this.signs.count[0], this.signs.count[1]), { w, h } = this.page;
     this.news.animate({ translate: [`${x - w / 2}px ${y - h / 2}px`, '0 0'], scale: [this.page.scale / this.page.u * .5, 1] }, { duration: 900, easing: 'cubic-bezier(.2, .7, .3, 1)' });
   }
   /** The jaws part, and the count goes down into the sea: now it is the one to beat. */
@@ -679,7 +654,6 @@ export class RoundUi {
     if (beat && counts) {
       const { n, whole } = beat;
       this.pulse = whole ? 1 : .6;
-      if (whole) this.ripple(this.signs.sun[0], this.signs.sun[1], sign(n <= FINAL ? P.red[4] : P.gold[4]), 330, 480, n <= FINAL ? 3 : 1);
       // The big numbers take a moment to draw, so each is made ready before it is needed.
       if (n > FINAL) glyph(n - FINAL, FINALE);
       this.onbeat(beat);
@@ -759,12 +733,11 @@ export class RoundUi {
 
   /** In the water, before anything that swims. */
   under(sea: Sea): void {
-    const { now, t } = this, beat = this.phase === 'play' && now.left < LAST ? clamp(1 - (Math.ceil(now.left) - now.left) * 2.5) : 0;
+    const { now } = this;
     for (const r of this.rings) this.wave(sea, r);
     const stopped = this.root.classList.contains('stopped');
     if (this.phase === 'meet' || stopped) for (const s of this.seats) if (stopped || (!s.met && !s.from)) this.circle(sea, now[s.side], MINE[s.holder.n]);
     if (this.phase === 'play' && now.left > 0 && now.left <= FINAL) this.finale(sea);
-    drawSun(sea, this.signs.sun, now.left, t, beat);
     if (this.shown) this.number(sea);
   }
   /** The second that is left, faint and huge. It breaks up as it goes by. */
@@ -823,10 +796,10 @@ export class RoundUi {
       if (on || by) sea.under(this.signs.count[0] - 13 + i, y0 - 9 - drop + j, on ? sign(crownAt(i >> 1, j >> 1)) : LINE, 6);
     }
   }
-  /** On top of it all. */
-  over(sea: Sea): void {
+  /** On top of it all. `bare` leaves out what flies to the count and from it, for a picture without that (highlights.ts). */
+  over(sea: Sea, bare = false): void {
     const { now, t } = this;
-    for (const s of [...this.streaks, ...this.lost]) {
+    if (!bare) for (const s of [...this.streaks, ...this.lost]) {
       // Not out of the number yet.
       if (s.born > t) continue;
       const out = this.lost.includes(s), k = clamp((t - s.born) / .55), u = out ? 1 - k : k, e = u * u * (2 - u), x = lerp(s.x, this.signs.count[0], e), y = lerp(s.y, this.signs.count[1], e) - Math.sin(e * Math.PI) * 26, face = this.signs.count[0] < s.x !== out ? -1 : 1;

@@ -11,8 +11,16 @@
 .lobby .stage:nth-child(4) { grid-area: fish; }
 .lobby .dock:nth-child(5) { grid-area: flees; }
 .lobby .dock { display: grid; align-content: start; justify-items: center; }
-.lobby .opponent, .lobby .versus { display: grid; place-items: center; gap: calc(4 * var(--u)); }
-.lobby .versus > canvas { margin: calc(5 * var(--u)) 0; }
+/* The bot rolls behind a window. The key for a stronger one is above it, and for a weaker one below. */
+.lobby .opponent { position: relative; display: grid; justify-items: center; gap: calc(4 * var(--u)); }
+.lobby .opponent .up { position: absolute; bottom: calc(100% + 3 * var(--u)); }
+.lobby .opponent .down, .lobby .opponent .go { grid-area: 2 / 1; }
+.lobby .opponent .go { display: grid; place-items: center; }
+.lobby .opponent:not(.bot) .holds { border-image: none; }
+.lobby .opponent:not(.bot) .down, .lobby .opponent.starting .way, .lobby .opponent:not(.starting) .go { visibility: hidden; }
+.lobby .bot-is { display: flex; align-items: center; gap: calc(5 * var(--u)); margin: calc(-8 * var(--u)); }
+.lobby .window { display: grid; height: calc(30 * var(--u)); align-items: center; overflow: clip; }
+.lobby .window > canvas { grid-area: 1 / 1; }
 .lobby .middle { grid-area: middle; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--u)); }
 .lobby .lanes { display: grid; gap: calc(10 * var(--u)); justify-items: center; }
 .lobby .lanes:empty, .lobby ul:empty { display: none; }
@@ -61,7 +69,7 @@
 .lobby:not([data-fit=wide]) .dock .token { grid-template-columns: calc(17 * var(--u)) calc(35 * var(--u)) calc(17 * var(--u)); }
 .lobby:not([data-fit=wide]) .dock .holds { grid-column: 1 / -1; grid-row: 1; }
 .lobby:not([data-fit=wide]) .dock .left { grid-area: 2 / 1; }
-.lobby:not([data-fit=wide]) .dock .go { grid-area: 2 / 2; }
+.lobby:not([data-fit=wide]) .dock .token .go { grid-area: 2 / 2; }
 .lobby:not([data-fit=wide]) .dock .right { grid-area: 2 / 3; }
 
 /* A tall window: the animals above, whoever is still choosing in the middle, each player at the bottom. */

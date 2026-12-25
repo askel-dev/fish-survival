@@ -43,5 +43,140 @@ export async function testBot(load) {
   // A fish already headed across the lane can dash out as the jaws open.
   const dodge = new Bot().steer(dt, duel, 'fish');
   assert.ok(dodge.fast && dodge.y > .9);
-  console.log('Passed bot pursuit, role swap, scoring and dodging.');
+
+  // All 3 levels: bounded steering, deterministic output per seed, and one-shot cancel.
+  const { BOT_LEVELS } = await load('bot');
+  const { SPOTS, arenaOf } = await load('spots');
+  const { laneOf } = await load('lane');
+  const runOnce = (level, botSeed) => {
+    const d = new Duel(7, arenaOf(SPOTS[0], 600, 330));
+    const bf = new Bot(level, botSeed), bh = new Bot(level, botSeed + 99);
+    let maxMag = 0, cancels = 0, prevCancel = false, repeatCancel = false;
+    const trace = [];
+    for (let i = 0; i < 600 && !d.over; i++) {
+      const fi = bf.steer(dt, d, 'fish'), hi = bh.steer(dt, d, 'hunter');
+      maxMag = Math.max(maxMag, Math.hypot(fi.x, fi.y), Math.hypot(hi.x, hi.y));
+      if (hi.cancel) {
+        cancels++;
+        if (prevCancel) repeatCancel = true;
+        d.cancelAim();
+      }
+      prevCancel = !!hi.cancel;
+      d.tick(dt, fi, hi);
+      if (i % 60 === 0) trace.push(`${d.fish.x.toFixed(2)},${d.hunter.x.toFixed(2)},${d.eaten}`);
+    }
+    return { maxMag, cancels, repeatCancel, trace };
+  };
+  for (const level of BOT_LEVELS) {
+    const a = runOnce(level, 123), b = runOnce(level, 123);
+    assert.ok(a.maxMag <= 1.00001, `level ${level} exceeded unit steering`);
+    assert.equal(a.repeatCancel, false, `level ${level} emitted cancel on consecutive frames`);
+    assert.deepEqual(a.trace, b.trace, `level ${level} was not deterministic`);
+  }
+
+  // One-shot cancel: emitting cancel clears it immediately on the next step.
+  {
+    const d = new Duel(31);
+    const bh = new Bot(3, 5);
+    Object.assign(d.hunter, { x: 1160, y: 1200, heading: 0 });
+    Object.assign(d.fish, { x: 1250, y: 1200, heading: 0 });
+    d.tick(dt, idle, bh.steer(dt, d, 'hunter'));
+    assert.equal(d.hunter.stage, 'aim');
+    // Move fish well past cancel range (d > 175) so the hunter cancels on its next look.
+    Object.assign(d.fish, { x: 1410, y: 1200 });
+    let firstCancel = -1;
+    for (let i = 0; i < 60; i++) {
+      const inp = bh.steer(dt, d, 'hunter');
+      if (inp.cancel) {
+        firstCancel = i;
+        assert.ok(!bh.steer(dt, d, 'hunter').cancel, 'cancel stayed sticky on the very next frame');
+        break;
+      }
+    }
+    assert.ok(firstCancel >= 0, 'hunter never cancelled when fish swam far away');
+  }
+
+  // Gold-spit survival: trapped in a lethal warning lane with a gold mouthful, L2/L3 dash to spit it; L1 keeps it.
+  {
+    const makeGoldWarn = () => {
+      const d = new Duel(31);
+      Object.assign(d.hunter, { x: 1150, y: 1200, heading: 0 });
+      Object.assign(d.fish, { x: 1225, y: 1200, heading: Math.PI / 2 });
+      // Spawn the duel's own gold fish and place it in front of the snout to pick up as a mouthful.
+      for (let i = 0; i < 600 && !d.gold; i++) d.tick(dt, idle, idle);
+      assert.ok(d.gold);
+      Object.assign(d.gold, { x: d.fish.snout.x, y: d.fish.snout.y + 4, deep: d.fish.deep });
+      d.tick(dt, idle, idle);
+      assert.ok(d.mouth, 'fish did not pick up gold mouthful');
+      // Now start a hunter warning straight through the fish (advance slightly so lane.k > 0.15).
+      Object.assign(d.hunter, { x: 1150, y: 1200, heading: 0 });
+      Object.assign(d.fish, { x: 1225, y: 1200, heading: Math.PI / 2 });
+      d.tick(dt, idle, { x: 1, y: 0, fast: true });
+      for (let i = 0; i < 12; i++) d.tick(dt, idle, idle);
+      assert.equal(d.hunter.stage, 'warn');
+      d.lane = laneOf(d.hunter, d.fish.length, d.fish.girth);
+      assert.ok(d.lane && d.lane.k > 0.15);
+      return d;
+    };
+    const d1 = makeGoldWarn(), d2 = makeGoldWarn(), d3 = makeGoldWarn();
+    assert.equal(new Bot(1, 7).steer(dt, d1, 'fish').fast, false, 'L1 should hold gold instead of spitting');
+    assert.equal(new Bot(2, 7).steer(dt, d2, 'fish').fast, true, 'L2 should spit gold to survive a warning lane');
+    assert.equal(new Bot(3, 7).steer(dt, d3, 'fish').fast, true, 'L3 should spit gold to survive a warning lane');
+  }
+
+  // L3 turn-2 winning bank: when loose fish already exceed the target, kite away from the hunter to settle.
+  {
+    const m = new Match(0, 31);
+    const feedN = (d, n) => {
+      for (let i = 0; i < n; i++) {
+        const meal = d.shoals.schools.flatMap(s => s.fish).find(f => f !== d.gold && f.above.len < d.fish.length);
+        const h = d.fish.heading;
+        Object.assign(meal, { x: d.fish.snout.x + Math.cos(h) * 2, y: d.fish.snout.y + Math.sin(h) * 2, deep: d.fish.deep });
+        d.tick(dt, idle, idle);
+        for (let j = 0; j < 8; j++) d.tick(dt, idle, idle);
+      }
+    };
+    // Finish turn 1 with score 2 so turn 2 has target = 2.
+    Object.assign(m.duel.fish, { x: 1200, y: 1165, heading: 0 });
+    Object.assign(m.duel.hunter, { x: 960, y: 1165, heading: 0 });
+    feedN(m.duel, 2);
+    m.duel.elapsed = TURN;
+    m.tick(dt, [idle, idle]);
+    m.next();
+    assert.equal(m.duel.target, 2);
+    const d = m.duel;
+    Object.assign(d.fish, { x: 1200, y: 1165, heading: 0 });
+    Object.assign(d.hunter, { x: 1080, y: 1165, heading: 0 });
+    feedN(d, 3);
+    assert.ok(d.eaten > d.target && d.loose > 0);
+    // Place an edible fish right ahead (towards the hunter) and confirm L3 kites away to bank instead.
+    const bait = d.shoals.schools.flatMap(s => s.fish).find(f => f !== d.gold && f.above.len < d.fish.length);
+    Object.assign(bait, { x: d.fish.x - 16, y: d.fish.y, deep: d.fish.deep });
+    const out = new Bot(3, 11).steer(dt, d, 'fish');
+    assert.ok(out.x > 0.5, `expected L3 to kite away from hunter (+x) to bank winning lead, got x=${out.x.toFixed(2)}`);
+  }
+
+  // Fast multi-seed skill ladder check across home + light.
+  const avgEaten = (fLvl, hLvl) => {
+    let total = 0, n = 0;
+    for (const spot of [SPOTS[0], SPOTS[3]]) {
+      const arena = arenaOf(spot, 600, 330);
+      for (let s = 0; s < 4; s++) {
+        const d = new Duel(31 + s * 17, arena);
+        const bf = new Bot(fLvl, 101 + s * 29), bh = new Bot(hLvl, 201 + s * 43);
+        for (let i = 0; i <= TURN / dt && !d.over; i++) {
+          const fi = bf.steer(dt, d, 'fish'), hi = bh.steer(dt, d, 'hunter');
+          if (hi.cancel) d.cancelAim();
+          d.tick(dt, fi, hi);
+        }
+        total += d.eaten; n++;
+      }
+    }
+    return total / n;
+  };
+  const f1 = avgEaten(1, 2), f3 = avgEaten(3, 2);
+  const h1 = avgEaten(2, 1), h3 = avgEaten(2, 3);
+  assert.ok(f3 > f1, `expected L3 fish (${f3.toFixed(1)}) > L1 fish (${f1.toFixed(1)}) vs L2 hunter`);
+  assert.ok(h3 < h1, `expected L3 hunter (${h3.toFixed(1)}) < L1 hunter (${h1.toFixed(1)}) vs L2 fish`);
+  console.log(`Passed bot pursuit, role swap, scoring, dodging, 3-tier profiles (${f1.toFixed(1)}->${f3.toFixed(1)} fish, ${h1.toFixed(1)}->${h3.toFixed(1)} vs hunter).`);
 }

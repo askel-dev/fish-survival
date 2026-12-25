@@ -61,16 +61,37 @@ export async function testLobby(load) {
   assert.equal(after('left go', 'left down', 'left go'), '1left:0', 'down started another game');
   assert.equal(after('left go', 'left right', 'left down'), '1left:1', 'down lost the chosen side');
 
-  // Up after choosing an animal fills only the vacant side, including while waiting ready.
-  assert.equal(after('left go', 'left right', 'left up'), '1left:1* 2bot:-1*');
+  // Up after choosing an animal summons a ready bot on the vacant side without readying P1 (unless P1 was already ready).
+  assert.equal(after('left go', 'left right', 'left up'), '1left:1 2bot:-1*');
+  assert.equal(j.start, null, 'started before P1 readied against the bot');
+  assert.equal(j.botLevel, 2, 'default bot level is Nimble (2)');
+  // Up and down go round the bots, a stronger or a weaker one at a time.
+  for (const [way, levels] of [['up', [3, 1, 2]], ['down', [1, 3, 2]]]) for (const level of levels) {
+    assert.deepEqual(frame([`left ${way}`]), ['2 tune']); assert.equal(j.botLevel, level, `${way} went to ${j.botLevel}`);
+  }
+  assert.equal(now(), '1left:1 2bot:-1*', 'choosing a bot moved somebody');
+  // Back dismisses the bot first while keeping P1 on their side.
+  assert.deepEqual(frame(['left back']), ['2 leave']); assert.equal(now(), '1left:1');
+  // Swimming back to center also dismisses the bot.
+  assert.deepEqual(frame(['left up']), ['2 join']); assert.equal(now(), '1left:1 2bot:-1*');
+  assert.deepEqual(frame(['left left']), ['1 swim']); assert.equal(now(), '1left:0');
+  // A second human pressing go replaces the bot seamlessly.
+  frame(['left right']); frame(['left up']); assert.equal(now(), '1left:1 2bot:-1*');
+  assert.deepEqual(frame(['right go']), ['2 join']); assert.equal(now(), '1left:1 2right:0');
+  // Summon again, tune to 3, then press go to start; again() preserves botLevel.
+  after('left go', 'left right', 'left up', 'left up');
+  assert.equal(j.botLevel, 3);
+  assert.deepEqual(frame(['left go']), ['1 ready']);
   assert.deepEqual(j.start, { fish: 'left', hunter: 'bot' });
   assert.deepEqual(frame(['right go']), []); assert.ok(j.start, 'bot vanished for lack of a controller');
   j.again(); frame(); assert.equal(now(), '1left:1', 'bot kept a place in the lobby');
+  assert.equal(j.botLevel, 3, 'bot level was not preserved after a match');
   frame(['right go', 'right left']); frame(['left up']); assert.equal(now(), '1left:1 2right:0');
+  // Calling a bot while already ready starts immediately.
   assert.equal(after('right go', 'right left', 'right go', 'right up'), '1right:-1* 2bot:1*');
   assert.deepEqual(j.start, { fish: 'bot', hunter: 'right' });
   after('left go', 'pad1 go', 'left back', 'pad1 right', 'pad1 up');
-  assert.equal(now(), '2pad1:1* 1bot:-1*');
+  assert.equal(now(), '2pad1:1 1bot:-1*');
   frame([], all.filter(s => s.id !== 'pad1')); assert.equal(now(), '', 'bot left behind without a player');
 
   // Off they go: only with both there, both ready.
@@ -105,9 +126,10 @@ export async function testLobby(load) {
   let starts = 0;
   j = new Joining();
   for (let i = 0; i < 20000; i++) {
-    frame([1, 2].map(() => `${pick(all).id} ${pick(['left', 'right', 'down', 'go', 'go', 'back'])}`), pick([all, all, all, all, all, all, without]));
+    frame([1, 2].map(() => `${pick(all).id} ${pick(['left', 'right', 'up', 'down', 'go', 'go', 'back'])}`), pick([all, all, all, all, all, all, without]));
     const [a, b] = j.players;
     assert.ok(j.players.length <= 2 && j.players.every(p => (p.side || !p.ready)) && (!b || (a.n !== b.n && a.seat !== b.seat && (!a.side || a.side !== b.side))), now());
+    assert.ok(j.botLevel >= 1 && j.botLevel <= 3, `bad bot level ${j.botLevel}`);
     if (j.start) { starts++; j.again(); }
   }
   assert.ok(starts > 50, `only ${starts} starts`);

@@ -7,7 +7,7 @@ import { P } from './palette';
 
 /*
  * How much of a turn is left, for the page itself: a bar at the top, on which the sun goes down to the moon, and a glow
- * round the edges once little is left. The sun in the water (round.ts) says the same to whoever looks there.
+ * round the edges once little is left.
  */
 
 const LINE = P.sea[8], mix = (a: Color, b: Color, t: number): Color => pack(blend(rgbOf(a), rgbOf(b), clamp(t)));

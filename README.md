@@ -12,7 +12,7 @@ Press anything on the title and choose **Solo**, **Couch VS** or **Online VS**. 
 
 In **Couch VS**, press your dash to join, and pick the hammerhead on the left or the orange fish on the right.
 
-- **Bot** — Press W, I or up on your controller, or click the robot on the empty side.
+- **Bot** — Press W, I or up on your controller, or click the robot on the empty side. Up and down, or a click on the robot, go round the three bots; the bars show how strong each is. Press dash to start.
 - **Friend** — Each press your dash again when you’re ready.
 
 In **Online VS**, send a friend the invite link or read them the room code. Online matches are always in the home bay.
@@ -92,6 +92,7 @@ For two (`index.html`):
 - `src/film.ts` plays the opening film, which is drawn as it plays: `src/film-shots.ts` says what happens at each second, `src/film-sculpt.ts` models its cast, in a worker while the players join, and `src/film-stage.ts` draws them as an inked comic. `tools/sounds/film.mjs` makes its score. Scrub through it at `/mockups/film.html`. `tools/film.mjs` records it as a video. Where it can’t be drawn, the match opens without it.
 - `src/round.ts` shows the players everything during a match, and `src/rivalry.ts` the board between two: the score so far, the crown of whoever leads, and both players’ votes. `src/signs.ts` has the numbers and names both are told in. `src/cast.ts` draws the fish and the hammerhead for both games, and `src/goggle.ts` the fish’s eyes: they follow what it wants to eat, and give away when it is scared or delighted. `src/lips.ts` gives it a mouth in the game for two, but only for the big moments: food, fear, a lunge and a miss.
 - `src/rumble.ts` has everything a controller lets its player feel, and plays it on any that rumbles. `src/dualsense.ts` speaks to a DualSense directly (WebHID), for its triggers, its light and, wireless, its grips. `src/phone.ts` plays the same on an Android phone, and `src/knock.ts` tells of running into the reef and scraping along it. `src/touch.ts` keeps how strong it all is. No two of them may feel alike to one player, which the tests measure. Tune them at `/mockups/feel.html`, and let the browser speak to a DualSense there or on the joining screen.
+- `src/highlights.ts` keeps the last second of play at hand, and shows the best moment of a couch match once more in slow motion before the score.
 - `src/announcer.ts` picks what the announcer says about a play, and `src/quip.ts` cuts the words in pixels, like the title’s.
 - `src/sound.ts` plays the sounds and the music. [Who made them and where they are from](public/sounds/CREDITS.md).
 
