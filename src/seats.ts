@@ -14,7 +14,7 @@ const WAYS = ['left', 'right', 'up', 'down'] as const;
 type Way = typeof WAYS[number];
 const HALVES = {
   left: { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', Space: 'go', KeyQ: 'back' },
-  right: { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'go', Backspace: 'back' },
+  right: { KeyJ: 'left', KeyL: 'right', KeyI: 'up', KeyK: 'down', ShiftRight: 'go', KeyU: 'back' },
 } as const satisfies Record<'left' | 'right', Record<string, SeatPress>>;
 const KEYS = new Map<string, readonly [SeatId, SeatPress]>(
   (['left', 'right'] as const).flatMap(half => Object.entries(HALVES[half]).map(([code, what]) => [code, [half, what]] as const)));

@@ -29,14 +29,14 @@ export async function testSeats(load) {
 
   try {
     // Two on one keyboard, at once, and neither moves the other.
-    for (const code of ['KeyA', 'KeyW', 'ArrowRight', 'ArrowDown', 'Enter']) down(code);
+    for (const code of ['KeyA', 'KeyW', 'KeyL', 'KeyK', 'ShiftRight']) down(code);
     let f = frame('left', 'right');
     assert.deepEqual(f.left, { x: -1, y: -1, fast: false, pressed: ['left', 'up'] });
     assert.deepEqual(f.right, { x: 1, y: 1, fast: true, pressed: ['right', 'down', 'go'] });
     f = frame('left', 'right');
     assert.deepEqual(f.left, { x: -1, y: -1, fast: false, pressed: [] }, 'a held key was pressed again');
     assert.ok(f.right.fast, 'holding the button let it go');
-    for (const code of ['KeyA', 'KeyW', 'ArrowRight', 'ArrowDown', 'Enter']) up(code);
+    for (const code of ['KeyA', 'KeyW', 'KeyL', 'KeyK', 'ShiftRight']) up(code);
     f = frame('left', 'right');
     assert.deepEqual([f.left.x, f.left.y, f.right.x, f.right.y, f.right.fast], [0, 0, 0, 0, false]);
 
@@ -49,8 +49,8 @@ export async function testSeats(load) {
     assert.ok(!frame('left').left.fast, 'one tap dashed twice');
 
     // The keys must not scroll the page or click a focused button, but must leave the browser's other shortcuts alone.
-    assert.ok(down('Space').defaultPrevented && up('Space').defaultPrevented && down('Enter').defaultPrevented);
-    up('Enter'); frame();
+    assert.ok(down('Space').defaultPrevented && up('Space').defaultPrevented && down('ShiftRight').defaultPrevented);
+    up('ShiftRight'); frame();
     assert.ok(!down('KeyT').defaultPrevented && !down('KeyR', { ctrlKey: true }).defaultPrevented);
     assert.ok(down('KeyD', { ctrlKey: true }).defaultPrevented);
     assert.equal(frame('left').left.x, 1, 'one player on Ctrl kept the other from swimming');
@@ -59,10 +59,10 @@ export async function testSeats(load) {
     down('KeyW'); key('keyup', 'KeyW', { ctrlKey: true });
     frame(); assert.equal(frame('left').left.y, 0, 'a key let go with Ctrl down stayed held');
 
-    down('Backspace'); down('KeyQ');
+    down('KeyU'); down('KeyQ');
     f = frame('left', 'right');
     assert.deepEqual([f.left.pressed, f.right.pressed], [['back'], ['back']]);
-    up('Backspace'); up('KeyQ');
+    up('KeyU'); up('KeyQ');
     for (const code of ['KeyP', 'Escape']) { down(code); assert.ok(frame().paused); down(code, { repeat: true }); assert.ok(!frame().paused); }
     // On from a pause, or to the other turn: a held direction goes on, a held dash doesn't.
     down('KeyA'); down('Space'); down('KeyS'); up('KeyS'); seats.settle();

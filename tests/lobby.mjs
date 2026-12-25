@@ -125,9 +125,9 @@ export async function testLobby(load) {
   };
   try {
     j = new Joining();
-    tap('Space', 'Enter'); tap('KeyD', 'ArrowLeft'); tap('Space');
+    tap('Space', 'ShiftRight'); tap('KeyD', 'KeyJ'); tap('Space');
     assert.equal(now(), '1left:1* 2right:-1');
-    tap('Backspace'); tap('Backspace'); assert.equal(now(), '1left:1*');
+    tap('KeyU'); tap('KeyU'); assert.equal(now(), '1left:1*');
     pads = [pad()]; tap();
     pads = [pad([0])]; tap(); tap(); assert.equal(now(), '1left:1* 2pad0:0', 'holding the button pressed it again');
     pads = [pad([], -1)]; tap(); tap(); pads = [pad([0])]; tap();

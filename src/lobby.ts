@@ -1,5 +1,5 @@
 import './lobby.css';
-import { arrow, controller, keyboard, push, robot, tick, waves } from './devices';
+import { controller, keyboard, push, robot, tick, waves } from './devices';
 import { clamp, lerp } from './grid';
 import pill from './pill-on.svg?raw';
 import { prompt } from './prompts';
@@ -127,9 +127,9 @@ export const pillOf = (n: 1 | 2) => `url("data:image/svg+xml,${encodeURIComponen
 const cap = (key: string, text: string) => { const k = document.createElement('kbd'); k.dataset.key = key; k.textContent = text; return k; };
 const thing = ({ kind, brand }: Seat) => (kind === 'pad' ? controller(brand) : keyboard(kind));
 const nameOf = (s: Seat) => thing(s).ariaLabel ?? '';
-export const goOn = ({ kind, brand }: Pick<Seat, 'kind' | 'brand'>) => (kind === 'pad' ? prompt('south', brand) : kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
-const WASD = { left: 'A', down: 'S', right: 'D', up: 'W' } as const;
-const wayOn = ({ kind }: Seat, way: keyof typeof WASD) => (kind === 'pad' ? push(way) : kind === 'right' ? arrow(way) : cap(`Key${WASD[way]}`, WASD[way]));
+export const goOn = ({ kind, brand }: Pick<Seat, 'kind' | 'brand'>) => (kind === 'pad' ? prompt('south', brand) : kind === 'left' ? cap('Space', 'Space') : Object.assign(cap('ShiftRight', 'Shift'), { ariaLabel: 'Right Shift' }));
+const WAYS = { left: { left: 'A', down: 'S', right: 'D', up: 'W' }, right: { left: 'J', down: 'K', right: 'L', up: 'I' } } as const;
+const wayOn = ({ kind }: Seat, way: keyof typeof WAYS.left) => (kind === 'pad' ? push(way) : cap(`Key${WAYS[kind][way]}`, WAYS[kind][way]));
 
 function box(className: string, ...inside: Node[]): HTMLElement {
   const el = document.createElement('div');
