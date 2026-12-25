@@ -1,5 +1,6 @@
 import { DualSenses, Finger, Lamp, isDualSense, type Grip, type Light } from './dualsense';
 import { DASH_BUTTONS, EAST, NORTH, START, readPad, type PadRead } from './input';
+import { clamp } from './grid';
 import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
 import { Rumble, type Feel, type Level } from './rumble';
@@ -22,9 +23,18 @@ const PAUSE = ['KeyP', 'Escape'];
 /** How far a stick goes over before it counts as a press in a menu, and how far back before it can be one again. */
 const OVER = .5, BACK = .3;
 
-/** A light pull lines up the jaws, a firm one commits. Leave a dead band when easing off. */
-const AIM = .2, RELEASE = .1, EDGE = .62, FIRE = .85;
-interface Trigger { fired: boolean; edge: boolean }
+/**
+ * The hunter's trigger is a gun's. A light pull shows where the lunge would go, for as long as it is held; at `EDGE` it
+ * comes up against something, and past `FIRE` it goes off. Eased back to `RESET` it can aim again, without letting go.
+ */
+const AIM = .2, RELEASE = .1, RESET = .5, EDGE = .62, FIRE = .85;
+/** How hard a trigger that can't push back buzzes by the time it is at the edge. */
+const TENSE = .3;
+/**
+ * `aims`: pulled, and not gone off yet. `fired`: until it is eased back. `again`: eased back, and it aims as soon as the hunter can.
+ * `off`: cancelled, until it is let go. `edge`: it has been felt. `down`: the hunter has been told it is pressed.
+ */
+interface Trigger { at: 'aims' | 'fired' | 'again' | 'off'; edge: boolean; down: boolean }
 interface Held {
   readonly seat: Seat; readonly down: Set<SeatPress>; readonly fresh: Set<SeatPress>;
   stick: PadRead | null; stale: boolean;
@@ -123,29 +133,40 @@ export class Seats {
     return { x: Number(h.down.has('right')) - Number(h.down.has('left')), y: Number(h.down.has('down')) - Number(h.down.has('up')), fast };
   }
 
-  /** Read once per play frame, only for the hunter. A face button or bumper still attacks on release. */
-  hunt(id: SeatId, aiming: boolean): Steering & { cancel: boolean } {
+  /** Read once per play frame, only for the hunter. A face button or bumper still attacks on release. `ready`: it could aim now. */
+  hunt(id: SeatId, aiming: boolean, ready: boolean): Steering & { cancel: boolean } {
     const h = this.held(id), input = this.steering(id);
     const cancel = this.pressed(id, 'back') || !!h?.cancel;
     if (!h?.pad || h.stale || h.seat.brand === 'nintendo') return { ...input, cancel };
     const value = h.pad.buttons[7]?.value ?? 0;
-    if (!h.trigger && value >= AIM && !aiming) h.trigger = { fired: false, edge: false };
+    if (!h.trigger && value >= AIM && !aiming) h.trigger = { at: 'aims', edge: false, down: false };
     const trigger = h.trigger;
     if (!trigger) return { ...input, cancel };
+    if (aiming && trigger.at === 'again') trigger.at = 'aims';
     if (value < RELEASE) {
       h.trigger = undefined;
-      return { ...input, fast: false, cancel: cancel || !trigger.fired };
+      return { ...input, fast: false, cancel: cancel || trigger.at === 'aims' };
     }
-    if (cancel) trigger.fired = true;
+    if (cancel) trigger.at = 'off';
+    if (value < RESET) { trigger.edge = false; if (trigger.at === 'fired') trigger.at = 'again'; }
+    const full = value >= FIRE;
+    // The hunter aims on a press and lunges on its release. One held since before it could aim is let go for a frame, to be a
+    // press again. One eased back says nothing until it can, or it would complain of having no bubble.
+    const fast = trigger.at !== 'off' && trigger.at !== 'fired' && (aiming ? !full : ready ? !trigger.down : full || trigger.at === 'aims');
+    trigger.down = fast;
     // A squeeze straight to the stop still needs one press before its release.
-    const fast = !trigger.fired && (value < FIRE || !aiming);
-    if (value >= FIRE) trigger.fired = true;
-    if (aiming && !trigger.fired && !trigger.edge && value >= EDGE) {
-      trigger.edge = true;
-      // A trigger that pushes back gives way there by itself.
-      if (!this.fine.of(h.pad)) h.rumble.play('edge');
+    if (full && (fast || aiming) && trigger.at !== 'off') trigger.at = 'fired';
+    // A trigger that pushes back does this by itself.
+    if (aiming && trigger.at === 'aims' && !this.fine.of(h.pad)) {
+      h.rumble.hum({ trigger: TENSE * clamp((value - AIM) / (EDGE - AIM)) ** 2 });
+      if (!trigger.edge && value >= EDGE) { trigger.edge = true; h.rumble.play('edge'); }
     }
     return { ...input, fast, cancel };
+  }
+  /** How far the hunter's trigger is on its way to going off, 0 to 1, or nothing if they aim with a button. */
+  pull(id: SeatId): number | undefined {
+    const h = this.pads.get(id);
+    return h?.trigger && clamp((h.pad?.buttons[7]?.value ?? 0) / FIRE);
   }
 
   /** Something happened that this player feels: how hard, 0 to 1, from the left (-1) to the right (1), and how heavy, 0 to 1. */

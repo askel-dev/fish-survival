@@ -65,6 +65,13 @@
 .round .held .go > :first-child { translate: 0 calc(2 * var(--u)); filter: brightness(1.25); }
 .round .now .go > :first-child { animation: round-let-go .5s steps(1) infinite; }
 .round .now .go > :last-child { scale: 1.5; transform-origin: left; margin-left: calc(2 * var(--u)); }
+/* On a controller that is its trigger, unless they hold a button. It fills up as it is squeezed, and goes off when full: with the fish in the outline it goes further in. */
+.round .press { display: grid; }
+.round .press > .shoulder { background: linear-gradient(#e0476a 0 0) 0 0 / 100% calc(var(--pull, 0) * 100%) no-repeat #183b63; }
+.round .ring:not(.held) .press > :last-child, .round .pulled .press > :last-child, .round .held:not(.pulled) .press > :first-child { display: none; }
+.round .pulled .go > .press { translate: 0 calc(var(--pull) * 2 * var(--u)); filter: none; }
+.round .pulled.now .go > .press { animation-name: round-squeeze; }
+@keyframes round-squeeze { 0%, 40% { translate: 0 0; } 41%, 100% { translate: 0 calc(3 * var(--u)); } }
 @keyframes round-let-go { 0%, 40% { translate: 0 calc(2 * var(--u)); } 41%, 100% { translate: 0 calc(-3 * var(--u)); } }
 .round .stick > :nth-child(1) { left: auto; bottom: auto; right: var(--out); top: calc(-12 * var(--u)); }
 .round .stick > .go { left: var(--out); top: calc(-9 * var(--u)); }

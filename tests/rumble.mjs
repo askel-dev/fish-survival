@@ -45,7 +45,7 @@ export async function testRumble(load) {
   // Motors in the triggers, and a driver that only says it has them.
   r = new Rumble(); sent = [];
   r.play('edge'); r.tick(1 / 60, pad(['dual-rumble', 'trigger-rumble']));
-  assert.deepEqual([sent[0][0], sent[0][1].rightTrigger], ['trigger-rumble', .4]);
+  assert.deepEqual([sent[0][0], sent[0][1].rightTrigger], ['trigger-rumble', .7]);
   const liar = pad(['trigger-rumble']), good = liar.vibrationActuator.playEffect;
   liar.vibrationActuator.playEffect = async (type, p) => { if (type === 'trigger-rumble') throw new Error('no'); return good(type, p); };
   r = new Rumble(); sent = []; r.play('edge'); r.tick(1 / 60, liar);
@@ -193,9 +193,11 @@ export async function testRumble(load) {
   }
   // Read back as the controller does: three bits of strength for each tenth of the way that is told to push.
   const strong = ([, a, b, ...f]) => { const zones = a | b << 8, force = f.slice(0, 4).reduce((n, v, i) => n + v * 256 ** i, 0); return Array.from({ length: 10 }, (_, i) => (zones >> i & 1 ? Math.floor(force / 8 ** i) % 8 + 1 : 0)); };
-  assert.deepEqual(strong(gripBytes(GRIPS.taut)), [...GRIPS.taut.push]);
-  // Aiming is felt from where it begins, but doesn't push the finger back out of it.
-  { const [a, b, ...rest] = GRIPS.taut.push, rests = airGrip(2, 2).push[0]; assert.ok(a <= rests && b <= rests && rest.every(k => k >= 5), 'the aim is slack, or pushes itself off'); }
+  assert.deepEqual(strong(gripBytes(GRIPS.empty)), [...GRIPS.empty.push]);
+  // Aiming always ends at the same wall, whatever it aims at, and it is firmer with the fish in the outline. With no bubble
+  // there is none, but it doesn't push out a finger that waits to aim again.
+  assert.deepEqual(GRIPS.taut.wall.slice(0, 2), GRIPS.ready.wall.slice(0, 2)); assert.ok(GRIPS.taut.wall[2] < GRIPS.ready.wall[2]);
+  assert.ok(GRIPS.empty.push.slice(0, 5).every(k => k <= airGrip(2, 2).push[0]) && GRIPS.empty.push.slice(6).every(k => k === 8), 'an empty trigger pushes itself off, or gives way');
   assert.deepEqual(strong(gripBytes({ push: [0, 8, 1, 0, 5, 0, 0, 3, 0, 8] })), [0, 8, 1, 0, 5, 0, 0, 3, 0, 8]);
   // Each bubble spent makes it stiffer, for either animal, and part of a bubble is none.
   for (const most of [4, 1]) {

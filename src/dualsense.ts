@@ -70,13 +70,12 @@ export const airGrip = (left: number, most: number): Grip => AIR[Math.ceil(clamp
 const CHARGE: readonly Grip[] = [[2, 22], [4, 28], [6, 34], [8, 40]].map(([k, hz]) => ({ shake: all(k), hz }));
 export const chargeGrip = (k: number): Grip => CHARGE[Math.min(3, Math.floor(clamp(k) * 4))];
 export const GRIPS = {
-  /**
-   * It aims at nothing: firm all the way, with nothing to break through. The first two parts stay light, or it would push a
-   * finger that has only just begun to aim (`AIM` in seats.ts) back out of it.
-   */
-  taut: { push: [1, 1, 5, 5, 5, 5, 6, 6, 7, 7] },
-  /** The fish is in the outline: a wall that breaks just before the lunge fires (`EDGE` and `FIRE` in seats.ts). */
+  /** A gun's trigger: loose while it aims, then a wall that breaks just before the lunge fires (`EDGE` and `FIRE` in seats.ts). It aims at nothing, so it gives way easily. */
+  taut: { wall: [6, 8, 3] },
+  /** The fish is in the outline: the same wall, and it takes a firm squeeze. */
   ready: { wall: [6, 8, 7] },
+  /** The hunter has no bubble: it won't go off. The first half stays light, or it would push out a finger that waits there to aim again. */
+  empty: { push: [1, 1, 1, 1, 1, 8, 8, 8, 8, 8] },
   /** The lunge, against the water. When it misses, that is gone at once. */
   ride: { push: all(5) },
 } as const satisfies Record<string, Grip>;

@@ -14,7 +14,7 @@ import { prompt, shaking, shakingName, speaker } from './prompts';
 import { BOARD, Rivalry, type Choice, type Cue, type Result } from './rivalry';
 import { JAW, jawAt } from './shark-above';
 import {
-  CROWN, FRY, GOLD, Ink, LINE, MARKS, MOON, ON, backOf, bite, cancelButton, cancelKey, cancelMark, cap, crown, crownAt, device, el, glyph, goOf, moon, numeral, plain, tag, token, type Holder,
+  CROWN, FRY, GOLD, Ink, LINE, MARKS, MOON, ON, backOf, bite, cancelButton, cancelKey, cancelMark, cap, crown, crownAt, device, el, glyph, goOf, huntOf, moon, numeral, plain, tag, token, type Holder,
 } from './signs';
 import { LOSES } from './sound';
 import { strength } from './touch';
@@ -32,8 +32,8 @@ export type Side = 'fish' | 'hunter';
 export type { Holder };
 /** `air`: its bubbles, with parts of one, out of `most`. `half`: half its width, if it is rounder than its length says. `lost`: nobody steers it just now. */
 export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number; half?: number; lost?: boolean }
-/** `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
-export interface Now { fish: Body; hunter: Body; aiming?: Holder; sighted: boolean; jaws: number; left: number; eaten: number; loose?: number }
+/** `pull`: how far the trigger they aim with is on its way to going off, 0 to 1. `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
+export interface Now { fish: Body; hunter: Body; aiming?: Holder; pull?: number; sighted: boolean; jaws: number; left: number; eaten: number; loose?: number }
 /** Seconds between two of those a gold fish counts for, on their way to the number. */
 const TRAILS = .08;
 /** How a sign gets into the picture, a pixel at a time: in the water under whatever swims, or on top of it all. */
@@ -342,7 +342,7 @@ export class RoundUi {
   private ringOf(h: Holder, side: Side): HTMLElement {
     if (h.kind === 'bot') return el('ring gone');
     const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [arrow('up'), arrow('left'), arrow('down'), arrow('right')];
-    const go = el('go', goOf(h), side === 'fish' ? el('bubble') : bite());
+    const go = side === 'fish' ? el('go', goOf(h), el('bubble')) : el('go', huntOf(h), bite());
     const keys = el(`ring ${h.kind === 'pad' ? 'stick' : 'caps'} ${side}`, ...ways, go);
     keys.role = 'img'; keys.ariaLabel = `Player ${h.n} steers the ${side === 'fish' ? 'orange fish' : 'hammerhead'}`;
     return keys;
@@ -642,6 +642,8 @@ export class RoundUi {
         s.ring.classList.toggle('gone', busy || this.knows(s) || !(held || (b.air >= 1 && (near || !s.tried))));
         s.ring.classList.toggle('held', held);
         s.ring.classList.toggle('now', held && now.sighted);
+        s.ring.classList.toggle('pulled', held && now.pull !== undefined);
+        if (held) s.ring.style.setProperty('--pull', String(now.pull ?? 0));
         if (held && now.aiming) {
           s.ring.classList.remove('beside', 'left');
           this.aimKeys(s, now.aiming, ...at(x, y));

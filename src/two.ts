@@ -348,7 +348,7 @@ function nowOf(): Now {
   const { fish, hunter, sighted, left, eaten, loose } = match!.duel;
   const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s === fish ? balloon.long : s.length, half: s === fish ? balloon.half : undefined, lost: s.whizzing || !!s.wall, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles });
   const aiming = hunter.stage === 'aim' ? hands[match!.hunter] : undefined;
-  return { fish: body(fish), hunter: body(hunter), aiming, sighted, jaws: hunter.wall ? 0 : hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten, loose };
+  return { fish: body(fish), hunter: body(hunter), aiming, pull: aiming && seats.pull(aiming.seat), sighted, jaws: hunter.wall ? 0 : hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten, loose };
 }
 /** The hour it looks like. Between two turns a night goes by. */
 const hour = (): number => (!ended ? hourAt(match!.duel.left) : phase === 'meet' ? nextDay(hourAt(ended.left), clamp(since / NIGHT)) : hourAt(remains()));
@@ -468,12 +468,12 @@ function sense(dt: number): void {
   sparks.tick(dt, sighted ? clamp(1 - d / 150) : null, k => feel('hunter', 'spark', k, -way));
   const air = (s: Swimmer) => airGrip(s.bubbles * s.kind.bubbles, s.kind.bubbles);
   seats.resist(prey, air(f));
-  seats.resist(jaws, h.stage === 'aim' ? (stands ? GRIPS.ready : GRIPS.taut) : h.stage === 'warn' ? chargeGrip(h.opened / h.kind.warns) : h.stage === 'burst' ? GRIPS.ride : h.stage === 'spent' || h.wall ? SLACK : air(h));
+  seats.resist(jaws, h.stage === 'aim' ? (stands ? GRIPS.ready : GRIPS.taut) : h.stage === 'warn' ? chargeGrip(h.opened / h.kind.warns) : h.stage === 'burst' ? GRIPS.ride : h.stage === 'spent' || h.wall ? SLACK : h.ready ? air(h) : GRIPS.empty);
 }
 function swim(dt: number): void {
   const m = match!, mine: [Steering, Steering] = [seats.steering(hands[0].seat), seats.steering(hands[1].seat)];
   if (phase === 'play') {
-    const aiming = m.duel.hunter.stage === 'aim', attack = seats.hunt(hands[m.hunter].seat, aiming);
+    const aiming = m.duel.hunter.stage === 'aim', attack = seats.hunt(hands[m.hunter].seat, aiming, m.duel.hunter.stage === 'swim' && m.duel.hunter.ready);
     mine[m.hunter] = attack;
     // Cancel even a buffered press before processing the release.
     if (attack.cancel) {

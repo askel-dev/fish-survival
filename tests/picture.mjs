@@ -75,7 +75,7 @@ export async function testPicture() {
       const { RoundUi } = await import('/src/round.ts');
       document.documentElement.style.setProperty('--u', '2px');
       await document.fonts.load('20px "Nibblet Line"');
-      const ui = new RoundUi(document.body), seen = [];
+      const ui = new RoundUi(document.body), seen = [], faces = [];
       ui.fit({ at: (x, y) => [x * 2, y * 2], scale: 2, u: 2, w: 960, h: 540 });
       const fish = { x: 300, y: 120, heading: 0, length: 22, air: 4, most: 4 };
       const hunter = { x: 45, y: 225, heading: 0, length: 58, air: 1, most: 1 };
@@ -88,12 +88,23 @@ export async function testPicture() {
           hunter.heading = heading;
           ui.tick(1 / 60, { ...now, aiming });
           const a = cancel.getBoundingClientRect(), b = go.getBoundingClientRect();
+          const face = [...go.querySelectorAll('.shoulder, canvas')].filter(e => e.getBoundingClientRect().width).map(e => e.ariaLabel).join();
+          if (kind === 'pad') faces.push(face);
+          if (kind === 'pad' && brand !== 'nintendo') {
+            // Squeezed, it is the trigger, and fills up. It doesn't lie over the other key either.
+            ui.tick(1 / 60, { ...now, aiming, pull: .5 });
+            const pull = go.querySelector('.shoulder'), c = pull.getBoundingClientRect();
+            if (!c.width || go.querySelector('.press canvas').getBoundingClientRect().width || !getComputedStyle(pull).backgroundSize.includes('50%')) throw Error('the trigger does not fill');
+            if (!(a.right <= c.left || a.bottom <= c.top) || c.bottom > 540) throw Error('the trigger overlaps or clips');
+          }
           if (!a.width || a.left < 0 || a.bottom > 540 || !(a.right <= b.left || a.bottom <= b.top)) throw Error('aim prompts overlap or clip: ' + JSON.stringify({ kind, brand, heading, a, b }));
         }
         seen.push(cancel.querySelector('kbd')?.dataset.key ?? cancel.textContent);
         ui.cancelled(); ui.tick(1 / 60, now); ui.tick(1 / 60, { ...now, aiming });
         if (!cancel.hidden) throw Error('showed a learned cancel key');
       }
+      // Aiming with a button, that is what is shown: it is let go of, and a trigger is squeezed.
+      if (new Set(faces.slice(0, 2)).size !== 1 || faces[0] !== 'A,Bite the orange fish' || faces[2] !== 'Cross,Bite the orange fish') throw Error('aims with ' + faces);
       // Only a human needs to move to start a turn, and only their controls should be shown.
       const human = { n: 1, kind: 'left', brand: 'xbox' }, bot = { n: 2, kind: 'bot' };
       for (const first of [true, false]) {
