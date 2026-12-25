@@ -157,6 +157,9 @@
 .round [aria-pressed=true] .check canvas { visibility: visible; filter: brightness(.2); }
 .round .picks { display: flex; gap: calc(10 * var(--u)); margin-top: calc(8 * var(--u)); pointer-events: auto; }
 .round .paused .picks { margin-top: calc(12 * var(--u)); }
+.round .paused .picks button { position: relative; }
+.round .paused .picks button.selected { border-image-source: url(./pill-on.svg); }
+.round .paused .confirm { position: absolute; left: 50%; top: calc(100% + 4 * var(--u)); translate: -50% 0; display: flex; gap: calc(3 * var(--u)); pointer-events: none; }
 .round .offer { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; align-items: center; gap: calc(6 * var(--u)); height: calc(36 * var(--u)); }
 .round .offer > :last-child { justify-self: start; }
 /* A press shown on the picture of the key itself, until it is made. */

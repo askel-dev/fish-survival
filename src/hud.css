@@ -130,6 +130,9 @@ body > .back.gone { opacity: 0; visibility: hidden; }
 .veil section { position: relative; display: grid; justify-items: center; text-align: center; color: #fbfff4; }
 h1 { margin: 0; font-size: inherit; }
 #pause-title { margin-bottom: calc(10 * var(--u)); }
+#paused .picks button { position: relative; }
+body:not([data-device=touch]) #paused .picks button.selected { outline: none; border-image-source: url(./pill-on.svg); }
+#paused .confirm { position: absolute; left: 50%; top: calc(100% + 4 * var(--u)); translate: -50% 0; display: inline-flex; pointer-events: none; }
 p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
 #score.best { color: #fde084; }
 /* The jaw shuts on the sea as it was, then opens on it darkened, with the news in its mouth (jaw.ts has the times). */

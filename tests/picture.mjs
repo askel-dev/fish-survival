@@ -169,6 +169,25 @@ export async function testPicture() {
       ui.tick(9, now);
       if (wins() !== 'P1 wins: 3,P2 wins: 3' || document.querySelector('.fire:not([hidden])')) throw Error('a draw changed the score');
       ui.oncue = () => {};
+      // Pause menu with a PlayStation controller: Circle is on Resume (not Leave), and stick/Cross navigates and selects.
+      const picked = [], ps = { n: 1, kind: 'pad', brand: 'playstation' };
+      ui.onpick = what => picked.push(what);
+      ui.pause({ fish: ps, hunter: bot });
+      const labels = sel => [...document.querySelectorAll(sel)].map(e => e.ariaLabel);
+      if (!labels('.paused .on canvas').includes('Circle')) throw Error('resume missing Circle prompt: ' + labels('.paused .on canvas'));
+      if (labels('.paused .back canvas').includes('Circle')) throw Error('leave still shows Circle prompt');
+      if (!document.querySelector('.paused .on.selected .confirm canvas[aria-label="Cross"]')) throw Error('resume not selected with Cross confirm');
+      ui.movePause(-1);
+      if (!document.querySelector('.paused .on.selected')) throw Error('left wrapped off resume');
+      ui.movePause(1);
+      if (!document.querySelector('.paused .feel.selected .confirm canvas[aria-label="Cross"]')) throw Error('did not move to vibration');
+      ui.choosePause();
+      ui.movePause(1); ui.movePause(1);
+      if (!document.querySelector('.paused .back.selected .confirm canvas[aria-label="Cross"]')) throw Error('did not clamp at leave');
+      ui.choosePause();
+      if (picked.join() !== 'feel,back') throw Error('wrong pause picks: ' + picked.join());
+      ui.resume();
+      ui.onpick = () => {};
       return seen;
     });
     assert.deepEqual(keys, ['KeyQ', 'KeyU', 'LT', 'L2', 'ZL']);
@@ -328,7 +347,110 @@ export async function testPicture() {
     assert.equal(reduced.secOpacity, '1', 'win dialog hidden under reduced motion');
     assert.equal(reduced.still, true, 'win celebration canvas moved under reduced motion');
     assert.deepEqual(page.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
+
+    // 3b. Solo pause menu: Circle closes the pause menu instead of leaving, and stick + Cross navigates to leave.
+    const soloPause = await page.run(async () => {
+      document.querySelector('#restart').click();
+      const { game } = window.one;
+      game.elapsed = 10;
+      let state = null;
+      const mkPad = (axes = [0, 0], down = []) => ({
+        connected: true, mapping: 'standard', index: 0, id: 'DualSense Wireless Controller',
+        axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })),
+      });
+      navigator.getGamepads = () => (state ? [state] : []);
+      const step = async (axes = [0, 0], down = []) => {
+        state = mkPad(axes, down);
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      };
+      await step();
+      await step([0, 0], [9]); // Start -> pause
+      await step();
+      const pausedEl = document.querySelector('#paused');
+      const opened = !pausedEl.hidden;
+      const resumeHasCircle = !!document.querySelector('#resume [data-prompt="east"] canvas[aria-label="Circle"]');
+      const backHasCircle = !!document.querySelector('#paused .back [data-prompt="east"]');
+      const selectedStart = document.querySelector('#paused .picks .selected')?.id;
+      await step([0, 0], [1]); // Circle -> closes pause menu
+      await step();
+      const closedByCircle = pausedEl.hidden;
+      // Pause again, move right twice to Leave, press Circle -> still closes instead of leaving.
+      await step([0, 0], [9]); await step();
+      await step([1, 0]); await step();
+      const midSelected = document.querySelector('#paused .picks .selected')?.id;
+      await step([1, 0]); await step();
+      const endSelected = document.querySelector('#paused .picks .selected')?.className;
+      await step([0, 0], [1]); await step();
+      const closedFromBackByCircle = pausedEl.hidden;
+      // Pause again, move to Leave, intercept click to verify Cross activates Leave.
+      let leftByCross = false;
+      document.querySelector('#paused .back').onclick = () => { leftByCross = true; };
+      await step([0, 0], [9]); await step();
+      await step([1, 0]); await step();
+      await step([1, 0]); await step();
+      await step([0, 0], [0]); await step();
+      navigator.getGamepads = () => [];
+      return { opened, resumeHasCircle, backHasCircle, selectedStart, closedByCircle, midSelected, endSelected, closedFromBackByCircle, leftByCross };
+    });
+    assert.deepEqual(soloPause, {
+      opened: true, resumeHasCircle: true, backHasCircle: false, selectedStart: 'resume',
+      closedByCircle: true, midSelected: 'feel', endSelected: 'back selected',
+      closedFromBackByCircle: true, leftByCross: true,
+    }, 'solo pause Circle / stick navigation failed: ' + JSON.stringify(soloPause));
     await page.close();
+
+    // 3c. Couch VS pause menu: Circle closes pause menu instead of leaving; stick + Cross leaves.
+    const twoPage = await browser.page(home + 'index.html#join');
+    const couchPause = await twoPage.run(async () => {
+      let state = null;
+      const mkPad = (axes = [0, 0], down = []) => ({
+        connected: true, mapping: 'standard', index: 0, id: 'DualSense Wireless Controller',
+        axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })),
+      });
+      navigator.getGamepads = () => (state ? [state] : []);
+      const step = async (axes = [0, 0], down = []) => {
+        state = mkPad(axes, down);
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      };
+      // Join with PlayStation controller, pick fish (right), call bot (up) to start match.
+      await step();
+      await step([0, 0], [0]); await step(); // join
+      await step([1, 0]); await step(); // pick right side (fish)
+      await step([0, -1]); await step(); // up -> start vs bot
+      // Wait for match (skip film once if it opens).
+      let skipped = false;
+      for (let i = 0; i < 180 && !['meet', 'play'].includes(window.two.phase); i++) {
+        if (window.two.phase === 'film' && !skipped) { skipped = true; await step([0, 0], [1]); }
+        await step();
+      }
+      await step(); // Neutral frame after match opens so settle() clears stale state.
+      const inMatch = ['meet', 'play'].includes(window.two.phase);
+      await step([0, 0], [9]); await step(); // Options -> pause
+      const opened = window.two.paused;
+      await step([0, 0], [1]); await step(); // Circle -> must close pause, NOT leave!
+      const resumedByCircle = !window.two.paused && ['meet', 'play'].includes(window.two.phase);
+      // Pause again, move right twice to Leave, press Circle -> still closes instead of leaving!
+      await step([0, 0], [9]); await step();
+      const reopened = window.two.paused;
+      await step([1, 0]); await step();
+      await step([1, 0]); await step();
+      await step([0, 0], [1]); await step();
+      const closedFromBackByCircle = !window.two.paused && ['meet', 'play'].includes(window.two.phase);
+      // Pause again, move right twice to Leave, press Cross -> leaves back to lobby.
+      await step([0, 0], [9]); await step();
+      await step([1, 0]); await step();
+      await step([1, 0]); await step();
+      await step([0, 0], [0]); await step();
+      for (let i = 0; i < 120 && window.two.phase !== 'lobby'; i++) await step();
+      const leftByCross = window.two.phase === 'lobby';
+      navigator.getGamepads = () => [];
+      return { inMatch, opened, resumedByCircle, reopened, closedFromBackByCircle, leftByCross };
+    });
+    assert.deepEqual(couchPause, {
+      inMatch: true, opened: true, resumedByCircle: true, reopened: true, closedFromBackByCircle: true, leftByCross: true,
+    }, 'couch VS pause Circle / stick navigation failed: ' + JSON.stringify(couchPause));
+    assert.deepEqual(twoPage.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
+    await twoPage.close();
 
     // 4. Benchmark page completes automatically, shows average FPS, and restarts on Again.
     const bench = await browser.page(home + 'bench.html');
