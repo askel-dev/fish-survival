@@ -85,6 +85,8 @@ Made for this game from nothing by `tools/sounds/balloon.mjs`: balloon-pop.mp3, 
 
 Made for this game from nothing by `tools/sounds/bonk.mjs`: bonk-reef.mp3, bonk-glass.mp3, bonk-boing.mp3 and bonk-dizzy.mp3.
 
+Made for this game from nothing by `tools/sounds/dazzle.mjs`: dazzle-glass.mp3.
+
 ## From Nibblet
 
 Made by askel-dev for the fishing game Nibblet, and played on its own engine by `tools/sounds/nibblet.mjs`, some of them rebalanced.

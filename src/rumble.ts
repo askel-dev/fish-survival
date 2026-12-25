@@ -72,6 +72,8 @@ export const FEELS = {
     ...[.59, .75, .9, 1.04].map((at, i) => ({ at, lasts: .1, low: .85 - .17 * i, shape: 'swell' as const, hz: [44 + 9 * i, 80 + 9 * i] as const })),
     { at: 1.25, lasts: .34, low: .22, shape: 'swell', hz: [30, 36], across: [-1, 1] }, { at: 1.6, lasts: .34, low: .18, shape: 'swell', hz: [36, 30], across: [1, -1] },
   ],
+  /** The lighthouse's light in its eyes: a bright flare in both hands that flickers out. Nothing deep: it doesn't hurt, it only can't see. */
+  dazzled: [{ lasts: .2, high: 1, grain: .5, shape: 'fall', buzz: 250 }, ...[.26, .36, .47].map((at, i) => ({ at, lasts: .05, high: .5 - .12 * i, shape: 'fall' as const, buzz: 230 }))],
   /** The same for the fish, whose doing it is: a knock on the glass, and then it giggles. */
   haha: [{ lasts: .05, low: .5, high: .3, hz: [160, 90] }, ...[.45, .54, .63, .72, .81].map((at, i) => ({ at, lasts: .04, high: .75 - .1 * i, buzz: 230 - 18 * i, across: i % 2 ? [.6, .6] as const : [-.6, -.6] as const }))],
   /** Crunch. Crunch. Then what is between the jaws thrashes from side to side, less and less (`TRICKS` in dualsense.ts). */

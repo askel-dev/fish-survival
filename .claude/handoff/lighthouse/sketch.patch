@@ -1,0 +1,395 @@
+diff --git a/src/bot.ts b/src/bot.ts
+index 1902d7b..4e0e757 100644
+--- a/src/bot.ts
++++ b/src/bot.ts
+@@ -4,6 +4,7 @@ import { covers } from './lane';
+ import type { Steering } from './player';
+ import type { Fish } from './shoal';
+ import type { Swimmer } from './swimmer';
++import { OPT, SWEEP, lightAt } from './sweep';
+ 
+ /** Seconds between looks at the reef. Hold the stick and button between decisions. */
+ const REACT = { hunter: .14, fish: .4 };
+@@ -45,7 +46,7 @@ export class Bot {
+     return this.input;
+   }
+ 
+-  private hunt({ fish: f, hunter: h, lane }: Duel): Input {
++  private hunt({ fish: f, hunter: h, lane, beam, blind }: Duel): Input {
+     const x = f.x - h.x, y = f.y - h.y, d = Math.hypot(x, y);
+     const lead = (seconds: number) => Math.atan2(y + f.vy * seconds, x + f.vx * seconds);
+     if (h.bursting || h.wall) return still;
+@@ -61,6 +62,10 @@ export class Bot {
+       return steer(lead(ahead), true, .75);
+     }
+     this.aimed = 0;
++    if (beam !== null && blind && !h.bursting) {
++      // Against the light, so that it is by soonest.
++      return steer(clear(h, beam - SWEEP.way * Math.PI / 2, 40));
++    }
+     // Get clear of a fish under the belly, then circle back. Hold off a little while recharging.
+     if (d < 42) return steer(clear(h, h.heading, 55));
+     const aim = lead(.55);
+@@ -68,7 +73,7 @@ export class Bot {
+     return steer(clear(h, lead(Math.min(1.6, d / 120)), 32), false, d < 90 ? .32 : 1);
+   }
+ 
+-  private feed({ fish: f, hunter: h, shoals, gold, mouth, lane }: Duel): Input {
++  private feed({ fish: f, hunter: h, shoals, gold, mouth, lane, beam }: Duel): Input {
+     if (f.whizzing) return still;
+     // Choose the open side of a lunge once, so a moving outline won't turn the fish back into it.
+     if (h.stage !== 'warn' && !h.bursting) this.dodge = undefined;
+@@ -91,7 +96,7 @@ export class Bot {
+       const dx = prey.x - f.x, dy = prey.y - f.y, d = Math.hypot(dx, dy);
+       const angle = Math.abs(turn(f.heading, Math.atan2(dy, dx)));
+       const risk = danger && Math.hypot(prey.x - h.x, prey.y - h.y) < 85 ? 70 : 0;
+-      const cost = d + 22 * angle + risk - (prey === gold ? 50 : 0) - (prey === this.meal ? 20 : 0);
++      const cost = d + 22 * angle + risk - (prey === gold ? 50 : 0) - (prey === this.meal ? 20 : 0) - (beam !== null && lightAt(beam, prey.x, prey.y) > 0 ? OPT.likes : 0);
+       if (cost < best && f.fits(prey.x, prey.y)) { best = cost; meal = prey; }
+     }
+     this.meal = meal;
+diff --git a/src/duel.ts b/src/duel.ts
+index 87680e7..7591661 100644
+--- a/src/duel.ts
++++ b/src/duel.ts
+@@ -7,6 +7,7 @@ import { Prize, WORTH } from './prize';
+ import { Shoals, type Fish } from './shoal';
+ import type { Arena } from './spots';
+ import { KINDS, Swimmer } from './swimmer';
++import { OPT, angleAt, lightAt, lure } from './sweep';
+ 
+ /** The still view of the home reef a turn is played in, unless the page asks for one of its own size about the same middle. */
+ export const ARENA = { x0: 900, y0: 1000, x1: 1500, y1: 1330 } as const;
+@@ -68,6 +69,9 @@ export class Duel {
+   lane: Lane | null = null;
+   /** How hard the water draws the fish in, 0 to 1. */
+   drawn = 0;
++  beam: number | null = null;
++  blind = false;
++  stat = { lit: 0, blind: 0, broke: 0, n: 0 };
+   readonly shoals = new Shoals(BARREN);
+   private happened: DuelEvent[] = [];
+   private count = 0;
+@@ -89,6 +93,7 @@ export class Duel {
+   /** The same `seed` gives both turns of a match the same sea to start from. One more than `mark` wins. */
+   constructor(seed = 31, private readonly arena: Arena = ARENA, private readonly mark = Infinity) {
+     this.place();
++    if (arena.sweep && OPT.on) this.beam = angleAt(0);
+     this.prize = new Prize(this.shoals, arena, seed, (x, y) => this.hunter.fits(x, y) && !this.shoals.depleted(x, y));
+     this.shoals.reseed(seed);
+     for (let i = 0; i < SETTLE; i++) this.sea(1 / 60);
+@@ -130,6 +135,14 @@ export class Duel {
+     this.happened = [];
+     if (this.ended) return;
+     this.elapsed += dt;
++    if (this.beam !== null) {
++      this.beam = angleAt(this.elapsed);
++      if (OPT.lure) lure(this.shoals, this.beam, dt);
++      const h = this.hunter, x = h.x + Math.cos(h.heading) * 24, y = h.y + Math.sin(h.heading) * 20;
++      this.blind = OPT.blind && lightAt(this.beam, x, y) > 0;
++      if (this.blind) { this.stat.blind++; if (h.stage === 'aim') { h.cancelAim(); this.stat.broke++; } hunter = { ...hunter, fast: false }; }
++      this.stat.n++; if (lightAt(this.beam, this.fish.x, this.fish.y) > 0) this.stat.lit++;
++    }
+     const { fish: f, hunter: h } = this, could = { fish: f.ready, hunter: h.ready };
+     this.move(dt, fish, hunter);
+     this.pass(dt, this.left);
+@@ -274,7 +287,7 @@ export class Duel {
+       this.happened.push({ kind: 'mouthful', x: meal.x, y: meal.y, size: meal.above.len });
+       return;
+     }
+-    this.overfish(meal);
++    if (!(OPT.exempt && this.beam !== null && lightAt(this.beam, meal.x, meal.y) > 0)) this.overfish(meal);
+     this.count++;
+     this.pile.push(meal);
+     this.fish.fill();
+diff --git a/src/glow.ts b/src/glow.ts
+index f0cc6ab..c9fb91e 100644
+--- a/src/glow.ts
++++ b/src/glow.ts
+@@ -2,6 +2,7 @@ import type { RGB } from './color';
+ import { clamp } from './grid';
+ import type { Env } from './light';
+ import { PLACES } from './map';
++import { SHOWN } from './sweep';
+ import { rgbOf, type Color, type Sprite } from './kit';
+ 
+ /*
+@@ -67,10 +68,11 @@ export const CELL = 4;
+  * much of daylight it is on what it falls on, close in, and `haze` the light that hangs in the air on its way, which
+  * is what keeps it one long wedge over deep water, where there is nothing to light.
+  */
+-export const BEAM = { x: PLACES.lighthouse[0], y: PLACES.lighthouse[1] - 67, turn: 64, far: 1500, wide: 5, opens: .13, rgb: [1, .9, .68] as RGB, k: .28, haze: [.055, .075, .1] as RGB };
++export const BEAM = { x: PLACES.lighthouse[0], y: PLACES.lighthouse[1] - 67, turn: 64, far: 1500, wide: 5, opens: .13, rgb: [1, .9, .68] as RGB, k: .5, haze: [.09, .085, .05] as RGB };
+ export interface Beam { x: number; y: number; cos: number; sin: number; /** 0 when it is out, or nowhere near the view. */ by: number }
+ /** The beam as it falls on a view `w` wide with its corner at world (cx, cy). */
+ export function beamAt(t: number, { dark }: Env, cx: number, cy: number, w: number, h: number): Beam {
++  if (SHOWN.a !== null) return { x: BEAM.x - cx, y: BEAM.y - cy, cos: Math.cos(SHOWN.a), sin: Math.sin(SHOWN.a), by: 1 };
+   const a = t / BEAM.turn * Math.PI * 2, x = BEAM.x - cx, y = BEAM.y - cy, off = Math.hypot(x - clamp(x, 0, w), y - clamp(y, 0, h));
+   return { x, y, cos: Math.cos(a), sin: Math.sin(a), by: off > BEAM.far ? 0 : dark };
+ }
+diff --git a/src/ground.ts b/src/ground.ts
+index f520329..d7320f1 100644
+--- a/src/ground.ts
++++ b/src/ground.ts
+@@ -199,6 +199,7 @@ const low = (m: number): boolean => m !== M.Grass && m !== M.Moss && m !== M.Fac
+ function landAt(x: number, y: number, coast: number, pond: number, level: number): M {
+   if (pond > 0) return M.Pond;
+   if (pond > -3.4) return M.Mud;
++  if (x > 1650 && x < 1870 && y > 1080 && y < 1260) return coast < 15 + beachEdge(x, y) * 8 ? M.Rock : M.Grass;
+   if (level === 0 && coast < beachWidth(x, y)) return y < 640 && x > 460 && x < 1530 && shingly(x, y) > .3 ? M.Rock : M.Sand;
+   return level > 0 && woods(x, y) > .42 ? M.Moss : M.Grass;
+ }
+diff --git b/src/light-scenery.ts b/src/light-scenery.ts
+new file mode 100644
+index 0000000..0a5fffb
+--- /dev/null
++++ b/src/light-scenery.ts
+@@ -0,0 +1,26 @@
++import { dice, lit, put, rect, sprite, type Sprite } from './kit';
++import { boardsUp, tone } from './landmarks';
++import { P } from './palette';
++export function cottage(): Sprite {
++  const s = sprite(46, 40, 23, 36, { box: { x0: 5, x1: 41, depth: 14, height: 20, eave: 12, pitch: 1 } }), r = dice(5), C = P.cream;
++  for (let y = 21; y < 37; y++) for (let x = 5; x < 41; x++) put(s, x, y, tone(C, (x < 8 ? 4 : x > 37 ? 2 : 3) - (y === 21 || y === 22 ? 1 : 0) - (y > 34 ? 1 : 0) - (r() > .94 ? 1 : 0)));
++  // The roof: its back slope a strip, its front one in courses of slate.
++  for (let y = 5; y < 22; y++) { const in_ = y < 8 ? 4 - (y - 5) : 0; for (let x = 3 + in_; x < 43 - in_; x++) { const c = y < 8, row = Math.floor((y - 8) / 3), joint = (x + row * 3) % 6 === 0; put(s, x, y, y === 8 ? P.red[4] : c ? P.red[1] : tone(P.red, (x < 12 ? 3 : 2) + ((y - 8) % 3 === 0 ? 1 : 0) - (joint || (y - 8) % 3 === 2 ? 1 : 0))); } }
++  rect(s, 3, 21, 40, 1, P.red[0]);
++  rect(s, 31, 0, 6, 9, P.rock[4]); rect(s, 35, 0, 2, 9, P.rock[2]); rect(s, 30, 0, 8, 2, P.rock[5]); rect(s, 32, 0, 4, 1, P.rock[0]);
++  boardsUp(s, 20, 25, 7, 12, P.teal, 3, 3, 3); rect(s, 19, 24, 9, 1, P.cream[1]);
++  for (const x of [9, 31]) { rect(s, x, 26, 7, 6, P.teal[1]); rect(s, x + 1, 27, 5, 4, lit(P.lamp[2])); rect(s, x + 3, 27, 1, 4, P.teal[1]); rect(s, x - 1, 32, 9, 1, P.red[2]); }
++  return s;
++}
++export function jetty(): Sprite {
++  const s = sprite(17, 40, 8, 4, { flat: true }), r = dice(9);
++  for (let y = 0; y < 36; y++) { const gap = y % 4 === 3, t = 4 - Math.floor(r() * 2); for (let x = 2; x < 15; x++) put(s, x, y, gap ? P.grey[0] : tone(P.grey, t - (x > 12 ? 1 : 0) + (x === 2 ? 1 : 0))); }
++  for (const y of [8, 21, 33]) for (const x of [0, 14]) { rect(s, x, y - 3, 3, 9, P.bark[2]); rect(s, x, y - 3, 3, 2, P.grey[5]); rect(s, x + 2, y - 1, 1, 7, P.bark[0]); }
++  return s;
++}
++export function dinghy(): Sprite {
++  const s = sprite(17, 32, 8, 16);
++  for (let y = 0; y < 32; y++) { const u = y / 31, h = 7.4 * Math.min(1, Math.sqrt(Math.max(0, 1 - ((.62 - u) / .64) ** 2)) * 1.02); if (y > 29) continue; for (let x = 0; x < 17; x++) { const d = Math.abs(x - 8) / h; if (d > 1) continue; put(s, x, y, d > .74 ? (x < 8 ? P.red[3] : P.red[1]) : d > .6 ? P.cream[3] : x % 4 === 0 ? P.wood[2] : P.wood[4]); } }
++  for (const y of [11, 21]) rect(s, 3, y, 11, 3, P.wood[5]), rect(s, 3, y + 2, 11, 1, P.wood[1]);
++  return s;
++}
+diff --git a/src/scene.ts b/src/scene.ts
+index 674616d..0f512e2 100644
+--- a/src/scene.ts
++++ b/src/scene.ts
+@@ -9,6 +9,7 @@ import * as life from './nature-reef';
+ import { MORE_CLEAR, more, sunkAt } from './scene-more';
+ import type { Bed } from './scene-more';
+ import type { Lamp, Thing } from './things';
++import { cottage, dinghy, jetty } from './light-scenery';
+ interface Foot { x0: number; y0: number; x1: number; y1: number }
+ const things: Thing[] = [], beds: Bed[] = [];
+ export const lamps: Lamp[] = [];
+@@ -37,6 +38,7 @@ const grow = (s: Sprite, x: number, y: number, extra: Partial<Thing> = {}): void
+ /** What lies flat on the ground: whatever stands on it is drawn over it, so it is sorted by its back edge, `deep` pixels up from its front one. */
+ const lying = (deep: number): Partial<Thing> => ({ over: -deep });
+ 
++const ROCKS = [[1836, 1160, 26, 2], [1832, 1190, 18, 5], [1812, 1217, 20, 7], [1687, 1202, 24, 4], [1682, 1160, 15, 6], [1702, 1134, 20, 8], [1902, 1112, 22, 3], [1612, 1098, 20, 1]] as const;
+ /* ------------------------------------------------------------------ by hand */
+ const far = (x: number, y: number, [px, py]: Pt, r: number): boolean => (x - px) ** 2 + ((y - py) * 1.3) ** 2 > r * r;
+ 
+@@ -46,6 +48,11 @@ function setDown(): void {
+   // The islets.
+   stand(built.lighthouse(), ...at.lighthouse, { tall: true, mirror: true });
+   lamps.push({ x: at.lighthouse[0], y: at.lighthouse[1] - 66, r: 40 }, { x: at.lighthouse[0], y: at.lighthouse[1], r: 60 });
++  stand(cottage(), 1722, 1196, { mirror: false });
++  lamps.push({ x: 1722, y: 1196, r: 34 });
++  stand(jetty(), 1738, 1228, { over: -40, noShadow: true });
++  stand(dinghy(), 1757, 1252, { rides: 1.3, noShadow: true });
++  for (const [x, y, w, k] of ROCKS) { stand(nature.rock(k, w, 'sea'), x, y, { mirror: true }); block(x, y, w * .8, w * .4); }
+   stand(nature.pine(9, 1.1), ...at.lonePine, { tall: true, sway: 2 });
+   for (const [x, y, k] of [[1794, 500, 1], [1822, 482, 2], [1778, 484, 4]] as const) stand(life.palm(k), x, y, { tall: true, sway: 1.8, bare: true });
+ }
+diff --git a/src/shaders-light.ts b/src/shaders-light.ts
+index 59ffbd1..bb0efa3 100644
+--- a/src/shaders-light.ts
++++ b/src/shaders-light.ts
+@@ -29,13 +29,15 @@ float sunAt(ivec2 w) {
+ }
+ /** What a spot of colour \`on\` gives back of the light of what shines (glow.ts): the things \`about\` it, and the lighthouse. \`at\` is in art pixels of the view. */
+ vec3 shone(vec3 on, vec3 about, vec2 at) {
+-  vec3 light = (on + ${f(HANGS)}) * about;
+-  if (lights.z > 0.) {
+-    vec2 d = (at - beam.xy) * vec2(1., 1.2);
+-    float along = abs(dot(d, beam.zw)), u = (d.x * beam.w - d.y * beam.z) / (${f(BEAM.wide)} + along * ${f(BEAM.opens)}), side = max(0., 1. - u * u);
+-    light += (on * ${vec3(BEAM.rgb, BEAM.k)} + ${vec3(BEAM.haze)}) * side * side * max(0., 1. - along / ${f(BEAM.far)}) * lights.z;
+-  }
+-  return light;
++  return (on + ${f(HANGS)}) * about;
++}
++vec3 beamed(vec3 on, vec2 at) {
++  if (lights.z <= 0.) return vec3(0.);
++  vec2 d = (at - beam.xy) * vec2(1., 1.2);
++  float along = dot(d, beam.zw), u = abs(d.x * beam.w - d.y * beam.z) / (10. + max(0., along) * .15);
++  if (along < 0. || u > 1.) return vec3(0.);
++  float side = smoothstep(0., .22, 1. - u) * (.62 + .38 * (1. - u));
++  return (on * ${vec3(BEAM.rgb, BEAM.k)} * mix(1., 1.5, DARK) + ${vec3(BEAM.haze)}) * side * smoothstep(0., 14., along) * max(.25, 1. - along / 520.);
+ }
+ /**
+  * A colour of the picture as the hour and the lamps make it. \`k\` is what is known of the pixel it comes from, \`fall\` the
+@@ -65,6 +67,7 @@ vec3 lit(uvec4 k, int fall, ivec2 q, vec2 at) {
+     plain += shone(c, about.rgb * (raised ? .35 : 1.), at);
+     plain = mix(plain, clamp(mix(grey, c, ${f(PURE)}) * ${f(SELF)}, 0., 1.), own * about.a);
+   }
++  plain += beamed(c, at);
+   float near = float(k.y >> 16 & 255u) / 255.;
+   if (!raised && wet) near = max(0., near - ${f(LAMP_WET)});
+   if (near > 0.) {
+@@ -117,10 +120,9 @@ void main() {
+     // The light round things changes over a pixel: only where there is none of it is the pixel all one.
+     vec2 size = vec2(textureSize(shine, 0)), at = (vec2(p) + lights.xy) / ${f(CELL)} + .5;
+     vec3 about = texture(shine, at / size).rgb + texture(shine, (at + ${f(1 / CELL)}) / size).rgb + texture(shine, (at + vec2(${f(1 / CELL)}, 0.)) / size).rgb + texture(shine, (at + vec2(0., ${f(1 / CELL)})) / size).rgb;
+-    vec2 d = (vec2(p) + .5 - beam.xy) * vec2(1., 1.2);
+-    bool lies = lights.z > 0. && abs(d.x * beam.w - d.y * beam.z) - 1.5 < ${f(BEAM.wide)} + (abs(dot(d, beam.zw)) + 1.5) * ${f(BEAM.opens)};
+-    flat_ = !lies && about == vec3(0.) && !shines(s.r);
++    flat_ = about == vec3(0.) && !shines(s.r);
+   }
++  if (flat_ && lights.z > 0.) { vec2 d = (vec2(p) + .5 - beam.xy) * vec2(1., 1.2); if (dot(d, beam.zw) > -2. && abs(d.x * beam.w - d.y * beam.z) - 2. < 10. + max(0., dot(d, beam.zw)) * .15) flat_ = false; }
+   if ((fall & ${ON}) == 0) fall = 0;
+   // Its light then goes where the rest was, whole, or the page would round it another way. The last ten bits of the first two stay empty: no pixel beside it takes it for one that has moved.
+   if (flat_) { uvec3 c = floatBitsToUint(lit(o0, fall, p, vec2(p))); o0 = uvec4(c.gb & ~1023u, c.r, o0.w | 8u | (c.g & 1023u) << 4 | (c.b & 1023u) << 14); }
+diff --git a/src/shoal.ts b/src/shoal.ts
+index 63330af..46ecde4 100644
+--- a/src/shoal.ts
++++ b/src/shoal.ts
+@@ -4,6 +4,7 @@ import { TAU, clamp, hash, lerp } from './grid';
+ import { aboveOf, type Above } from './fish-above';
+ import { bedOf, depthOf } from './ground';
+ import { WORLD, openSea, zoneOf } from './map';
++import { OPT, isLit } from './sweep';
+ import { CELL as LIGHT_CELL, RISES } from './glow';
+ import type { Glow, Painter } from './painter';
+ import { Hunt, bites, level, type HuntCue } from './hunt';
+@@ -410,12 +411,12 @@ export class Shoals {
+           this.move(f, dt);
+           if (f.t <= 0) { f.mood = 'swim'; f.dash = 0; }
+         } else if (f.mood === 'swim') {
+-          let tx = s.x + f.ox * fc - f.oy * fq + Math.sin(t * .7 + f.ox) * 2, ty = s.y + (f.ox * fq + f.oy * fc) * .85 + Math.cos(t * .6 + f.oy) * 2, vx = c * s.v, vy = q * s.v;
++          const ti = isLit(s) ? OPT.tight : 1; let tx = s.x + (f.ox * fc - f.oy * fq) * ti + Math.sin(t * .7 + f.ox) * 2, ty = s.y + (f.ox * fq + f.oy * fc) * .85 * ti + Math.cos(t * .6 + f.oy) * 2, vx = c * s.v, vy = q * s.v;
+           if (depthOf(tx, ty) < 13) { tx = lerp(tx, s.x, .65); ty = lerp(ty, s.y, .65); }
+           // Something big coming by: it gives way, more the nearer it is.
+           let px = 0, py = 0, near = 0;
+           for (const b of this.looms) {
+-            if ((b.bare && s.visitor) || b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
++            if ((b.bare && (s.visitor || (OPT.exempt && isLit(s)))) || b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
+             const dx = f.x - b.x, dy = (f.y - b.y) / .86, berth = b.hunter ? HUNTED : BERTH, room = b.r + berth;
+             if (Math.abs(dx) > room || Math.abs(dy) > room) continue;
+             const d = Math.hypot(dx, dy) || 1, k = clamp((room - d) / berth) * (b.hunter ? HASTE : 1);
+diff --git a/src/spots.ts b/src/spots.ts
+index 97e43b2..b60b0f1 100644
+--- a/src/spots.ts
++++ b/src/spots.ts
+@@ -14,7 +14,7 @@ export interface Start { readonly x: number; readonly y: number; readonly headin
+ /** The middles of what lies in the water: the sun that goes down, the count beside it, and the last seconds. */
+ export interface Signs { readonly sun: Pt; readonly count: Pt; readonly finale: Pt }
+ /** The water a turn is played in. Without `starts` both begin near two of its corners, however big it is. */
+-export interface Arena extends Bounds { readonly starts?: { readonly fish: Start; readonly hunter: Start } }
++export interface Arena extends Bounds { readonly starts?: { readonly fish: Start; readonly hunter: Start }; readonly sweep?: boolean }
+ /** `name` is for screen readers. */
+ export interface Spot { readonly id: string; readonly name: string; readonly at: Pt; readonly signs: Signs; readonly starts?: Arena['starts'] }
+ 
+@@ -32,7 +32,7 @@ export const SPOTS: readonly Spot[] = [
+ ];
+ 
+ /** The `w` by `h` of water round a spot's middle. */
+-export const arenaOf = ({ at: [x, y], starts }: Spot, w: number, h: number): Arena => ({ x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, starts });
++export const arenaOf = ({ at: [x, y], starts }: Spot, w: number, h: number): Arena => ({ x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, starts, sweep: x === 1740 });
+ 
+ /** Deals the spots out of a shuffled pack: each comes once before any comes again, and none twice running. */
+ export function dealer(random: () => number = Math.random): () => Spot {
+diff --git b/src/sweep.ts b/src/sweep.ts
+new file mode 100644
+index 0000000..b01c423
+--- /dev/null
++++ b/src/sweep.ts
+@@ -0,0 +1,38 @@
++import type { Shoals } from './shoal';
++const TAU = Math.PI * 2, SQUASH = 1.2;
++/** Where the glass is, seconds to a round, where it points as a turn opens, which way it goes, half its width at the glass and more for each pixel out. */
++export const SWEEP = { x: 1762, y: 1107, round: 30, from: Math.PI / 2, way: -1, wide: 10, opens: .15 };
++export const OPT = { on: true, lure: true, blind: true, exempt: true, likes: 60, tight: .35, lead: .1, catch: 240, stays: 20, ahead: .9, behind: .6, near: 70, far: 210, most: 74 };
++export const turnTo = (a: number, b: number): number => Math.atan2(Math.sin(b - a), Math.cos(b - a));
++export const angleAt = (t: number): number => SWEEP.from + SWEEP.way * TAU * t / SWEEP.round;
++/** How deep in the light a spot is: 1 in the middle of it, 0 at its edge, less outside. */
++export function lightAt(a: number, x: number, y: number): number {
++  const dx = x - SWEEP.x, dy = (y - SWEEP.y) * SQUASH, along = dx * Math.cos(a) + dy * Math.sin(a), across = dy * Math.cos(a) - dx * Math.sin(a);
++  return along < 0 ? -1 : 1 - Math.abs(across) / (SWEEP.wide + along * SWEEP.opens);
++}
++const lured = new WeakMap<object, number>();
++export const isLit = (s: object): boolean => (lured.get(s) ?? -1) > 0;
++/** Schools the light comes to swim along in it for a while. */
++export function lure(shoals: Shoals, a: number, dt: number): void {
++  const w = TAU / SWEEP.round;
++  for (const s of shoals.schools) {
++    if (s.visitor || !s.fish.length) continue;
++    const dx = s.x - SWEEP.x, dy = (s.y - SWEEP.y) * SQUASH, r = Math.hypot(dx, dy), off = turnTo(Math.atan2(dy, dx), a) * SWEEP.way, left = lured.get(s) ?? 0;
++    // off > 0: the light has still to come... behind it is negative
++    const lag = off; // how far the light is past it, radians, along its way
++    if (left > 0) {
++      const l = left - dt;
++      if (l <= 0 || lag > OPT.behind || s.fright > 0 && lag > OPT.behind * .7) { lured.set(s, -SWEEP.round * .5); s.gx = s.x; s.gy = s.y; s.rest = .5; s.pace = 1; continue; }
++      lured.set(s, l);
++    } else if (left < 0) { lured.set(s, Math.min(0, left + dt)); continue; }
++    else if (lag > -OPT.ahead && lag < OPT.behind * .5 && r < OPT.catch) lured.set(s, OPT.stays);
++    else continue;
++    const to = a + SWEEP.way * OPT.lead, R = Math.min(OPT.far, Math.max(OPT.near, r * .985));
++    s.gx = SWEEP.x + Math.cos(to) * R; s.gy = SWEEP.y + Math.sin(to) * R / SQUASH;
++    s.leg = 0; s.rest = 1;
++    s.pace = Math.min(OPT.most, Math.max(20, R * w * 1.25)) / (s.sp.speed * 1.25);
++  }
++}
++
++/** Where the light points in the picture just now, or null for the island's own slow one. */
++export const SHOWN = { a: null as number | null };
+diff --git a/src/two.ts b/src/two.ts
+index 3859772..13a7198 100644
+--- a/src/two.ts
++++ b/src/two.ts
+@@ -30,6 +30,7 @@ import { HOME_SPOT, LEAST, MOST, SPOTS, arenaOf, dealer, type Arena, type Spot }
+ import { KINDS, type Swimmer } from './swimmer';
+ import { Modes } from './modes';
+ import { Title } from './title';
++import { SHOWN, SWEEP, lightAt } from './sweep';
+ import { turnStrength } from './touch';
+ 
+ /*
+@@ -239,6 +240,7 @@ function seek(dt: number): void {
+   // Who lives there shows only once it is settled where that is.
+   if (chart.diving) { match!.duel.drift(dt, STILL, STILL); stir(dt); ui.tick(0, nowOf()); draw(); return; }
+   document.documentElement.classList.remove('night');
++  SHOWN.a = SWEEP.from + SWEEP.way * since * .5;
+   view.paint({ ...corner, t, env: envAt(hourAt(TURN)), glows: [], reefFade: .18, under() {}, surface() {}, over() {} });
+ }
+ /** The jaws part on the film, which is only for two who have just joined: a rematch goes straight to the island. */
+@@ -591,9 +593,11 @@ function stir(dt: number): void {
+   dazed.tick(dt);
+   // A bite is no miss: they go after what it lets go of.
+   gaze.tick(dt, { x: hunter.x, y: hunter.y, h: hunter.heading }, s, lunges ? 'set' : hunter.stage === 'spent' && !s.whizzing ? 'missed' : 'calm', hunter.jaws);
++  if (match!.duel.blind) gaze.lid = 1;
+   if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
+ }
+ function draw(): void {
++  SHOWN.a = match!.duel.beam;
+   const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [];
+   document.documentElement.classList.toggle('night', env.night > .5);
+   const charge = h.ready && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
+@@ -621,6 +625,10 @@ function draw(): void {
+     },
+     surface(v) {
+       bubbles(v, t, true);
++      if (duel.beam !== null) for (const sc of shoals.schools) for (const p of sc.fish) if (p.above.len < f.length && lightAt(duel.beam, p.x, p.y) > .08) {
++        const u = (t * 1.7 + p.seed * .37) % 1, k = u < .5 ? 1 + Math.round(u * 4) : 0;
++        for (let q = -k; q <= k; q++) { v.foam(p.x + q, p.y - 3, P.gold[q ? 4 : 5]); v.foam(p.x, p.y - 3 + q, P.gold[q ? 4 : 5]); }
++      }
+       if (lane) ripples(v, lane, calmer.matches);
+       if (lane?.wall) thud(v, lane.wall);
+       tear.draw(v);
+@@ -727,4 +735,4 @@ requestAnimationFrame(function next(now) {
+ });
+ 
+ // For looking into a match from the browser's console. It is left out of what is built.
+-if (import.meta.env.DEV) Object.defineProperty(window, 'two', { get: () => ({ phase, since, match, hands, paused, ended, backdrop }) });
++if (import.meta.env.DEV) Object.defineProperty(window, 'two', { get: () => ({ phase, since, match, hands, paused, ended, backdrop, gaze }) });

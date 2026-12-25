@@ -17,6 +17,7 @@ import { CLOUD, pushAt, sunny } from './shade';
 import { FLAG, FRAME, FRAME_SIZE, GLOWS, GLOWS_AT, LAMPS, LAMPS_AT, RANK, SLOTS_AT, type Field } from './shaders';
 import { WATER_SIZE } from './shaders-sea';
 import { SLOT } from './slid';
+import { SWEEP } from './sweep';
 import { breathOf, type Lamp } from './things';
 
 /*
@@ -210,8 +211,11 @@ export class Card implements Painter {
     this.set('lo', ...rgb(ink.lo)); this.set('hi', ...rgb(ink.hi)); this.set('inkShade', ...rgb(ink.deep)); this.set('inkSea', ...rgb(ink.sea)); this.set('inkSpot', ...rgb(ink.spot));
     const sun = clamp((.6 - night) * 6);
     this.set('cloud', mod(cx - t * 7, CLOUD), mod(cy - t * 2.2, CLOUD), sun * CLOUD_BY, sun);
+    // One light at a time comes out of the lighthouse.
+    const sweep = this.last?.sweep;
     this.set('beam', beam.x, beam.y, beam.cos, beam.sin);
-    this.set('lights', cx - this.lightX, cy - this.lightY, beam.by, turn(t * .55 + this.lightY * .033 + this.lightX * .021));
+    this.set('sweep', SWEEP.x - cx, SWEEP.y - cy, sweep ? Math.cos(sweep.a) * sweep.by : 0, sweep ? Math.sin(sweep.a) * sweep.by : 0);
+    this.set('lights', cx - this.lightX, cy - this.lightY, sweep ? 0 : beam.by, turn(t * .55 + this.lightY * .033 + this.lightX * .021));
     this.set('water', tide.crest, tide.glintMin, tide.netMin, tide.noon);
     this.set('glint', env.glint[0], env.glint[1], env.glint[2], 254);
     this.set('lip', tide.lip & 255, tide.lip >> 8 & 255, tide.lip >> 16 & 255, tide.lip >>> 24);

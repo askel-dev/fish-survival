@@ -67,7 +67,7 @@ export const CELL = 4;
  * much of daylight it is on what it falls on, close in, and `haze` the light that hangs in the air on its way, which
  * is what keeps it one long wedge over deep water, where there is nothing to light.
  */
-export const BEAM = { x: PLACES.lighthouse[0], y: PLACES.lighthouse[1] - 67, turn: 64, far: 1500, wide: 5, opens: .13, rgb: [1, .9, .68] as RGB, k: .28, haze: [.055, .075, .1] as RGB };
+export const BEAM = { x: PLACES.lighthouse[0], y: PLACES.lighthouse[1] - 110, turn: 64, far: 1500, wide: 5, opens: .13, rgb: [1, .9, .68] as RGB, k: .28, haze: [.055, .075, .1] as RGB };
 export interface Beam { x: number; y: number; cos: number; sin: number; /** 0 when it is out, or nowhere near the view. */ by: number }
 /** The beam as it falls on a view `w` wide with its corner at world (cx, cy). */
 export function beamAt(t: number, { dark }: Env, cx: number, cy: number, w: number, h: number): Beam {

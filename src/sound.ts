@@ -18,14 +18,14 @@ import { clamp, lerp } from './grid';
  * under a blow, and comes up again after it. Times are in seconds.
  */
 
-export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready' | 'tick' | 'drum' | 'hit' | 'lost' | 'pop' | 'whizz' | 'pfft' | 'burp' | 'bonk' | 'splat' | 'boing' | 'dizzy';
+export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready' | 'tick' | 'drum' | 'hit' | 'lost' | 'pop' | 'whizz' | 'pfft' | 'burp' | 'bonk' | 'splat' | 'boing' | 'dizzy' | 'dazzled';
 /** One recording to choose, or a few of the same thing to take turns. `from` is who made it and its licence. `gain` is only for one that still seems loud or quiet. */
 export interface Take { readonly name: string; readonly files: readonly string[]; readonly from: string; readonly gain?: number }
 
 const USC = 'USC film library, CC0', PARKS = 'US Park Service, public domain', NOAA = 'NOAA, CC0';
 /** The sound of Nibblet, our other fishing game: voices of its synth, some over a recording. */
 const NIBBLET = 'Nibblet', KENNEY = 'Nibblet; Kenney, CC0', PELUDO = 'Nibblet; Peludo, CC0';
-/** Made from nothing by tools/sounds/clock.mjs, bite.mjs, balloon.mjs and bonk.mjs. */
+/** Made from nothing by tools/sounds/clock.mjs, bite.mjs, balloon.mjs, bonk.mjs and dazzle.mjs. */
 const OURS = 'Sorry I Ate You';
 const BITE = 'unfa, RoofDog, calebrankin, CC0', DASH = 'florianreichelt, calebrankin, CC0; ConnorM94, CC BY 3.0';
 /**
@@ -137,6 +137,7 @@ export const TAKES: Readonly<Record<Heard, readonly Take[]>> = {
   splat: [{ name: 'pane', files: ['bonk-glass.mp3'], from: OURS }],
   boing: [{ name: 'spring', files: ['bonk-boing.mp3'], from: OURS }],
   dizzy: [{ name: 'birds', files: ['bonk-dizzy.mp3'], from: OURS }],
+  dazzled: [{ name: 'glass', files: ['dazzle-glass.mp3'], from: OURS }],
 };
 
 export type Tune = 'join' | 'first' | 'second' | 'third' | 'last' | 'result';
@@ -170,7 +171,7 @@ const SPRINGS = { reef: .59, glass: .89 }, SINGS = .45;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
 const LEVEL: Readonly<Record<Heard, number>> = {
-  sea: .07, eat: .56, gulp: .58, spit: .5, dash: .45, tired: .3, warn: 1, lunge: .7, miss: .56, jaw: 1, dusk: .45, join: .5, ready: .42, tick: .44, drum: .58, hit: .85, lost: .44, pop: .8, whizz: .62, pfft: .56, burp: .46, bonk: .9, splat: .9, boing: .58, dizzy: .24,
+  sea: .07, eat: .56, gulp: .58, spit: .5, dash: .45, tired: .3, warn: 1, lunge: .7, miss: .56, jaw: 1, dusk: .45, join: .5, ready: .42, tick: .44, drum: .58, hit: .85, lost: .44, pop: .8, whizz: .62, pfft: .56, burp: .46, bonk: .9, splat: .9, boing: .58, dizzy: .24, dazzled: .28,
 };
 
 /** `even` brings it to the loudness all of them share. */
@@ -406,6 +407,9 @@ export class Sound {
       rate?.cancelScheduledValues(now); rate?.setTargetAtTime(DRAGS, now, .06); rate?.setTargetAtTime(this.pace, back - .1, .07);
     });
   }
+
+  /** The lighthouse's light in the hammerhead's eyes: a shimmer of glass, brighter if it `broke` its aim. */
+  dazzled(broke: boolean, pan: number): void { this.play('dazzled', { pan, loud: broke ? 1 : .6, rate: (broke ? 1 : 1.18) * lerp(.97, 1.03, Math.random()) }); }
 
   /** Call it as the jaws start to shut on the screen: all else is swallowed at once, and goes on in there, and the clack comes as they meet. */
   jaw(): void {

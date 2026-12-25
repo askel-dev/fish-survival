@@ -83,7 +83,7 @@ export async function testRumble(load) {
     a.forEach((row, m) => row.forEach((v, i) => { both += v * (b[m][i + n - 6] ?? 0); each += v * v + b[m][i] ** 2; }));
     return 2 * both / each;
   }));
-  for (const mine of [['heart', 'eat', 'meal', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten', 'whizz', 'clock', 'haha'], ['clock', 'tired', 'air', 'bump', 'scrape', 'spark', 'edge', 'strike', 'lunge', 'miss', 'bite', 'bonk']]) {
+  for (const mine of [['heart', 'eat', 'meal', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten', 'whizz', 'clock', 'haha'], ['clock', 'tired', 'air', 'bump', 'scrape', 'spark', 'edge', 'strike', 'lunge', 'miss', 'bite', 'bonk', 'dazzled']]) {
     const felt = mine.map(motors);
     // A grain and a spark are what the light ticks are made of: many in a row tell those.
     felt.forEach((a, i) => felt.slice(0, i).forEach((b, j) => { const k = alike(a, b); if (![mine[i], mine[j]].some(n => ['scrape', 'spark'].includes(n))) assert.ok(k < .7, `${mine[j]} and ${mine[i]} feel ${k.toFixed(2)} alike`); }));

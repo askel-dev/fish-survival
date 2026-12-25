@@ -16,7 +16,9 @@ import { JAW, jawAt } from './shark-above';
 import {
   CROWN, FRY, GOLD, Ink, LINE, MARKS, MOON, ON, backOf, bite, cancelButton, cancelKey, cancelMark, cap, crown, crownAt, device, el, glyph, goOf, huntOf, moon, numeral, plain, tag, token, type Holder,
 } from './signs';
+import type { Pt } from './field';
 import { LOSES } from './sound';
+import { HOME_SPOT, type Signs } from './spots';
 import { strength } from './touch';
 
 /*
@@ -41,12 +43,12 @@ export interface Sea { under(x: number, y: number, c: Color, deep: number): void
 /** Where a spot of the sea is on the page, and how many of the page's pixels an art pixel of the sea is. */
 export interface Page { at(x: number, y: number): readonly [number, number]; readonly scale: number; readonly u: number; readonly w: number; readonly h: number }
 
-/** The two signs, in the dark bay where nothing grows. All of both is in view in the smallest window: x 928 to 1472, y 1015 to 1315. */
-const SUN = { x: 1096, y: 1269, r: 33 }, COUNT = { x: 1188, y: 1270, tall: 58 };
+/** The two signs, in dark water where nothing grows: half the sun, and how high the count is. Where they lie is up to the spot (spots.ts). */
+const SUN = 33, COUNT = 58;
 /** How high the number is that ends a turn, how high one of two digits is on the moon, and half that moon. */
 const BIG = 84, SNUG = 62;
-/** The last seconds, written in the water in the middle of it all, under whatever swims. */
-const FINALE = { x: 1200, y: 1140, tall: 130 };
+/** How high the last seconds are, written in the water in the middle of it all, under whatever swims. */
+const FINALE = 130;
 /** Seconds the sun takes to go down on a win: as long as the last fish takes to reach the number, and the crown to land on it. */
 export const SETS = .95;
 /** The light turns only in the last third of a turn, so that dusk itself is the warning. */
@@ -145,8 +147,8 @@ const DAY = [P.gold[5], P.gold[4], ink('#ffc95c')] as const, DUSK = [ink('#ffb06
 const mix = (a: Color, b: Color, t: number): Color => [0, 8, 16].reduce((out, s) => out | Math.round(lerp(a >> s & 255, b >> s & 255, t)) << s, 255 << 24) >>> 0;
 
 /** Time: the sun on the water, set by dusk. Where it has been stays as a dotted line, so what is left of it can be told. The line is whole in the last seconds. */
-function drawSun(sea: Sea, left: number, t: number, beat: number): void {
-  const { x, y, r } = SUN, gone = 1 - clamp(left / TURN), foot = y + r, low = smooth((gone - .55) / .35), last = left < LAST && left > 0, big = r + (beat > 0 ? Math.round(beat * 2) : 0);
+function drawSun(sea: Sea, [x, y]: Pt, left: number, t: number, beat: number): void {
+  const r = SUN, gone = 1 - clamp(left / TURN), foot = y + r, low = smooth((gone - .55) / .35), last = left < LAST && left > 0, big = r + (beat > 0 ? Math.round(beat * 2) : 0);
   for (let k = 0; k < 240; k++) if (last || k % 12 < 6) for (const o of [0, 1]) sea.under(x + Math.round(Math.cos(k / 240 * TAU) * (r - o)), y + Math.round(Math.sin(k / 240 * TAU) * (r - o)), sign(last ? DUSK[1] : P.sea[1]), 6);
   for (let j = -big; j <= big; j++) {
     const at = y + j + gone * r * 2, half = Math.sqrt(big * big - j * j), py = Math.round(at);
@@ -249,6 +251,9 @@ export class RoundUi {
     this.speaker(false);
     this.clear();
   }
+
+  /** Where the signs lie from now on. */
+  signs: Signs = HOME_SPOT.signs;
 
   /** At the start, and whenever the window changes. */
   fit(page: Page): void {
@@ -369,7 +374,7 @@ export class RoundUi {
     this.phase = 'play';
     this.root.classList.add('calm');
     for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('moved'); this.wakes[s.side].wake(); }
-    this.ripple(SUN.x, SUN.y, sign(P.gold[4]), 260, 520, 2);
+    this.ripple(this.signs.sun[0], this.signs.sun[1], sign(P.gold[4]), 260, 520, 2);
   }
 
   /** Straight into the middle of a turn, with nothing still on its way. */
@@ -409,12 +414,12 @@ export class RoundUi {
     this.count = count + out.length; this.hurts = .9 + out.length * LOSES;
     this.robbed = { x: this.now.fish.x, y: this.now.fish.y - 34 };
     this.say(-out.length);
-    this.ripple(COUNT.x, COUNT.y, sign(RED), 200, 160, 3);
+    this.ripple(this.signs.count[0], this.signs.count[1], sign(RED), 200, 160, 3);
   }
   /** What the fish at (x, y) ate has gone down: a ring from it, and one from the number that has them for good. */
   settled(x: number, y: number): void {
     this.ripple(x, y, lit(P.foam[2]), 60, 34, 2);
-    this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 110, 90, 1);
+    this.ripple(this.signs.count[0], this.signs.count[1], sign(P.foam[2]), 110, 90, 1);
   }
   /** A count over the fish, for a moment, or how many it has lost: that is red, big, and shakes first. */
   private say(count: number): void {
@@ -458,18 +463,18 @@ export class RoundUi {
     this.news.prepend(el('moon', moon()));
     if (still.matches) return;
     // It comes up where the sun went down.
-    const [x, y] = this.page.at(SUN.x, SUN.y), { w, h } = this.page;
+    const [x, y] = this.page.at(this.signs.sun[0], this.signs.sun[1]), { w, h } = this.page;
     this.news.animate({ translate: [`${x - w / 2}px ${y - h / 2}px`, '0 0'], scale: [this.page.scale / this.page.u * .5, 1] }, { duration: 900, easing: 'cubic-bezier(.2, .7, .3, 1)' });
   }
   /** The jaws part, and the count goes down into the sea: now it is the one to beat. */
   carry(count: number, of: 1 | 2): void {
-    const n = this.news.querySelector<HTMLElement>('.numeral')!, from = n.getBoundingClientRect(), fly = numeral(count, COUNT.tall), [x, y] = this.page.at(COUNT.x, COUNT.y);
+    const n = this.news.querySelector<HTMLElement>('.numeral')!, from = n.getBoundingClientRect(), fly = numeral(count, COUNT), [x, y] = this.page.at(this.signs.count[0], this.signs.count[1]);
     this.mark = count; this.markOf = of; this.shown = false; this.count = 0;
     fly.classList.add('flying');
     this.field.append(fly);
     const to = `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${this.page.scale / this.page.u})`, big = from.height / fly.getBoundingClientRect().height;
     fly.animate({ transform: [`translate(${from.x + from.width / 2}px, ${from.y + from.height / 2}px) translate(-50%, -50%) scale(${big})`, to] }, { duration: still.matches ? 0 : 700, easing: 'cubic-bezier(.5, 0, .7, 1)', fill: 'forwards' });
-    this.after(still.matches ? 0 : .7, () => { fly.remove(); this.shown = true; this.level = 1.08; this.bump = 1; this.ripple(COUNT.x, COUNT.y, sign(MINE[of]), 150, 120, 2); });
+    this.after(still.matches ? 0 : .7, () => { fly.remove(); this.shown = true; this.level = 1.08; this.bump = 1; this.ripple(this.signs.count[0], this.signs.count[1], sign(MINE[of]), 150, 120, 2); });
     this.lift();
   }
   /** Whatever held the news goes: the jaws part, or the moon sinks. */
@@ -582,7 +587,7 @@ export class RoundUi {
     if (!this.streaks.length) this.count = now.eaten + this.lost.filter(s => s.born > t).length;
     this.hurts = Math.max(0, this.hurts - dt);
     // Full to the brim is not won yet: what is loose can still be shaken out.
-    if (this.mark !== null && this.ahead && this.beatAt < 0) { this.beatAt = t; this.ripple(COUNT.x, COUNT.y, sign(P.gold[4]), 240, 460, 3); this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 180, 300, 2); }
+    if (this.mark !== null && this.ahead && this.beatAt < 0) { this.beatAt = t; this.ripple(this.signs.count[0], this.signs.count[1], sign(P.gold[4]), 240, 460, 3); this.ripple(this.signs.count[0], this.signs.count[1], sign(P.foam[2]), 180, 300, 2); }
     this.bump = Math.max(0, this.bump - dt * 4);
     const full = this.mark === null || this.count > this.mark ? 1 : this.mark ? this.count / this.mark : 1;
     this.level += clamp(full - this.level, -dt * 1.6, dt * 1.6);
@@ -592,9 +597,9 @@ export class RoundUi {
     if (beat && counts) {
       const { n, whole } = beat;
       this.pulse = whole ? 1 : .6;
-      if (whole) this.ripple(SUN.x, SUN.y, sign(n <= FINAL ? P.red[4] : P.gold[4]), 330, 480, n <= FINAL ? 3 : 1);
+      if (whole) this.ripple(this.signs.sun[0], this.signs.sun[1], sign(n <= FINAL ? P.red[4] : P.gold[4]), 330, 480, n <= FINAL ? 3 : 1);
       // The big numbers take a moment to draw, so each is made ready before it is needed.
-      if (n > FINAL) glyph(n - FINAL, FINALE.tall);
+      if (n > FINAL) glyph(n - FINAL, FINALE);
       this.onbeat(beat);
     }
     this.edge.draw(this.phase === 'play' ? glowAt(now.left, still.matches) : 0, now.left);
@@ -677,12 +682,12 @@ export class RoundUi {
     const stopped = this.root.classList.contains('stopped');
     if (this.phase === 'meet' || stopped) for (const s of this.seats) if (stopped || (!s.met && !s.from)) this.circle(sea, now[s.side], MINE[s.holder.n]);
     if (this.phase === 'play' && now.left > 0 && now.left <= FINAL) this.finale(sea);
-    drawSun(sea, now.left, t, beat);
+    drawSun(sea, this.signs.sun, now.left, t, beat);
     if (this.shown) this.number(sea);
   }
   /** The second that is left, faint and huge. It breaks up as it goes by. */
   private finale(sea: Sea): void {
-    const n = Math.ceil(this.now.left), gone = clamp((n - this.now.left - .45) / .55), { w, h, px } = glyph(n, FINALE.tall), x0 = FINALE.x - (w >> 1), y0 = FINALE.y - (h >> 1), rim = sign(P.red[4]), fill = sign(P.red[3]);
+    const n = Math.ceil(this.now.left), gone = clamp((n - this.now.left - .45) / .55), { w, h, px } = glyph(n, FINALE), x0 = this.signs.finale[0] - (w >> 1), y0 = this.signs.finale[1] - (h >> 1), rim = sign(P.red[4]), fill = sign(P.red[3]);
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const p = px[j * w + i];
       if (p < Ink.Rim || (p === Ink.In && (i + j & 1 || j & 1)) || hash(i >> 2, j >> 2) < gone) continue;
@@ -711,7 +716,7 @@ export class RoundUi {
   /** The count. While there is one to beat, that is the number, hollow, and it fills. */
   private number(sea: Sea): void {
     const { t, mark, count, bump, ahead, hurts } = this, first = mark === null, sore = hurts > 0, sway = sore && !still.matches ? Math.round(Math.sin(t * 60) * Math.min(1, hurts) * 4) : 0;
-    const { w, h, px } = glyph(mark === null || ahead ? count : mark, COUNT.tall), x0 = COUNT.x - (w >> 1) + sway, y0 = COUNT.y - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
+    const { w, h, px } = glyph(mark === null || ahead ? count : mark, COUNT), x0 = this.signs.count[0] - (w >> 1) + sway, y0 = this.signs.count[1] - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
     const rim = MINE[this.markOf];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const p = px[j * w + i];
@@ -724,8 +729,8 @@ export class RoundUi {
       const mark = MARKS[this.isBot(this.markOf) ? 'bot' : this.markOf];
       const on = (a: number, b: number) => mark[b >> 1]?.[a >> 1] === '#';
       for (let j = -1; j <= 18; j++) for (let i = -1; i <= 26; i++) {
-        if (on(i, j)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, sign(rim), 6);
-        else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, LINE, 6);
+        if (on(i, j)) sea.under(this.signs.count[0] - 13 + i, y0 - 19 + j, sign(rim), 6);
+        else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) sea.under(this.signs.count[0] - 13 + i, y0 - 19 + j, LINE, 6);
       }
     }
     if (!gold) return;
@@ -733,7 +738,7 @@ export class RoundUi {
     const drop = Math.round((1 - smooth((t - this.beatAt) / .3)) * 26);
     for (let j = -1; j <= 12; j++) for (let i = -1; i <= 26; i++) {
       const on = CROWN[j >> 1]?.[i >> 1] === '#', by = !on && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => CROWN[j + b >> 1]?.[i + a >> 1] === '#');
-      if (on || by) sea.under(COUNT.x - 13 + i, y0 - 9 - drop + j, on ? sign(crownAt(i >> 1, j >> 1)) : LINE, 6);
+      if (on || by) sea.under(this.signs.count[0] - 13 + i, y0 - 9 - drop + j, on ? sign(crownAt(i >> 1, j >> 1)) : LINE, 6);
     }
   }
   /** On top of it all. */
@@ -742,7 +747,7 @@ export class RoundUi {
     for (const s of [...this.streaks, ...this.lost]) {
       // Not out of the number yet.
       if (s.born > t) continue;
-      const out = this.lost.includes(s), k = clamp((t - s.born) / .55), u = out ? 1 - k : k, e = u * u * (2 - u), x = lerp(s.x, COUNT.x, e), y = lerp(s.y, COUNT.y, e) - Math.sin(e * Math.PI) * 26, face = COUNT.x < s.x !== out ? -1 : 1;
+      const out = this.lost.includes(s), k = clamp((t - s.born) / .55), u = out ? 1 - k : k, e = u * u * (2 - u), x = lerp(s.x, this.signs.count[0], e), y = lerp(s.y, this.signs.count[1], e) - Math.sin(e * Math.PI) * 26, face = this.signs.count[0] < s.x !== out ? -1 : 1;
       for (let j = -1; j <= 7; j++) for (let i = -1; i <= 13; i++) {
         const on = (a: number, b: number) => FRY[b]?.[a] === '#';
         if (on(i, j)) sea.over(x + (i - 6) * face, y + j - 3, lit(i === 9 && j === 2 ? LINE : out ? RED : s.gold ? P.gold[4] : P.foam[2]));

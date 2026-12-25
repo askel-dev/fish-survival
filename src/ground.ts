@@ -195,10 +195,15 @@ function bedColor(x: number, y: number, z: number, reef: number, coast: number):
 const shingly = octave(rolling(24, 17)), woods = mix(0, [.7, rolling(74, 15, 1.3)], [.3, rolling(20, 16, 1.3)]), ragged = octave(grain(6, 6));
 const low = (m: number): boolean => m !== M.Grass && m !== M.Moss && m !== M.Face, high = (m: number): boolean => m === M.Grass || m === M.Moss;
 
+/** The lighthouse's islet: bare rock the sea washes over, `edge` pixels of it, with turf on top. */
+const LIGHT_ISLET = { x0: 1650, y0: 1080, x1: 1870, y1: 1260, edge: 15 } as const;
+const onLightIslet = (x: number, y: number): boolean => x > LIGHT_ISLET.x0 && x < LIGHT_ISLET.x1 && y > LIGHT_ISLET.y0 && y < LIGHT_ISLET.y1;
+
 /** What a spot on land is made of, before the banks' faces are cut into it. */
 function landAt(x: number, y: number, coast: number, pond: number, level: number): M {
   if (pond > 0) return M.Pond;
   if (pond > -3.4) return M.Mud;
+  if (onLightIslet(x, y)) return coast < LIGHT_ISLET.edge + beachEdge(x, y) * 8 ? M.Rock : M.Grass;
   if (level === 0 && coast < beachWidth(x, y)) return y < 640 && x > 460 && x < 1530 && shingly(x, y) > .3 ? M.Rock : M.Sand;
   return level > 0 && woods(x, y) > .42 ? M.Moss : M.Grass;
 }
@@ -349,7 +354,7 @@ export function paintGround(tile: Tile, i: number): Color {
 /* ------------------------------------------------------------------ the tiles there are */
 
 // A sparse cache shared by the camera and simulation. The current frame's tiles stay pinned.
-const CACHE_TILES = 768; // 9 MiB at 32 x 32, plus any excess needed by a single frame.
+let most = 768; // 9 MiB at 32 x 32, plus any excess needed by a single frame, and more once more is asked for at a time (`warmTerrain`).
 const held = new Map<number, Tile>();
 const cols = (WORLD.x1 - WORLD.x0) / TILE;
 const key = (x: number, y: number) => Math.floor((y - WORLD.y0) / TILE) * cols + Math.floor((x - WORLD.x0) / TILE);
@@ -364,7 +369,7 @@ export function beginTerrainFrame(): void { frames++; }
 /** Lets go of the tile that has gone unread the longest, if the cache is full. */
 function makeRoom(): Tile | undefined {
   let oldest: Tile | undefined;
-  if (held.size >= CACHE_TILES) for (const tile of held.values()) if (tile.used < frames && (!oldest || tile.used < oldest.used)) oldest = tile;
+  if (held.size >= most) for (const tile of held.values()) if (tile.used < frames && (!oldest || tile.used < oldest.used)) oldest = tile;
   if (oldest) held.delete(key(oldest.x0, oldest.y0));
   return oldest;
 }
@@ -458,6 +463,8 @@ export function warmTerrain(x: number, y: number, w: number, h: number): void {
   const here = [x, y, x + w, y + h].map(cornerOf).join();
   if (here === warmed) return;
   warmed = here;
+  // Room for all of it: or the first of it would be gone before the last had come.
+  most = Math.max(most, Math.ceil((w + AHEAD * 2) / TILE + 1) * Math.ceil((h + AHEAD * 2) / TILE + 1));
   // Nearest first.
   for (const by of [TILE, AHEAD]) missing(by, (tx, ty) => { order(tx, ty); return false; });
 }

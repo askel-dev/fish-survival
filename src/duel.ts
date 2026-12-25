@@ -5,7 +5,9 @@ import { GULP as SWALLOWS, LADEN } from './mouthful';
 import type { Steering } from './player';
 import { Prize, WORTH } from './prize';
 import { Shoals, type Fish } from './shoal';
-import { KINDS, Swimmer, type Bounds } from './swimmer';
+import type { Arena } from './spots';
+import { Sweep } from './sweep';
+import { KINDS, Swimmer } from './swimmer';
 
 /** The still view of the home reef a turn is played in, unless the page asks for one of its own size about the same middle. */
 export const ARENA = { x0: 900, y0: 1000, x1: 1500, y1: 1330 } as const;
@@ -25,6 +27,8 @@ const CHEWS = 1.2;
 const NEAR = 140;
 /** How far off small fish jump when it hits a wall. */
 const STARTLES = 46;
+/** Seconds its head has to be out of the lighthouse's light before that dazzles it anew. */
+const DAZZLES = 1;
 /** Steps the sea runs before a turn, so the schools are there when it opens. */
 const SETTLE = 90;
 
@@ -47,6 +51,8 @@ export type DuelEvent =
   /** The lunge hits the shore or the glass. The wall in swimmer.ts records where. */
   | { kind: 'bonk'; x: number; y: number; glass: boolean }
   | { kind: 'twitch'; x: number; y: number }
+  /** The lighthouse's light is in the hammerhead's eyes: it has just come there, and may have `broke` its aim, or its button was pressed in vain. */
+  | { kind: 'dazzled'; x: number; y: number; broke: boolean }
   /** Outside a turn the hunter's button only has its jaws snap. */
   | { kind: 'snap'; x: number; y: number }
   /** The jaws shut on the fish. */
@@ -67,6 +73,12 @@ export class Duel {
   lane: Lane | null = null;
   /** How hard the water draws the fish in, 0 to 1. */
   drawn = 0;
+  /** Where the lighthouse's light points, if it goes round here, and whether the hammerhead has it in its eyes. */
+  beam: number | null = null;
+  blind = false;
+  /** Seconds since it last had, and whether its button was down in the last step. */
+  private seeing = Infinity; private pressed = false;
+  private readonly sweep: Sweep | null;
   readonly shoals = new Shoals(BARREN);
   private happened: DuelEvent[] = [];
   private count = 0;
@@ -86,8 +98,10 @@ export class Duel {
   private t = 0;
 
   /** The same `seed` gives both turns of a match the same sea to start from. One more than `mark` wins. */
-  constructor(seed = 31, private readonly arena: Bounds = ARENA, private readonly mark = Infinity) {
+  constructor(seed = 31, private readonly arena: Arena = ARENA, private readonly mark = Infinity) {
     this.place();
+    this.sweep = arena.sweep ? new Sweep(this.shoals) : null;
+    this.beam = this.sweep?.angle ?? null;
     this.prize = new Prize(this.shoals, arena, seed, (x, y) => this.hunter.fits(x, y) && !this.shoals.depleted(x, y));
     this.shoals.reseed(seed);
     for (let i = 0; i < SETTLE; i++) this.sea(1 / 60);
@@ -95,11 +109,12 @@ export class Duel {
 
   /** Both where a turn opens and as they are then. */
   private place(): void {
-    const { arena, arena: { x0, y0, x1, y1 } } = this;
+    const { arena, arena: { x0, y0, x1, y1, starts } } = this;
     // Far enough apart that both have time to look round first, though the hunter can lunge at once.
-    this.fish = new Swimmer(KINDS.orange, arena, x1 - 110, y0 + 95, Math.PI);
+    const { fish, hunter } = starts ?? { fish: { x: x1 - 110, y: y0 + 95, heading: Math.PI }, hunter: { x: x0 + 45, y: y1 - 45, heading: 0 } };
+    this.fish = new Swimmer(KINDS.orange, arena, fish.x, fish.y, fish.heading);
     this.lane = null;
-    this.hunter = new Swimmer(KINDS.hammerhead, arena, x0 + 45, y1 - 45, 0);
+    this.hunter = new Swimmer(KINDS.hammerhead, arena, hunter.x, hunter.y, hunter.heading);
   }
 
   /** What happened in the last tick only. */
@@ -128,6 +143,7 @@ export class Duel {
     this.happened = [];
     if (this.ended) return;
     this.elapsed += dt;
+    if (this.sweep) hunter = this.dazzle(dt, this.sweep, hunter);
     const { fish: f, hunter: h } = this, could = { fish: f.ready, hunter: h.ready };
     this.move(dt, fish, hunter);
     this.pass(dt, this.left);
@@ -147,6 +163,25 @@ export class Duel {
     if (won) this.end('won');
     else if (bit) this.bite();
     else if (this.elapsed > TURN - 1e-6) { this.elapsed = TURN; this.end('dusk'); }
+  }
+
+  /**
+   * The light goes on, and the little fish with it. In its eyes it breaks the hammerhead's aim, which costs no bubble, and
+   * its button does nothing until it can see again. One let go of runs its course. Gives what is left of its steering.
+   */
+  private dazzle(dt: number, sweep: Sweep, hunter: Steering): Steering {
+    const { hunter: h } = this, pressed = hunter.fast && !this.pressed;
+    this.pressed = hunter.fast;
+    sweep.tick(dt, this.elapsed);
+    this.beam = sweep.angle;
+    // Knocked silly it has other things on its mind.
+    this.blind = !h.wall && sweep.blinds(h);
+    if (!this.blind) { this.seeing += dt; return hunter; }
+    const broke = h.stage === 'aim', lunges = h.stage === 'warn' || h.bursting;
+    if (broke) this.cancelAim();
+    if (this.seeing > DAZZLES || (pressed && !lunges)) this.happened.push({ kind: 'dazzled', x: h.x, y: h.y, broke });
+    this.seeing = 0;
+    return { ...hunter, fast: false };
   }
 
   /** What it ate has gone down, and nothing takes that from it. */
@@ -272,7 +307,8 @@ export class Duel {
       this.happened.push({ kind: 'mouthful', x: meal.x, y: meal.y, size: meal.above.len });
       return;
     }
-    this.overfish(meal);
+    // What the light brings never runs out.
+    if (!this.sweep?.lights(meal.x, meal.y)) this.overfish(meal);
     this.count++;
     this.pile.push(meal);
     this.fish.fill();
@@ -310,7 +346,7 @@ export class Match {
   private set = 0;
 
   /** `first` is the fish in the first turn. */
-  constructor(private first: Who = 0, private seed = 31, private readonly arena: Bounds = ARENA) { this.current = new Duel(seed, arena); }
+  constructor(private first: Who = 0, private seed = 31, private arena: Arena = ARENA) { this.current = new Duel(seed, arena); }
 
   get duel(): Duel { return this.current; }
   get turn(): 1 | 2 { return this.second ? 2 : 1; }
@@ -342,10 +378,10 @@ export class Match {
     this.streak = was?.who === winner ? { who: winner, n: was.n + 1, ended: 0 } : { who: winner, n: 1, ended: was?.n ?? 0 };
   }
 
-  /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, and the other player is the fish first. */
-  next(): void {
+  /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, at another place if one is given, and the other player is the fish first. */
+  next(arena = this.arena): void {
     if (!this.current.over) return;
-    if (this.second) { this.first = other(this.first); this.seed++; this.set = 0; }
+    if (this.second) { this.first = other(this.first); this.seed++; this.set = 0; this.arena = arena; }
     else this.set = this.current.eaten;
     this.second = !this.second;
     this.current = new Duel(this.seed, this.arena, this.mark ?? undefined);

@@ -41,6 +41,8 @@ export const FRAME = {
   cloud: 'vec4',
   /** The lighthouse: where, and which way; then the first point of the light round things, and how bright the beam is. */
   beam: 'vec4', lights: 'vec4',
+  /** Its light in a match (sweep.ts), if there is one: where the glass is, then which way it points, as long as it is strong. */
+  sweep: 'vec4',
   /** The waves' crests, the glints, the net of light, and noon. */
   water: 'vec4', glint: 'vec4', lip: 'vec4',
   /** The moon's glade: how bright, how wide, and where; then how tall, and how bright the moon. */

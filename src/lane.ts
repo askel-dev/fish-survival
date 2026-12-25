@@ -1,5 +1,5 @@
 import type { Wall } from './bonk';
-import { clamp, hash } from './grid';
+import { TAU, clamp, hash } from './grid';
 import type { Glow, Painter } from './painter';
 import { P } from './palette';
 import type { Swimmer } from './swimmer';
@@ -97,6 +97,8 @@ export function eachOf({ reaches, wide }: Lane, more: number, f: (px: number, py
   }
 }
 
+/** Pixels from one dash of the outline to the next. */
+const DASH = 9;
 /** Pixels from one ripple to the next. */
 const GAP = 15;
 /** The ripples, on the water's skin. `calm` holds them still for whoever asked for less motion. */
@@ -107,7 +109,7 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
   if (l.preview) {
     // A broken line of still foam, with a dark rim so it shows over pale sand too.
     eachOf(l, 0, (x, y, along, _across, inside) => {
-      if (inside < 2.5 && !past(x, y) && (along >= l.long || along % 9 < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
+      if (inside < 2.5 && !past(x, y) && (along >= l.long || along % DASH < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
     });
     return;
   }
@@ -132,6 +134,34 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
 /** After dark the sea itself shines where it is drawn in. */
 export function laneGlows(out: Glow[], l: Lane): void {
   for (let a = 4; a < l.long + l.wide; a += 9) out.push({ ...placeIn(l, a), r: Math.max(15, l.wide), k: .3 + .6 * l.k });
+}
+
+/** Seconds a broken outline takes to fall to pieces, how far those fly, and how long one is that never came to anything. */
+const FALLS = .55, FLIES = 16, STUB = 58;
+/** The outline of a lunge that the light broke off, or never let begin: its dashes fly apart. */
+export class Shards {
+  private broken: { lane: Lane; age: number; n: number }[] = [];
+  private n = 0;
+  clear(): void { this.broken = []; }
+  /** `lane` is what it was aiming along. Without one it gets no further than a stub. */
+  add(s: Swimmer, prey: number, lane?: Lane | null): void {
+    const c = Math.cos(s.heading), q = Math.sin(s.heading), nose = s.length * .5;
+    const stub = (): Lane => ({ preview: true, reaches: [{ x: s.x + c * nose, y: s.y + q * nose, h: s.heading, long: STUB, from: 0 }], long: STUB, wide: 2 + prey * .18 + s.length * .12, k: 0, age: 0, off: -1 });
+    this.broken.push({ lane: lane ?? stub(), age: 0, n: ++this.n });
+  }
+  tick(dt: number): void {
+    for (const b of this.broken) b.age += dt / FALLS;
+    this.broken = this.broken.filter(b => b.age < 1);
+  }
+  /** `calm`: they stay where they are and only go. */
+  draw(v: Painter, calm = false): void {
+    for (const { lane, age, n } of this.broken) eachOf(lane, 0, (x, y, along, across, inside) => {
+      const dash = Math.floor(along / DASH), side = across < 0 ? -1 : 1;
+      if (inside >= 2.5 || (along < lane.long && along % DASH >= 5) || hash(n, dash * 2 + side) < age * 1.2 - .2) return;
+      const way = hash(dash, n + side) * TAU, far = calm ? 0 : FLIES * Math.sqrt(age) * (.4 + .6 * hash(n + dash, side + 5));
+      v.foam(x + Math.cos(way) * far, y + Math.sin(way) * far, inside < 1 ? P.sea[6] : age < .5 ? P.foam[2] : P.gold[4]);
+    });
+  }
 }
 
 /** Seconds the white water lasts. */
