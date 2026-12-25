@@ -65,7 +65,7 @@ function draw(dt: number): void {
 let last = performance.now();
 requestAnimationFrame(function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.08, (now - last) / 1000), pads = navigator.getGamepads().filter(p => !!p), pad = pads.find(p => isDualSense(p.id)) ?? pads[0];
+  const dt = Math.min(.08, (now - last) / 1000), pads = fine.pads(), pad = pads.find(p => isDualSense(p.id)) ?? pads[0];
   last = now;
   fine.match(pads);
   const one = fine.of(pad);

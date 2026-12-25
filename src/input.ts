@@ -119,9 +119,9 @@ export class Input {
     pad.dash = pad.start = pad.back = pad.north = false;
     let reach = 0;
     const pads: Gamepad[] = [];
-    for (const p of navigator.getGamepads?.() ?? []) {
-      const read = p && readPad(p);
-      if (!p || !read) continue;
+    for (const p of this.fine.pads()) {
+      const read = readPad(p);
+      if (!read) continue;
       pads.push(p);
       const down = (i: number) => p.buttons[i]?.pressed ?? false;
       const far = Math.hypot(read.x, read.y);

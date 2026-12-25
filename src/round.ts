@@ -139,18 +139,6 @@ const bite = () => picture(17, 16, 'Bite the orange fish', (x, y) => {
   if (fry(i, j)) return i === 4 && j === 5 ? LINE : PREY;
   return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => jaw(i + a, j + b) || fry(i + a, j + b)) ? LINE : 0;
 });
-/** A row of the fish somebody ate, those from `gold` on in gold. They crowd up when there are many. */
-function row(n: number, pitch: number, face: Color, gold = n): HTMLCanvasElement {
-  const on = (x: number, y: number) => FRY[y]?.[x] === '#';
-  return picture(Math.max(1, (n - 1) * pitch + 15), 9, '', (x, y) => {
-    for (let k = Math.min(n - 1, Math.floor(x / pitch)); k >= 0 && x - k * pitch < 15; k--) {
-      const i = x - k * pitch - 1, j = y - 1;
-      if (on(i, j)) return i === 9 && j === 2 ? LINE : !on(i, j + 1) ? (k >= gold ? P.gold[2] : P.foam[0]) : k >= gold ? P.gold[4] : face;
-      if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) return LINE;
-    }
-    return 0;
-  });
-}
 /** The moon: night has come, and the fish is still there. */
 const moon = () => picture(MOON * 2 + 1, MOON * 2 + 1, '', (x, y) => {
   const i = x - MOON, j = y - MOON, d = Math.hypot(i, j), sea = (cx: number, cy: number, r: number) => Math.hypot(i - cx * MOON, j - cy * MOON) < r * MOON + Math.sin(x * .7) * .6;
@@ -311,7 +299,8 @@ const SHUT = .34, OPEN = .86;
 /** `met`: they have moved. `tried`: they have used their button this turn. */
 interface Seat { holder: Holder; side: Side; token: HTMLElement; ring: HTMLElement; x: number; y: number; from: { x: number; y: number } | null; met: boolean; tried: boolean }
 /** What a click on the page asks for. */
-export type Pick = 'again' | 'back' | 'on' | 'sound' | 'feel';
+type Choice = 'again' | 'back';
+export type Pick = 'back' | 'on' | 'sound' | 'feel';
 type Rolling = { x: number; y: number; born: number; c: Color; fast: number; reach: number; thick: number };
 
 export class RoundUi {
@@ -353,7 +342,7 @@ export class RoundUi {
   private readonly learnedCancel = new Set<string>();
   /** Whose button has done just what its picture shows, as which animal. They aren't shown it again. */
   private readonly learned = new Set<string>();
-  /** Pressed on the page: again, back or on. */
+  /** Controls outside the scoreboard. */
   onpick: (what: Pick) => void = () => {};
   /** Another second of the last ones has gone, or half of one. */
   onbeat: (beat: Tick) => void = () => {};
@@ -426,6 +415,8 @@ export class RoundUi {
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
     this.seats = []; this.later = []; this.rings = []; this.streaks = []; this.lost = [];
     this.phase = 'none'; this.size = null;
+    this.voting = false;
+    this.ballots.clear();
     this.root.classList.remove('stopped', 'calm');
     this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = true;
     this.news.className = 'news'; this.news.replaceChildren();
@@ -602,31 +593,74 @@ export class RoundUi {
     this.after(.5, () => { this.veil.hidden = true; });
   }
 
-  /** The match is over. Both rows of fish run out together, and whoever has more goes on. */
-  result(counts: Readonly<Record<1 | 2, number>>, holders: readonly Holder[]): void {
+  voting = false;
+  private readonly ballots = new Map<1 | 2, { choice?: Choice; again: HTMLButtonElement; back: HTMLButtonElement }>();
+
+  vote(n: 1 | 2, choice: Choice): void {
+    const ballot = this.ballots.get(n);
+    if (!this.voting || !ballot) return;
+    ballot.choice = ballot.choice === choice ? undefined : choice;
+    ballot.again.ariaPressed = String(ballot.choice === 'again');
+    ballot.back.ariaPressed = String(ballot.choice === 'back');
+  }
+
+  get agreed(): Choice | undefined {
+    let answer: Choice | undefined;
+    for (const { choice } of this.ballots.values()) {
+      if (!choice || (answer && choice !== answer)) return;
+      answer = choice;
+    }
+    return answer;
+  }
+
+  private option(h: Holder, choice: Choice): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button'; button.tabIndex = -1;
+    button.className = choice;
+    button.ariaLabel = `P${h.n} ${choice === 'again' ? 'play again' : 'return to lobby'}`;
+    button.ariaPressed = 'false';
+    button.style.setProperty('--mine', COLOURS[h.n]);
+    button.append(choice === 'again' ? goOf(h) : backOf(h), el('check', done()));
+    button.onclick = () => this.vote(h.n, choice);
+    return button;
+  }
+
+  /** Keep each player's wins, catch and controls in the same column, whichever animal went first. */
+  result(counts: readonly [number, number], wins: readonly [number, number], holders: readonly [Holder, Holder]): void {
     this.phase = 'over';
     this.shown = false;
     this.lift(false);
     this.veil.hidden = this.news.hidden = false;
     this.veil.classList.remove('lift');
     this.root.classList.remove('calm');
-    const both = ([1, 2] as const).map(n => counts[n]), least = Math.min(...both), most = Math.max(...both), won = both[0] === both[1] ? 0 : both[0] > both[1] ? 1 : 2;
-    // Lines of ten under each other, so that a big catch can be compared at a glance too.
-    const per = Math.max(10, Math.ceil(most / 5)), pitch = Math.min(17, Math.floor(123 / (clamp(most, 2, per) - 1))), step = Math.min(.16, 1.8 / Math.max(1, most));
-    const rows = ([1, 2] as const).map(n => {
-      const c = counts[n], gold = won === n ? least : c, lines = Array.from({ length: Math.ceil(c / per) }, (_, i) => el('fry', row(Math.min(per, c - i * per), pitch, MINE[n], gold - i * per))), number = el('sum', numeral(0, 30)), line = el('line', tag(n, holders.some(h => h.n === n && h.kind === 'bot')), el('catch', ...lines), number);
-      for (let k = 0; k <= c; k++) this.after(.15 + k * step, () => { if (k) lines[Math.floor((k - 1) / per)].style.width = `calc(${(k - 1) % per * pitch + 15} * var(--u))`; number.replaceChildren(numeral(k, 30, won === n && k > least ? P.gold[4] : undefined, won === n && k > least ? P.gold[2] : undefined)); });
-      if (won === n) this.after(.35 + most * step, () => { number.append(el('crown', crown())); line.classList.add('won'); });
-      else if (won) this.after(.35 + most * step, () => line.classList.add('lost'));
-      return line;
+    this.voting = false;
+    this.ballots.clear();
+    const most = Math.max(...counts), draw = counts[0] === counts[1];
+    const board = el('board'), choices = el('votes wait');
+    const tall = Math.max(...wins) > 99 ? 20 : 32;
+    holders.forEach((h, i) => {
+      const won = !draw && counts[i] === most, name = tag(h.n, h.kind === 'bot');
+      const score = numeral(wins[i], tall), fish = won ? numeral(counts[i], 14, P.gold[4], P.gold[2]) : numeral(counts[i], 14);
+      score.ariaLabel = `${name.textContent} wins: ${wins[i]}`;
+      fish.ariaLabel = `${name.textContent} fish: ${counts[i]}${won ? ', match winner' : ''}`;
+      if (won) {
+        name.append(el('crown', crown()));
+        score.classList.add('won');
+      }
+      board.append(el('standing', name, score, fish));
+      if (h.kind === 'bot') return;
+      const again = this.option(h, 'again'), back = this.option(h, 'back');
+      this.ballots.set(h.n, { again, back });
+      choices.append(el('ballot', again, back));
     });
-    const people = holders.filter(h => h.kind !== 'bot');
-    const last = el('picks', this.pick('again', plain(AGAIN, ''), people.map(goOf)), this.pick('back', prompt('back'), people.map(backOf)));
-    this.news.className = `news result ${won ? '' : 'draw'}`;
-    this.grow(228, 150);
-    this.news.replaceChildren(rows[0], ...(won ? [] : [el('same', mapped(['############', '############', '............', '............', '############', '############'], 'A draw', () => P.foam[2]))]), rows[1], last);
-    last.classList.add('wait');
-    this.after(.6 + most * step, () => last.classList.remove('wait'));
+    const dash = plain(['#############', '#############', '#############'], 'Series wins');
+    const catchIcon = mapped(FRY, draw ? 'Match drawn' : 'Fish eaten', (x, y) => x === 9 && y === 2 ? LINE : PREY);
+    board.prepend(el('middle', dash, catchIcon));
+    choices.prepend(el('actions', plain(AGAIN, 'Play again'), prompt('back')));
+    this.news.className = 'news result';
+    this.grow(190, 186);
+    this.news.replaceChildren(board, choices);
+    this.after(.6, () => { choices.classList.remove('wait'); this.voting = true; });
   }
   /** What is read from the sofa is as large as the page has room for, up to three times, each art pixel still a whole number of the screen's. */
   private grow(wide: number, high: number): void {
@@ -636,7 +670,7 @@ export class RoundUi {
   }
   private pick(what: Pick, face: HTMLElement, keys: readonly HTMLElement[]): HTMLButtonElement {
     const b = document.createElement('button');
-    b.ariaLabel = { again: 'Play again', back: 'Back to the start', on: 'Keep swimming', sound: 'Sound off', feel: '' }[what];
+    b.ariaLabel = { back: 'Back to the start', on: 'Keep swimming', sound: 'Sound off', feel: '' }[what];
     b.type = 'button'; b.tabIndex = -1;
     b.className = what;
     b.append(face, ...keys);

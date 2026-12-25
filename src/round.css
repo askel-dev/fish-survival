@@ -102,20 +102,31 @@
 .round .caught > .tag, .round .dusk > .tag { position: absolute; left: 50%; top: 50%; translate: calc((-38 - var(--half)) * var(--u)) calc(-66 * var(--u)); font-size: calc(30 * var(--u)); line-height: calc(30 * var(--u)); }
 .round .moon { position: absolute; left: 50%; top: 50%; translate: -50% -50%; }
 .round .numeral { position: relative; }
-.round .line { display: grid; grid-template-columns: calc(26 * var(--u)) calc(138 * var(--u)) calc(56 * var(--u)); align-items: center; gap: calc(4 * var(--u)); height: calc(50 * var(--u)); }
-.round .line .tag { justify-self: end; }
-.round .fry { overflow: hidden; width: 0; }
 .round .sum { position: relative; display: grid; justify-content: start; }
 .round .crown { position: absolute; top: calc(-7 * var(--u)); left: calc(3 * var(--u)); animation: round-crown .3s steps(5) backwards; }
 /* The number that won, on the moon, is twice as big as in the rows. */
 .round .dusk .crown { top: calc(-9 * var(--u)); left: calc(50% - 7.5 * var(--u)); scale: 2; }
 @keyframes round-crown { from { translate: 0 calc(-20 * var(--u)); opacity: 0; } }
-.round .line.won { animation: round-won .5s steps(2) 3; }
+/* Results. The middle column holds the units and the two actions. */
+.round .board, .round .votes { display: grid; grid-template-columns: calc(74 * var(--u)) calc(30 * var(--u)) calc(74 * var(--u)); }
+.round .standing, .round .middle, .round .ballot, .round .actions { display: grid; place-items: center; }
+.round .middle, .round .actions { grid-column: 2; grid-row: 1; }
+.round .standing, .round .middle { grid-template-rows: calc(24 * var(--u)) calc(54 * var(--u)) calc(26 * var(--u)); }
+.round .middle > :first-child { grid-row: 2; }
+.round .standing .tag { position: relative; }
+.round .standing .crown { top: calc(-10 * var(--u)); left: 50%; margin-left: calc(-7.5 * var(--u)); }
+.round .standing .won { animation: round-won .5s steps(2) 3; }
 @keyframes round-won { 50% { translate: 0 calc(-2 * var(--u)); } }
-.round .line.lost { filter: brightness(.62); }
-.round .same { justify-self: end; margin: calc(-1 * var(--u)) calc(30 * var(--u)); }
+.round .votes { margin-top: calc(9 * var(--u)); pointer-events: auto; }
+.round .votes.wait { visibility: hidden; }
+.round .ballot, .round .actions { grid-auto-rows: calc(30 * var(--u)); }
+.round .ballot button { width: calc(70 * var(--u)); min-height: calc(26 * var(--u)); padding-inline: calc(4 * var(--u)); }
+.round .ballot + .ballot button { flex-direction: row-reverse; }
+.round .check { display: grid; place-items: center; width: calc(14 * var(--u)); height: calc(14 * var(--u)); box-sizing: border-box; border: var(--u) solid var(--mine); border-radius: 50%; }
+.round .check canvas { visibility: hidden; }
+.round [aria-pressed=true] .check { background: var(--mine); }
+.round [aria-pressed=true] .check canvas { visibility: visible; filter: brightness(.2); }
 .round .picks { display: flex; gap: calc(10 * var(--u)); margin-top: calc(8 * var(--u)); pointer-events: auto; }
-.round .picks.wait { visibility: hidden; }
 .round .paused .picks { margin-top: calc(12 * var(--u)); }
 .round .offer { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; align-items: center; gap: calc(6 * var(--u)); height: calc(36 * var(--u)); }
 .round .offer > :last-child { justify-self: start; }
@@ -132,6 +143,6 @@
 .round .gulp { z-index: 4; }
 
 @media (prefers-reduced-motion: reduce) {
-  .round .nudge, .round .now .go > :first-child, .round .token > *, .round .token .holds > canvas, .round .line.won, .round .crown, .round .news > *, .round .dark { animation: none; }
+  .round .nudge, .round .now .go > :first-child, .round .token > *, .round .token .holds > canvas, .round .standing .won, .round .crown, .round .news > *, .round .dark { animation: none; }
   .round .dive { display: none; }
 }

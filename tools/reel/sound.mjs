@@ -49,7 +49,7 @@ export function mix(temp,duration,paced) {
       at=playback(at);
     }
     const n=filters.length+1, ms=Math.round(1000*at);
-    args.push('-i','public/sounds/'+name+(name.startsWith('music-')?'.ogg':'.mp3'));
+    args.push('-i',(name==='music-stage-select'?'tools/reel/':'public/sounds/')+name+(name.startsWith('music-')?'.ogg':'.mp3'));
     filters.push('['+n+':a]aresample=48000,asetrate='+Math.round(48000*speed)+',aresample=48000,aformat=channel_layouts=stereo,'+
       'atrim=start='+start+':duration='+length+',asetpts=PTS-STARTPTS,afade=t=out:st='+(length-.04)+':d=0.04,volume='+gain+',adelay='+ms+':all=1[a'+n+']');
   }

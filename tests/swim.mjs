@@ -8,6 +8,7 @@ import { testBonk } from './bonk.mjs';
 import { testBot } from './bot.mjs';
 import { testChunks } from './chunks.mjs';
 import { testCountdown } from './countdown.mjs';
+import { testDualSense } from './dualsense.mjs';
 import { testDuel } from './duel.mjs';
 import { testFilm } from './film.mjs';
 import { testGaze } from './gaze.mjs';
@@ -49,6 +50,7 @@ try {
   await testBench(load);
   await testSeats(load);
   await testRumble(load);
+  await testDualSense(load);
   await testLobby(load);
   await testDuel(load);
   await testBot(load);

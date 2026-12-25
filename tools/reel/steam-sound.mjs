@@ -69,7 +69,7 @@ export function mixSteam(temp, duration, hookEnd, gameEnd, events) {
     );
   }
   const sound = (name, at, gain, speed = 1, length = 2, start = 0, fadeOut = .04) =>
-    addRaw('public/sounds/' + name + (name.startsWith('music-') ? '.ogg' : '.mp3'), at, gain, speed, length, start, fadeOut);
+    addRaw((name === 'music-stage-select' ? 'tools/reel/' : 'public/sounds/') + name + (name.startsWith('music-') ? '.ogg' : '.mp3'), at, gain, speed, length, start, fadeOut);
 
   // Hook sounds (exact same paced timing as swallow-paced.mp4)
   function hookSound(name, at, gain, speed = 1, length = 2, start = 0) {

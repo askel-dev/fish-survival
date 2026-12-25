@@ -78,9 +78,9 @@ export class Seats {
   /** Reads the controllers, which send no events for their sticks and buttons. */
   poll(): void {
     const here = new Set<SeatId>();
-    for (const p of navigator.getGamepads?.() ?? []) {
-      const stick = p && readPad(p);
-      if (!p || !stick) continue;
+    for (const p of this.fine.pads()) {
+      const stick = readPad(p);
+      if (!stick) continue;
       const id: SeatId = `pad${p.index}`, on = (i: number) => i === 7 && typeof p.buttons[i]?.value === 'number'
         ? p.buttons[i].value >= .5
         : p.buttons[i]?.pressed ?? false;

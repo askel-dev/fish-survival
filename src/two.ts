@@ -246,12 +246,11 @@ function introduce(swapped: boolean): void {
 function on(): void {
   const m = match!;
   if (m.done) {
-    const [a, b] = m.counts;
     ended!.left = remains();
     go('result');
     // Who beat the count has felt it already.
     if (ended!.how !== 'won' && m.winner !== 'draw') seats.feel(hands[m.winner!].seat, 'won');
-    ui.result({ 1: a, 2: b }, hands);
+    ui.result(m.counts, m.wins, hands);
     return;
   }
   // The other turn is there already, unless somebody was in a hurry.
@@ -278,7 +277,7 @@ function stronger(): void {
   for (const h of hands) seats.feel(h.seat, 'eat');
 }
 let tries = false;
-ui.onpick = what => (what === 'sound' ? mute() : what === 'feel' ? stronger() : what === 'again' ? again() : what === 'back' ? back() : pause(false));
+ui.onpick = what => (what === 'sound' ? mute() : what === 'feel' ? stronger() : what === 'back' ? back() : pause(false));
 
 /* ------------------------------------------------------------------ waiting */
 
@@ -502,9 +501,16 @@ function swim(dt: number): void {
     // They go back to their places while nobody sees it: behind the jaws, or down in the dark.
     if (!m.done && m.duel.over && (ended!.how === 'caught' ? since > HIDDEN : sunk === 1)) m.next();
     if (since > NEWS[ended!.how] || (since > READ && asked())) on();
-  } else if (since > .7 + Math.min(1.8, Math.max(...m.counts) * .16)) {
-    // Not before the rows of fish have run out.
-    if (asked()) again(); else if (either('back')) back();
+  } else if (!busy && ui.voting) {
+    // Read both before acting, in case they swap choices on the same frame.
+    for (const { n, seat, kind } of hands) {
+      if (kind === 'bot') continue;
+      if (seats.pressed(seat, 'back')) ui.vote(n, 'back');
+      else if (seats.pressed(seat, 'go')) ui.vote(n, 'again');
+    }
+    const choice = ui.agreed;
+    if (choice === 'again') again();
+    else if (choice === 'back') back();
   }
 }
 

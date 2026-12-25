@@ -451,6 +451,13 @@ export async function testDuel(load) {
   assert.deepEqual([m.turn, m.fish, m.counts, m.done], [1, 1, [0, 0], false], 'the other player should start the next match');
   play(m, 4); m.next(); play(m, 4);
   assert.equal(m.winner, 'draw');
+  assert.deepEqual(m.wins, [0, 1], 'a draw preserves the series');
+  m.next(); play(m, 6); m.next(); play(m, 3);
+  m.tick(dt, [idle, idle]);
+  assert.deepEqual(m.wins, [1, 1], 'count a completed match once');
+  m.next(); play(m, 3); m.next(); play(m, 4);
+  assert.deepEqual(m.wins, [2, 1], 'wins follow the player across role swaps');
+  assert.deepEqual(new Match().wins, [0, 0]);
 
   // The second turn is over the moment its fish has one more than the first, and not at as many. The first has nothing to beat.
   const against = (mark, eaten) => { const m = new Match(); m.duel.count = 99; m.tick(dt, [idle, idle]); assert.ok(!m.duel.over, 'won the first turn'); play(m, mark); m.next(); m.duel.count = eaten; m.tick(dt, [idle, idle]); return m; };

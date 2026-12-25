@@ -7,6 +7,8 @@ import { Sound } from '../src/sound';
 const FROM: Readonly<Record<string, string>> = {
   'stage-1': 'Juhani Junkala, CC0', 'stage-2': 'Juhani Junkala, CC0', 'boss-fight': 'Juhani Junkala, CC0', 'stage-select': 'Juhani Junkala, CC0',
   'riverside-ride': 'Matthew Pablo, CC BY 3.0', 'underwater-arena': 'jdee, CC BY 3.0',
+  'starfishario': 'iamoneabe, CC0', 'two-left-socks': 'congusbongus, CC0', 'underwater-theme': 'Cleyton Kauffman, CC0',
+  'summer-resort': 'Wolfgang_, CC BY 3.0', 'blueberries': 'Viktor Kraus, CC BY 3.0', 'curious-critters': 'Matthew Pablo, CC BY 3.0',
   'childhood-friends': 'Juhani Junkala, CC0. In Nibblet', 'sand-castles': 'Juhani Junkala, CC0. In Nibblet', 'a-place-i-call-home': 'Juhani Junkala, CC0. In Nibblet',
 };
 const files = import.meta.glob<string>('./music/**/*.{ogg,mp3,wav,flac}', { query: '?url', import: 'default', eager: true });

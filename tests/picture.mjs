@@ -104,8 +104,26 @@ export async function testPicture() {
         ui.go(); ui.tick(1 / 60, { ...now, aiming: first ? bot : undefined });
         if (document.querySelector('.cancel:not([hidden]), .ring [data-key="Enter"]')) throw Error('asked for bot controls');
       }
-      ui.result({ 1: 5, 2: 8 }, [human, bot]);
+      ui.result([5, 8], [0, 1], [human, bot]);
       if (document.querySelector('.result [data-key="Enter"], .result [data-key="Backspace"]')) throw Error('asked the bot for a rematch');
+      ui.tick(1, now);
+      ui.vote(1, 'again');
+      if (ui.agreed !== 'again') throw Error('waiting for the bot to vote');
+      ui.clear(); ui.tick(0, now);
+      ui.result([34, 27], [2, 1], [human, { n: 2, kind: 'right', brand: 'xbox' }]);
+      ui.tick(1, now);
+      const press = key => document.querySelector('.votes [data-key="' + key + '"]').closest('button').click();
+      if (ui.agreed) throw Error('kept the last vote');
+      press('Space');
+      if (ui.agreed) throw Error('one vote started a rematch');
+      press('Backspace');
+      if (ui.agreed || document.querySelectorAll('.votes [aria-pressed=true]').length !== 2) throw Error('split vote');
+      press('KeyQ');
+      if (ui.agreed !== 'back') throw Error('could not switch to lobby');
+      press('KeyQ');
+      if (ui.agreed) throw Error('could not withdraw a vote');
+      press('Space'); press('Enter');
+      if (ui.agreed !== 'again') throw Error('did not agree on rematch');
       return seen;
     });
     assert.deepEqual(keys, ['KeyQ', 'Backspace', 'LT', 'L2', 'ZL']);

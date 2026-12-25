@@ -9,6 +9,9 @@ import { strength } from './touch';
  * Sony documents none of this. The layouts are those the community found: the triggers' in Nielk1's TriggerEffectGenerator,
  * the waveform's as DS5Dongle and chiaki-ng send it. By cable the coils are a sound card instead, so there only the
  * triggers are used, and the grips rumble as on any other controller. The light beside its touchpad shines either way.
+ *
+ * Wireless, whatever is sent makes it report in a long form (0x31) until it is switched off. Chrome on Windows can't read
+ * that one of a DualSense, and its gamepad stays as it last was, so there it is read here too (`DualSenses.pads`).
  */
 
 interface HidReport { readonly reportId: number }
@@ -155,6 +158,17 @@ export function readHold(id: number, d: DataView): Hold | null {
   const a = d.getUint8(buttons), b = d.getUint8(buttons + 1);
   return { axes: [0, 1, 2, 3].map(i => d.getUint8(at + i) / 127.5 - 1), pulls: [0, 1].map(i => (pulls + i < d.byteLength ? d.getUint8(pulls + i) / 255 : 0)), down: [a & 32, a & 64, b & 1, b & 2, b & 32].map(Boolean) };
 }
+/** The long wireless report, as the browser's standard layout has it. */
+export function readLong(d: DataView): { axes: number[]; buttons: GamepadButton[] } {
+  const [a, b, c] = [8, 9, 10].map(i => d.getUint8(i)), pulls = [5, 6].map(i => d.getUint8(i) / 255);
+  // The D-pad is a clock of eight, from the top, and anything past that is nothing.
+  const way = a & 15, towards = (...ways: number[]) => ways.includes(way);
+  const down = [a & 32, a & 64, a & 16, a & 128, b & 1, b & 2, b & 4, b & 8, b & 16, b & 32, b & 64, b & 128, towards(7, 0, 1), towards(3, 4, 5), towards(5, 6, 7), towards(1, 2, 3), c & 1].map(Boolean);
+  return {
+    axes: [1, 2, 3, 4].map(i => d.getUint8(i) / 127.5 - 1),
+    buttons: down.map((pressed, i) => ({ pressed, touched: pressed, value: i === 6 || i === 7 ? pulls[i - 6] : Number(pressed) })),
+  };
+}
 const holdOf = (p: Gamepad): Hold => ({ axes: p.axes.slice(0, 4), pulls: [6, 7].map(i => p.buttons[i]?.value ?? 0), down: [0, 1, 4, 5, 9].map(i => p.buttons[i]?.pressed ?? false) });
 const same = (a: Hold, b: Hold): boolean => a.axes.every((v, i) => Math.abs(v - b.axes[i]) < .12) && a.pulls.every((v, i) => Math.abs(v - b.pulls[i]) < .2) && a.down.every((v, i) => v === b.down[i]);
 /** They can't be one: more than a stick on its way, which one of them tells of a little later. */
@@ -176,6 +190,8 @@ const BLINK = .04;
 
 export class DualSense implements Fine {
   hold: Hold | null = null;
+  /** The last of its long reports, once it sends those. */
+  private long: DataView | null = null;
   private readonly wireless: boolean;
   private readonly samples = new Int8Array(BLOCK * 2);
   private from: Rumble | null = null;
@@ -190,7 +206,14 @@ export class DualSense implements Fine {
 
   constructor(readonly device: HidDevice) {
     this.wireless = device.collections.some(c => c.outputReports?.some(r => r.reportId === WAVE));
-    device.addEventListener('inputreport', e => { const { reportId, data } = e as Event & { reportId: number; data: DataView }; this.hold = readHold(reportId, data) ?? this.hold; });
+    device.addEventListener('inputreport', e => { const { reportId, data } = e as Event & { reportId: number; data: DataView }; this.hold = readHold(reportId, data) ?? this.hold; if (reportId === 0x31 && data.byteLength > 10) this.long = data; });
+  }
+
+  /** Whether it has gone over to long reports. */
+  get far(): boolean { return !!this.long; }
+  /** As a gamepad with this number, in place of the browser's own if it has one. */
+  as(index: number, own?: Gamepad): Gamepad {
+    return { index, id: own?.id ?? 'DualSense Wireless Controller', connected: true, mapping: 'standard', timestamp: performance.now(), vibrationActuator: own?.vibrationActuator ?? null, ...readLong(this.long!) } as unknown as Gamepad;
   }
 
   get plays(): boolean { return this.wireless && this.failed < FAILS; }
@@ -308,6 +331,8 @@ const calmer = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const SURE = 3;
 /** Frames in a row they have to be apart before they are taken not to be one after all. */
 const DOUBTS = 20;
+/** Numbers from here on are for those the browser has no working gamepad for. Its own start at 0. */
+const OURS = 100;
 /**
  * Those the player has let the page speak to. A browser asks once, on a click (`ask`), and remembers; Electron can say yes
  * for them. It doesn't tell which of its gamepads is which device: with two of them that is seen from what they do.
@@ -320,6 +345,9 @@ export class DualSenses {
   private readonly doubts = new Map<number, number>();
   private readonly wrong = new Map<number, Set<DualSense>>();
   private readonly opening = new Set<HidDevice>();
+  /** The browser doesn't hear one that sends long reports. */
+  private readonly deaf = /Windows/.test(globalThis.navigator?.userAgent ?? '');
+  private ours = OURS;
 
   constructor() {
     const h = hid();
@@ -354,6 +382,22 @@ export class DualSenses {
       try { if (!device.opened) await device.open(); this.all.push(new DualSense(device)); } catch { /* Something else holds it. */ }
       this.opening.delete(device);
     }
+  }
+
+  /** The controllers there are: those of the browser, and in place of any it no longer hears, what they say here. Once each frame. */
+  pads(): Gamepad[] {
+    const given = [...(navigator.getGamepads?.() ?? [])].filter(p => !!p);
+    if (!this.deaf) return given;
+    // It was already like that when the page came, so no gamepad will ever move with it. It gets a number of its own.
+    const known = new Set(this.pairs.values());
+    for (const d of this.all) if (d.far && !known.has(d)) this.pair(this.ours++, d);
+    const own = [...this.pairs].filter(([index]) => index >= OURS);
+    // Those it leaves behind never move again. With more than that, one may be somebody's who still has to allow it.
+    const left = given.filter(p => isDualSense(p.id) && !this.pairs.has(p.index)), dead = left.length <= own.length ? left : [];
+    return [
+      ...given.filter(p => !dead.includes(p)).map(p => { const d = this.pairs.get(p.index); return d?.far ? d.as(p.index, p) : p; }),
+      ...own.map(([index, d]) => d.as(index)),
+    ];
   }
 
   private pair(index: number, d: DualSense): void { this.pairs.set(index, d); this.doubts.delete(index); this.alike.delete(d); }

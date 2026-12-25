@@ -139,14 +139,14 @@ export const TAKES: Readonly<Record<Heard, readonly Take[]>> = {
 export type Tune = 'join' | 'first' | 'second' | 'third' | 'last' | 'result';
 /** The music: one for joining, three that take turns for a first turn, one for the turn that decides and one for the result. They loop as they are. */
 export const TUNES: Readonly<Record<Tune, string>> = {
-  join: 'music-stage-select.ogg', first: 'music-stage-1.ogg', second: 'music-underwater-arena.ogg', third: 'music-stage-2.ogg', last: 'music-boss-fight.ogg', result: 'music-riverside-ride.ogg',
+  join: 'music-starfishario.ogg', first: 'music-stage-1.ogg', second: 'music-underwater-arena.ogg', third: 'music-stage-2.ogg', last: 'music-boss-fight.ogg', result: 'music-riverside-ride.ogg',
 };
 /** What the opening film sounds like, from tools/sounds/film.mjs: music and noises in one, since both are cut to the picture. */
 export const SCORE = 'music-film.mp3';
 /** How loud the music is, on average, where it stays under the bites, and how much of the score is heard, which is all there is while it plays. */
 const MUSIC = .05, FILM = .62;
-/** Per-tune level adjustments where a bright piece still sits louder than the rest once RMS-evened. */
-const TUNE_GAIN: Readonly<Partial<Record<Tune, number>>> = { join: .45 };
+/** How loud a piece is beside the others, once all are evened out. The menu is no turn, so its music stays softer. */
+const TUNE_GAIN: Readonly<Partial<Record<Tune, number>>> = { join: .55 };
 /** Seconds a piece takes to go, and the next to come. It waits a moment for the other, so that two tempos hardly meet. */
 const GO = .9, COME = 1.6, WAIT = .4;
 /** Music from deep down: how much of it is left, and up to what pitch. */

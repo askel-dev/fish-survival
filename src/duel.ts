@@ -299,6 +299,8 @@ const other = (who: Who): Who => (who ? 0 : 1);
 export class Match {
   private current: Duel;
   private second = false;
+  private readonly victories: [number, number] = [0, 0];
+  get wins(): readonly [number, number] { return this.victories; }
   /** What the first fish ate, once its turn is over. */
   private set = 0;
 
@@ -325,7 +327,12 @@ export class Match {
   }
 
   /** `steering` is by player, not by animal: this knows who is which. */
-  tick(dt: number, steering: readonly [Steering, Steering]): void { this.current.tick(dt, steering[this.fish], steering[this.hunter]); }
+  tick(dt: number, steering: readonly [Steering, Steering]): void {
+    if (this.done) return;
+    this.current.tick(dt, steering[this.fish], steering[this.hunter]);
+    const winner = this.winner;
+    if (winner !== null && winner !== 'draw') this.victories[winner]++;
+  }
 
   /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, and the other player is the fish first. */
   next(): void {
