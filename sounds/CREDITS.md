@@ -59,12 +59,13 @@ The first of each kind in `TAKES` (src/sound.ts) is the one the game plays.
 
 | File | Piece | Made by | Found at | Licence | Changed |
 |---|---|---|---|---|---|
-| music-stage-select.ogg | Stage Select, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
+| music-starfishario.ogg | Starfishario, the first 96 seconds | iamoneabe | [Starfishario](https://opengameart.org/content/starfishario) | CC0 1.0 | cut to loop, saved smaller |
 | music-stage-1.ogg | Stage 1, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
 | music-stage-2.ogg | Stage 2, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
 | music-boss-fight.ogg | Boss Fight, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
 | music-riverside-ride.ogg | Riverside Ride, the short loop | Matthew Pablo, http://www.matthewpablo.com | [Riverside Ride](https://opengameart.org/content/riverside-ride) | CC BY 3.0 | saved smaller |
 | music-underwater-arena.ogg | Underwater Arena | jdee | [Underwater Arena](https://opengameart.org/content/underwater-arena) | CC BY 3.0 | made to loop, saved smaller |
+| music-stage-select.ogg | Stage Select, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller. No longer in the game, only in the videos made by `tools/reel`, where the file is |
 
 music-film.mp3 is the score of the opening film, made for it by `tools/sounds/film.mjs`: its instruments are computed, and no piece of music is in it. What bites, growls and snaps in it are recordings from this folder, all of them CC0, in the public domain or our own, with their makers in the other tables: eat-crunch-1, eat-crunch-2, eat-crunch-3, eat-gulp-2, warn-alligator, warn-lion, warn-beast, jaw-bear, jaw-trap, jaw-drawer, lunge-torpedo, nibblet-dash-jet-1 and nibblet-jaw-clack. They were slowed or sped up, layered and distorted.
 
