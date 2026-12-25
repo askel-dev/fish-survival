@@ -59,7 +59,7 @@ The first of each kind in `TAKES` (src/sound.ts) is the one the game plays.
 
 | File | Piece | Made by | Found at | Licence | Changed |
 |---|---|---|---|---|---|
-| music-starfishario.ogg | Starfishario, the first 96 seconds | iamoneabe | [Starfishario](https://opengameart.org/content/starfishario) | CC0 1.0 | cut to loop, saved smaller |
+| music-menu-title-6-sporty.ogg | Menu Title 6 (Sporty), from Misc Extras | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [12 Music Loops](https://opengameart.org/content/12-music-loops) | CC0 1.0 | saved smaller |
 | music-stage-1.ogg | Stage 1, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
 | music-stage-2.ogg | Stage 2, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
 | music-boss-fight.ogg | Boss Fight, from Chiptune Adventures | Juhani Junkala (SubspaceAudio), juhanijunkala.com | [4 Chiptunes (Adventure)](https://opengameart.org/content/4-chiptunes-adventure) | CC0 1.0 | saved smaller |
