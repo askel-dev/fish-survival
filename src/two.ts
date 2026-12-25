@@ -1182,9 +1182,11 @@ function join(dt: number): void {
   if (!modes.back.hidden) modes.back.ariaLabel = phase === 'modes' ? 'Back to title' : phase === 'online-lobby' ? (onlineLobby.hasLocalControl ? 'Undo choice' : 'Back to mode selection') : lobby.players.length ? 'Undo last player’s choice' : 'Back to mode selection';
   if (phase === 'lobby' && !lobby.players.length) modes.controls();
   if (phase === 'online-lobby') modes.controls();
+  let tuned = false;
   for (const { what } of lobby.events) {
-    if (what === 'join') sound.join(); else if (what === 'ready') sound.ready(); else if (what === 'tune') sound.botLevel(lobby.botLevel);
+    if (what === 'join') sound.join(); else if (what === 'ready') sound.ready(); else if (what === 'tune') tuned = true;
   }
+  if (tuned) sound.botLevel(lobby.botLevel);
   sound.sea(0, 0);
   const stands = phase === 'modes' ? [] : phase === 'online-lobby' ? onlineLobby.stands : lobby.stands;
   backdrop.tick(dt, stands, u, false, calmer.matches);

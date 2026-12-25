@@ -15,9 +15,9 @@ import type { Swimmer } from './swimmer';
  */
 export const SWEEP = { x: 1762, y: 1107, round: 30, from: Math.PI / 2, squash: 1.2, wide: 10, opens: .15 } as const;
 /** Radians it goes in a second. */
-const TURNS = TAU / SWEEP.round;
+export const TURNS = TAU / SWEEP.round;
 /** How far in front of its middle the hammerhead's eyes are: less up and down, as it is drawn. */
-const EYES = { x: 24, y: 20 } as const;
+export const EYES = { x: 24, y: 20 } as const;
 
 /** Radians short of a school and past it at which the light draws that in, and how near the glass it has to be. */
 const CATCHES = { short: .9, past: .3, near: 240 } as const;
