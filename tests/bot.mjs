@@ -156,6 +156,47 @@ export async function testBot(load) {
     assert.ok(out.x > 0.5, `expected L3 to kite away from hunter (+x) to bank winning lead, got x=${out.x.toFixed(2)}`);
   }
 
+  // Single-lunge dodge cap: L3 fish must spend at most one dash bubble per lunge, not drain its whole tank.
+  {
+    const d = new Duel(31), bf = new Bot(3, 1);
+    Object.assign(d.hunter, { x: 1150, y: 1200, heading: 0 });
+    Object.assign(d.fish, { x: 1225, y: 1200, heading: Math.PI / 2 });
+    d.tick(dt, idle, { x: 1, y: 0, fast: true });
+    let dashes = 0;
+    for (let i = 0; i < 65 && !d.over; i++) {
+      d.tick(dt, bf.steer(dt, d, 'fish'), idle);
+      if (d.events.some(e => e.kind === 'dash')) dashes++;
+    }
+    assert.equal(dashes, 1, `expected 1 dodge dash on a single lunge, got ${dashes}`);
+  }
+
+  // Hunter warn curl: proportional to angle on slight offsets, and tracks turning opposing fish in the right direction.
+  {
+    const d = new Duel(31), bh = new Bot(3, 1);
+    Object.assign(d.hunter, { x: 1100, y: 1200, heading: 0 });
+    Object.assign(d.fish, { x: 1220, y: 1208, heading: 0 });
+    d.tick(dt, idle, { x: 1, y: 0, fast: true });
+    d.tick(dt, idle, idle);
+    for (let i = 0; i < 27; i++) d.tick(dt, idle, bh.steer(dt, d, 'hunter'));
+    assert.ok(d.hunter.curl > 0.1 && d.hunter.curl < 0.45, `expected moderate curl for +8px offset, got ${d.hunter.curl.toFixed(2)}`);
+
+    const d2 = new Duel(31), bh2 = new Bot(3, 1);
+    Object.assign(d2.hunter, { x: 1100, y: 1200, heading: 0 });
+    Object.assign(d2.fish, { x: 1200, y: 1200, heading: Math.PI, vx: -50, vy: 0 });
+    d2.tick(dt, idle, { x: 1, y: 0, fast: true });
+    d2.tick(dt, idle, idle);
+    bh2.steer(dt, d2, 'hunter');
+    let out = idle;
+    // Opposing fish turning clockwise (heading increases past PI) curves north (-y), so hunter must steer -y.
+    for (let i = 0; i < 10; i++) {
+      d2.fish.heading += 0.05;
+      d2.fish.vx = Math.cos(d2.fish.heading) * 50;
+      d2.fish.vy = Math.sin(d2.fish.heading) * 50;
+      out = bh2.steer(dt, d2, 'hunter');
+    }
+    assert.ok(out.y < -0.05, `expected hunter to curl north (-y) toward turning opposing fish, got y=${out.y.toFixed(2)}`);
+  }
+
   // Fast multi-seed skill ladder check across home + light.
   const avgEaten = (fLvl, hLvl) => {
     let total = 0, n = 0;

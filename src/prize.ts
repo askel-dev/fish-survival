@@ -19,7 +19,8 @@ const LENGTH = 20;
 /** Seconds it stays about one place, and how far off the next may be. */
 const STAYS = 7, LEAST = 70, MOST = 230;
 /** How near the hunter has to be for it to go elsewhere, and how far from both of them it comes in. */
-const SHIES = 78, CLEAR = 120;
+export const SHIES = 78;
+const CLEAR = 120;
 /** The thinnest water it crosses, how far out of view it starts, and how near the edge it goes once it is in. */
 const LEAST_DEEP = 22, OUTSIDE = 16, MARGIN = 20;
 

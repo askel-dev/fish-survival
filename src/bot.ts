@@ -1,9 +1,10 @@
 import type { Duel } from './duel';
-import { clamp, hash, TAU } from './grid';
+import { clamp, hash } from './grid';
 import { covers, type Lane } from './lane';
 import type { Steering } from './player';
+import { SHIES as GOLD_SHIES } from './prize';
 import type { Fish } from './shoal';
-import { lightAt, SWEEP } from './sweep';
+import { EYES, lightAt, SWEEP, TURNS as BEAM_TURNS } from './sweep';
 import type { Swimmer } from './swimmer';
 
 export type BotLevel = 1 | 2 | 3;
@@ -22,16 +23,20 @@ interface Profile {
   readonly aimNoise: number;
   /** Minimum preview-aim hold (seconds) before releasing a lunge. */
   readonly minAim: number;
+  /** Maximum preview-aim hold (seconds) before cancelling a stalled aim. */
+  readonly maxAim: number;
   /** Foraging angle quantization in radians (0 = smooth analog steering). */
   readonly snapWay: number;
   /** Fish: minimum bubble fraction to spend a dash while hunter is recharging/spent/dazed. */
   readonly freeSprintBubble: number;
+  /** Fish: minimum bubble fraction to spend a foraging dash when a ready hunter is near (0 = no reserve). */
+  readonly reserveBubble: number;
   /** Hunter: extra lunge engagement distance bonus (pixels). */
   readonly strikeRange: number;
   /** Hunter: blend between pure velocity lead and fish-destination intent prediction. */
   readonly intentWeight: number;
-  /** Hunter: avoid lunges that end in a wall bonk unless the fish is pinned there. */
-  readonly avoidBonk: boolean;
+  /** Hunter: wall distance (pixels) below which to abort an unlined lunge into a wall (0 = never). */
+  readonly avoidBonk: number;
   /** Hunter: look-ahead seconds for the sweeping lighthouse beam (0 = reactive only). */
   readonly avoidBeam: number;
   /** Hunter: how strongly to position between the fish and the gold fish. */
@@ -42,14 +47,14 @@ interface Profile {
   readonly feintChance: number;
   /** Hunter: how smartly to curl during the warning phase to track a dodge. */
   readonly curlSmart: number;
+  /** Fish: measure open water on both sides of a warning lane before choosing a dodge direction. */
+  readonly smartDodge: boolean;
   /** Fish: spit a held gold fish to dash out of a lethal lunge lane. */
   readonly spitToLive: boolean;
   /** Fish: loose count at which to kite and bank when threatened (Infinity = never). */
   readonly bankThreshold: number;
   /** Fish: distance at which the hunter triggers banking mode. */
   readonly bankThreatDist: number;
-  /** Fish: keep at least one dash bubble in reserve when a ready hunter is near. */
-  readonly reserveBubble: boolean;
   /** Fish: bias kiting direction to put the lighthouse beam between fish and hunter. */
   readonly useBeamShield: boolean;
   /** Fish: adapt banking and gold aggression to the turn clock and turn-2 target. */
@@ -64,44 +69,48 @@ const PROFILES: Readonly<Record<BotLevel, Profile>> = {
     tunnelVision: 0.14,
     aimNoise: 0.20,
     minAim: 0.42,
+    maxAim: 1.45,
     snapWay: Math.PI / 4,
     freeSprintBubble: 0.78,
+    reserveBubble: 0,
     strikeRange: -12,
     intentWeight: 0,
-    avoidBonk: false,
+    avoidBonk: 0,
     avoidBeam: 0,
     guardGold: 0,
     greedPatience: 0,
     feintChance: 0,
     curlSmart: 0,
+    smartDodge: false,
     spitToLive: false,
     bankThreshold: Infinity,
     bankThreatDist: 0,
-    reserveBubble: false,
     useBeamShield: false,
     clockAggression: false,
   },
   2: {
     hunterReact: [0.15, 0.04],
     fishReact: [0.24, 0.05],
-    dodgeDelay: [0.26, 0.05],
-    tunnelVision: 0.09,
+    dodgeDelay: [0.24, 0.05],
+    tunnelVision: 0.08,
     aimNoise: 0.05,
     minAim: 0.22,
+    maxAim: 1.20,
     snapWay: 0,
-    freeSprintBubble: 0.70,
-    strikeRange: 8,
-    intentWeight: 0.45,
-    avoidBonk: true,
+    freeSprintBubble: 0.62,
+    reserveBubble: 0.72,
+    strikeRange: 6,
+    intentWeight: 0.35,
+    avoidBonk: 115,
     avoidBeam: 0.55,
     guardGold: 0.45,
     greedPatience: 0.5,
-    feintChance: 0.10,
+    feintChance: 0.06,
     curlSmart: 0.65,
+    smartDodge: true,
     spitToLive: true,
     bankThreshold: 7,
     bankThreatDist: 130,
-    reserveBubble: true,
     useBeamShield: false,
     clockAggression: true,
   },
@@ -112,20 +121,22 @@ const PROFILES: Readonly<Record<BotLevel, Profile>> = {
     tunnelVision: 0.01,
     aimNoise: 0.012,
     minAim: 0.14,
+    maxAim: 0.95,
     snapWay: 0,
-    freeSprintBubble: 0.40,
-    strikeRange: 20,
-    intentWeight: 0.85,
-    avoidBonk: true,
-    avoidBeam: 1.25,
+    freeSprintBubble: 0.38,
+    reserveBubble: 0.75,
+    strikeRange: 16,
+    intentWeight: 0.55,
+    avoidBonk: 125,
+    avoidBeam: 1.15,
     guardGold: 0.85,
     greedPatience: 0.9,
-    feintChance: 0.20,
+    feintChance: 0.12,
     curlSmart: 1.0,
+    smartDodge: true,
     spitToLive: true,
     bankThreshold: 5,
     bankThreatDist: 130,
-    reserveBubble: true,
     useBeamShield: true,
     clockAggression: true,
   },
@@ -133,12 +144,6 @@ const PROFILES: Readonly<Record<BotLevel, Profile>> = {
 
 /** Pixels further the fish goes for a meal in the lighthouse's light. */
 const GLITTERS = 60;
-/** Lighthouse beam angular speed (clockwise, matching sweep.ts). */
-const BEAM_TURNS = TAU / SWEEP.round;
-/** Hammerhead eye offset matching sweep.ts. */
-const EYES = { x: 24, y: 20 } as const;
-/** Distance at which the gold fish shies away from the hunter (prize.ts). */
-const GOLD_SHIES = 78;
 
 type Input = Steering & { cancel?: boolean };
 const still: Input = { x: 0, y: 0, fast: false };
@@ -164,7 +169,7 @@ function roomAhead(s: Swimmer, angle: number, max = 96): number {
   return max;
 }
 
-/** Predict where the hammerhead's eyes will be blinded by the sweeping beam in `lookAhead` seconds. */
+/** Predict whether the hammerhead's eyes will be blinded by the sweeping beam in `lookAhead` seconds. */
 function beamSoon(beam: number, h: Swimmer, lookAhead: number): boolean {
   const ex = h.x + Math.cos(h.heading) * EYES.x;
   const ey = h.y + Math.sin(h.heading) * EYES.y;
@@ -176,17 +181,25 @@ function beamSoon(beam: number, h: Swimmer, lookAhead: number): boolean {
   return false;
 }
 
-/** Nearest reach heading of a lane to a point. */
-function laneHeadingAt(lane: Lane, x: number, y: number): { h: number; across: number; along: number } {
-  let best = Infinity, h = lane.reaches[0].h, across = 0, along = 0;
+/** Choose a direction to keep ahead of an oncoming beam (moving with its sweep) when open water allows, else cross back through it. */
+function skirtBeam(beam: number, h: Swimmer): number {
+  const ahead = beam - Math.PI / 2;
+  const r = Math.hypot(h.x - SWEEP.x, (h.y - SWEEP.y) * SWEEP.squash);
+  if (r < 260 && roomAhead(h, ahead, 52) >= 36) return clear(h, ahead, 40);
+  return clear(h, beam + Math.PI / 2, 40);
+}
+
+/** Nearest reach heading and lateral offset of a lane at a point. */
+function laneHeadingAt(lane: Lane, x: number, y: number): { h: number; across: number } {
+  let best = Infinity, h = lane.reaches[0].h, across = 0;
   for (const r of lane.reaches) {
     const c = Math.cos(r.h), s = Math.sin(r.h), dx = x - r.x, dy = y - r.y;
     const a = dx * c + dy * s, b = dy * c - dx * s;
     const clampedA = clamp(a, 0, r.long);
     const d = Math.hypot(a - clampedA, b);
-    if (d < best) { best = d; h = r.h; across = b; along = r.from + a; }
+    if (d < best) { best = d; h = r.h; across = b; }
   }
-  return { h, across, along };
+  return { h, across };
 }
 
 /** One turn with a virtual stick. It only sees the animals and the same attack outline a player sees. */
@@ -202,8 +215,10 @@ export class Bot {
   private feintCooldown = 0;
   private aimOffset = 0;
   private dodge?: number;
+  private dodged = false;
   private wasWarn: boolean | null = null;
   private dodgeWait = 0;
+  private reflexChecked = false;
   private lastFishHeading = 0;
   private fishTurnRate = 0;
   private hasFishHeading = false;
@@ -229,8 +244,10 @@ export class Bot {
     this.feintHold = 0;
     this.feintCooldown = Math.max(this.feintCooldown, 2.0);
     this.dodge = undefined;
+    this.dodged = false;
     this.wasWarn = null;
     this.dodgeWait = 0;
+    this.reflexChecked = false;
   }
 
   steer(dt: number, duel: Duel, side: 'hunter' | 'fish'): Input {
@@ -254,19 +271,32 @@ export class Bot {
       const warnNow = h.stage === 'warn';
       if (warnNow) {
         if (this.wasWarn === false) {
-          const shiny = (duel.gold !== null && duel.shoals.has(duel.gold) && this.meal === duel.gold) ||
-            (duel.beam !== null && this.meal !== undefined && lightAt(duel.beam, this.meal.x, this.meal.y) > 0);
+          const aliveMeal = this.meal !== undefined && duel.shoals.has(this.meal);
+          const shiny = aliveMeal && (
+            (duel.gold !== null && this.meal === duel.gold) ||
+            (duel.beam !== null && lightAt(duel.beam, this.meal!.x, this.meal!.y) > 0)
+          );
           this.dodgeWait = this.jitter(this.p.dodgeDelay) + (shiny ? this.p.tunnelVision : 0);
+          this.reflexChecked = false;
         } else if (this.wasWarn === null) {
           // Snapshot test or first observation already inside a warning: react at once.
           this.dodgeWait = 0;
+          this.reflexChecked = false;
         }
         this.dodgeWait = Math.max(0, this.dodgeWait - dt);
-        if (this.dodgeWait <= 0 && this.dodge === undefined) reflexReady = true;
-      } else if (!h.bursting) {
+        if (this.dodgeWait <= 0 && this.dodge === undefined && !this.reflexChecked && duel.lane && !duel.lane.preview && covers(duel.lane, f)) {
+          reflexReady = true;
+          this.reflexChecked = true;
+        }
+      } else if (h.bursting) {
+        if (this.dodgeWait > 0) this.dodgeWait = Math.max(0, this.dodgeWait - dt);
+      } else {
         this.dodge = undefined;
+        this.dodged = false;
         this.dodgeWait = 0;
+        this.reflexChecked = false;
       }
+      if (this.dodge !== undefined && f.bursting) this.dodged = true;
       this.wasWarn = warnNow;
     }
 
@@ -320,16 +350,26 @@ export class Bot {
     const { fish: f, hunter: h, lane, beam, blind, shoals, gold, mouth } = duel;
     const p = this.p;
     const dx = f.x - h.x, dy = f.y - h.y, d = Math.hypot(dx, dy);
+    const fishCruise = f.kind.cruise * (1 - 0.5 * f.full);
 
     const leadPos = (seconds: number): { x: number; y: number } => {
-      let lx = f.x + f.vx * seconds;
-      let ly = f.y + f.vy * seconds;
-      if (p.intentWeight > 0 && f.speed > 10 && seconds > 0.05) {
+      const speed = f.speed;
+      let lx: number, ly: number;
+      if (f.bursting && speed > 10 && seconds > 0.18) {
+        const dist = 0.18 * speed + (seconds - 0.18) * fishCruise;
+        lx = f.x + (f.vx / speed) * dist;
+        ly = f.y + (f.vy / speed) * dist;
+      } else {
+        lx = f.x + f.vx * seconds;
+        ly = f.y + f.vy * seconds;
+      }
+      const fleeing = mouth !== null || (f.full >= 0.3 && d < 120 && (dx * f.vx + dy * f.vy) > 0);
+      if (p.intentWeight > 0 && !f.bursting && !fleeing && speed > 10 && seconds > 0.05) {
         const intent = this.fishIntent(duel);
         if (intent) {
           const ix = intent.x - f.x, iy = intent.y - f.y, id = Math.hypot(ix, iy);
           if (id > 6) {
-            const travel = Math.min(id, f.kind.cruise * seconds);
+            const travel = Math.min(id, fishCruise * seconds);
             const tx = f.x + (ix / id) * travel, ty = f.y + (iy / id) * travel;
             lx = lx * (1 - p.intentWeight) + tx * p.intentWeight;
             ly = ly * (1 - p.intentWeight) + ty * p.intentWeight;
@@ -349,19 +389,32 @@ export class Bot {
     if (h.stage === 'warn') {
       const baseAngle = lead(0.42);
       if (p.curlSmart <= 0) return steer(baseAngle);
-      // Track dodge velocity perpendicular to the hunter's heading.
-      const hc = Math.cos(h.heading), hs = Math.sin(h.heading);
-      const latVel = -f.vx * hs + f.vy * hc;
-      const latPos = -dx * hs + dy * hc;
-      const predictedLat = latPos + latVel * 0.56 + Math.sign(this.fishTurnRate) * (Math.abs(this.fishTurnRate) > 1.2 ? 14 * p.curlSmart : 0);
-      const curlBias = clamp(predictedLat / 18, -1, 1) * 1.15 * p.curlSmart;
-      return steer(h.heading + curlBias);
+      const warnLeft = Math.max(0, h.kind.warns - h.opened);
+      const burstTime = clamp((d - h.length * 0.41) / h.kind.burst.speed, 0.08, h.kind.burst.lasts);
+      const hitTime = warnLeft + burstTime;
+      const speed = f.speed;
+      let px = f.x, py = f.y;
+      if (speed > 10) {
+        const travel = f.bursting
+          ? Math.min(hitTime, 0.20) * speed + Math.max(0, hitTime - 0.20) * fishCruise
+          : speed * hitTime;
+        const turnStep = clamp(this.fishTurnRate * Math.min(hitTime, 0.28) * 0.5 * p.curlSmart, -0.75, 0.75);
+        const moveHeading = (speed > 20 ? Math.atan2(f.vy, f.vx) : f.heading) + turnStep;
+        px = f.x + Math.cos(moveHeading) * travel;
+        py = f.y + Math.sin(moveHeading) * travel;
+      }
+      // Swimmer curls so the full lunge ends at the steered angle; scale by inverse lunge fraction to hit mid-arc.
+      const rawOffset = turn(h.heading, Math.atan2(py - h.y, px - h.x));
+      const frac = clamp(burstTime / h.kind.burst.lasts, 0.35, 1);
+      const scaledOffset = rawOffset / (1 + (frac - 1) * p.curlSmart);
+      const smartAngle = h.heading + clamp(scaledOffset, -1.2, 1.2);
+      return steer(baseAngle + turn(baseAngle, smartAngle) * p.curlSmart);
     }
 
     if (h.stage === 'aim' && lane) {
-      // Feint logic: hold preview to pressure/bait a dash, cancel cleanly if fish bites on the bait.
+      // Feint logic: hold preview briefly to bait a dash, cancel cleanly if the fish burns a dash on the bait.
       if (this.feinting) {
-        if (f.bursting || (!covers(lane, f) && d < 165 && this.aimed > 0.14)) {
+        if (f.bursting) {
           this.feinting = false;
           this.feintCooldown = 2.6;
           return { ...still, cancel: true };
@@ -369,8 +422,6 @@ export class Bot {
         if (this.aimed >= this.feintHold) {
           this.feinting = false;
           this.feintCooldown = 3.2;
-          // Fish didn't dodge: if still lined up, commit to the lunge; otherwise cancel.
-          if (!covers(lane, f)) return { ...still, cancel: true };
         } else {
           return steer(lead(0.45) + this.aimOffset, true, 0.7);
         }
@@ -379,26 +430,26 @@ export class Bot {
       const ahead = h.kind.warns + Math.max(0, d - 45) / h.kind.burst.speed;
       const at = leadPos(ahead);
 
-      // Avoid lunging straight into a wall unless the fish is closely pinned in front of it.
+      // Avoid lunging into a close wall unless the fish is pinned near it or out of dashes (a hit stops the lunge before the wall).
       let willBonk = false;
-      if (p.avoidBonk && lane.wall) {
+      if (p.avoidBonk > 0 && lane.wall) {
         const wallDist = Math.hypot(lane.wall.x - h.x, lane.wall.y - h.y);
-        const pinned = covers(lane, f) && d < wallDist + 8 && Math.hypot(lane.wall.x - f.x, lane.wall.y - f.y) < 52;
-        const limit = this.level === 3 ? 130 : 115;
-        if (!pinned && wallDist < Math.max(limit, d + 20)) willBonk = true;
-      }
-
-      // Abort an aim if the lighthouse beam is right about to break it anyway.
-      if (p.avoidBeam > 0 && beam !== null && beamSoon(beam, h, 0.25)) {
-        return { ...still, cancel: true };
+        const atDist = Math.hypot(at.x - h.x, at.y - h.y);
+        const pinned = covers(lane, at) && atDist < wallDist - 6 && (!f.ready || Math.hypot(lane.wall.x - at.x, lane.wall.y - at.y) < 48);
+        if (!pinned && wallDist < p.avoidBonk) willBonk = true;
       }
 
       if (this.aimed >= p.minAim && covers(lane, at) && !willBonk) {
         return steer(lead(ahead) + this.aimOffset);
       }
 
+      // Abort an unready aim if the lighthouse beam is about to break it anyway (a released lunge is immune).
+      if (p.avoidBeam > 0 && beam !== null && beamSoon(beam, h, 0.25)) {
+        return { ...still, cancel: true };
+      }
+
       // If the fish turns away, or we're stuck aiming at a wall, cancel and save the bubble.
-      const maxAim = willBonk ? 0.35 : this.level === 1 ? 1.45 : this.level === 2 ? 1.2 : 0.95;
+      const maxAim = willBonk ? 0.35 : p.maxAim;
       if (this.aimed > maxAim || d > 175 || d < 30) return { ...still, cancel: true };
 
       if (willBonk) {
@@ -410,10 +461,11 @@ export class Bot {
     // Blinded, swim across the light to get out soonest.
     if (blind && beam !== null) return steer(clear(h, beam + Math.PI / 2, 40));
 
-    // Anticipate the sweeping beam before starting an aim or swimming into it.
+    // Anticipate the sweeping beam before swimming into it or starting an aim it would immediately break.
     const incomingBeam = p.avoidBeam > 0 && beam !== null && beamSoon(beam, h, p.avoidBeam);
+    const beamImminent = p.avoidBeam > 0 && beam !== null && beamSoon(beam, h, p.minAim + 0.18);
     if (incomingBeam && beam !== null && !h.ready) {
-      return steer(clear(h, beam + Math.PI / 2, 40));
+      return steer(skirtBeam(beam, h));
     }
 
     // Get clear of a fish under the belly, then circle back.
@@ -423,47 +475,49 @@ export class Bot {
     const lowAir = f.bubbles <= 0.35;
     const eager = fat || lowAir;
 
-    // Gold guarding when recharging or when the fish is actively moving toward the gold fish.
+    // Gold guarding scaled by profile strength: hold between fish and gold without scaring the gold off.
     const hasGold = gold !== null && shoals.has(gold) && h.fits(gold.x, gold.y);
     if (p.guardGold > 0 && hasGold && gold) {
       const fdGold = Math.hypot(gold.x - f.x, gold.y - f.y);
       const hdGold = Math.hypot(gold.x - h.x, gold.y - h.y);
       const approaching = (gold.x - f.x) * f.vx + (gold.y - f.y) * f.vy > 0;
-      if ((!h.ready && fdGold < 170 && d > 80) || (approaching && fdGold < 145 && d > 115 && !eager)) {
-        // Hold position between fish and gold without getting close enough to scare gold off.
+      const guardDist = 110 + 70 * p.guardGold;
+      const readyGuard = p.guardGold >= 0.6 && approaching && fdGold < guardDist * 0.9 && d > 115 && !eager;
+      if ((!h.ready && fdGold < guardDist && d > 80) || readyGuard) {
         const gAngle = Math.atan2(f.y - gold.y, f.x - gold.x);
-        const standOff = Math.max(GOLD_SHIES + 14, Math.min(115, fdGold * 0.55));
+        const standOff = Math.max(GOLD_SHIES + 14, Math.min(115, fdGold * (0.65 - 0.15 * p.guardGold)));
         const gx = gold.x + Math.cos(gAngle) * standOff;
         const gy = gold.y + Math.sin(gAngle) * standOff;
         if (Math.hypot(gx - h.x, gy - h.y) > 22 && (hdGold > GOLD_SHIES - 4 || d < 120)) {
           const toGuard = Math.atan2(gy - h.y, gx - h.x);
-          return steer(clear(h, toGuard, 34), false, hdGold < GOLD_SHIES + 10 ? 0.55 : 0.9);
+          const push = hdGold < GOLD_SHIES + 10 ? 0.55 : 0.65 + 0.3 * p.guardGold;
+          return steer(clear(h, toGuard, 34), false, push);
         }
       }
     }
 
     const aim = lead(0.55);
-    const maxDist = (f.speed < 25 ? 135 : 105) + p.strikeRange + (eager ? 16 * p.greedPatience : -6 * p.greedPatience);
+    const maxDist = (f.speed < 25 ? 132 : 106) + p.strikeRange + (eager ? 14 * p.greedPatience : -6 * p.greedPatience);
     const maxTurn = 0.48 + (eager ? 0.1 * p.greedPatience : -0.04 * p.greedPatience);
-    const canAim = h.ready && h.stage === 'swim' && !incomingBeam && d < maxDist && Math.abs(turn(h.heading, aim)) < maxTurn;
+    const canAim = h.ready && h.stage === 'swim' && !beamImminent && d < maxDist && Math.abs(turn(h.heading, aim)) < maxTurn;
     if (canAim) {
       this.aimOffset = (this.rand() * 2 - 1) * p.aimNoise;
-      // Consider a feint to bait out a dash when the fish is healthy with spare bubbles.
-      const shouldFeint = p.feintChance > 0 && !fat && f.bubbles >= 0.5 && f.speed > 15 && d >= 75 && d <= 150 &&
+      // Consider a short feint to bait a dash when the fish is healthy with spare bubbles.
+      const shouldFeint = p.feintChance > 0 && !fat && f.bubbles >= 0.5 && f.speed > 15 && d >= 75 && d <= 145 &&
         this.feintCooldown <= 0 && !f.whizzing && this.rand() < p.feintChance;
       if (shouldFeint) {
         this.feinting = true;
-        this.feintHold = 0.25 + this.rand() * 0.20;
+        this.feintHold = 0.18 + this.rand() * 0.12;
       } else {
         this.feinting = false;
       }
       return steer(aim + this.aimOffset, true);
     }
 
-    // If beam is sweeping into our nose while ready and closing in, skirt across it.
+    // If beam is sweeping into our nose while ready and closing in, skirt ahead of it.
     if (incomingBeam && beam !== null) {
-      const escape = clear(h, beam + Math.PI / 2, 40);
-      const blend = Math.atan2(Math.sin(escape) + Math.sin(aim) * 0.4, Math.cos(escape) + Math.cos(aim) * 0.4);
+      const escape = skirtBeam(beam, h);
+      const blend = Math.atan2(Math.sin(escape) + Math.sin(aim) * 0.45, Math.cos(escape) + Math.cos(aim) * 0.45);
       return steer(clear(h, blend, 32), false, 0.85);
     }
 
@@ -475,11 +529,11 @@ export class Bot {
     const p = this.p;
     if (f.whizzing) return still;
 
-    // Active warning/lunge dodge: choose the open side once so we never oscillate into the bite.
+    // Active warning/lunge dodge: choose the open side once, and spend at most one dash per lunge.
     if ((h.stage === 'warn' || h.bursting) && this.dodgeWait <= 0) {
       if (lane && !lane.preview && this.dodge === undefined && covers(lane, f)) {
         const { h: lh, across } = laneHeadingAt(lane, f.x, f.y);
-        if (this.level === 1) {
+        if (!p.smartDodge) {
           const sideSign = Math.sin(f.heading - lh) < 0 ? -1 : 1;
           this.dodge = clear(f, lh + sideSign * Math.PI / 2, 60);
         } else {
@@ -490,13 +544,15 @@ export class Bot {
         }
       }
       if (this.dodge !== undefined) {
+        const stillInLane = lane && !lane.preview ? covers(lane, f) : true;
         const linedUp = Math.abs(turn(f.heading, this.dodge)) < 1;
-        let allowDash = linedUp && f.ready && !f.bursting && !mouth;
+        let allowDash = !this.dodged && stillInLane && linedUp && f.ready && !f.bursting && !mouth;
         // L2/L3 spit a held gold fish to dash clear if caught deep inside a lethal warning lane.
-        if (linedUp && f.ready && !f.bursting && mouth && p.spitToLive && lane && !lane.preview) {
+        if (!this.dodged && stillInLane && linedUp && f.ready && !f.bursting && mouth && p.spitToLive && lane && !lane.preview) {
           const { across } = laneHeadingAt(lane, f.x, f.y);
           if (lane.k > 0.15 || Math.abs(across) < lane.wide * 0.7) allowDash = true;
         }
+        if (allowDash) this.dodged = true;
         return steer(this.dodge, allowDash);
       }
     }
@@ -507,7 +563,7 @@ export class Bot {
     const lateUrgent = p.clockAggression && (left < 12 || (target !== null && left < 22 && duel.eaten <= target));
 
     // Turn-2 instant win bank: if our loose fish already push us past the target, kite safely to settle!
-    const winningBank = this.level >= 2 && target !== null && duel.eaten > target && loose > 0;
+    const winningBank = p.clockAggression && target !== null && duel.eaten > target && loose > 0;
     // Don't bail out on a gold fish sitting right within reach unless already carrying enough to win.
     const goldNear = gold !== null && shoals.has(gold) && Math.hypot(gold.x - f.x, gold.y - f.y) < 70 && hd > 85;
     // Risk-aware banking: when carrying a lot of loose fish with the hunter nearby, let it settle.
@@ -516,6 +572,7 @@ export class Bot {
     );
 
     if (mouth || wantBank || (danger && f.full >= 0.3)) {
+      this.meal = undefined;
       let away = Math.atan2(f.y - h.y, f.x - h.x);
       // On L3 at the lighthouse, try putting the active beam between fish and hunter while kiting.
       if (p.useBeamShield && beam !== null && hunterThreat && !h.wall) {
@@ -531,7 +588,7 @@ export class Bot {
       }
       const chosen = clear(f, away, 56);
       // Avoid dashing unnecessarily while banking unless the hunter is very close and lunging/aiming.
-      const panicDash = !mouth && f.ready && !f.bursting && hd < 70 && (h.stage === 'aim' || !p.reserveBubble || f.bubbles >= 0.5);
+      const panicDash = !mouth && f.ready && !f.bursting && hd < 70 && (h.stage === 'aim' || p.reserveBubble <= 0 || f.bubbles >= 0.5);
       return steer(chosen, panicDash);
     }
 
@@ -552,10 +609,9 @@ export class Bot {
     const dx = meal.x - f.x, dy = meal.y - f.y, d = Math.hypot(dx, dy);
     const ahead = meal.v * clamp((d - 9) / 90, 0, .3);
     const angle = Math.atan2(dy + Math.sin(meal.h) * ahead, dx + Math.cos(meal.h) * ahead);
-    const reserve = p.reserveBubble && hunterThreat ? (this.level === 3 ? 0.55 : 0.5) : 0;
-    const minBubble = Math.max(0.7, reserve);
     const freeSprint = h.stage === 'dazed' || h.stage === 'spent' || !h.ready;
-    const dash = d > (freeSprint ? 96 : 105) && (freeSprint ? f.bubbles > p.freeSprintBubble : f.bubbles > minBubble) && Math.abs(turn(f.heading, angle)) < .25;
+    const minBubble = freeSprint ? p.freeSprintBubble : (p.reserveBubble > 0 && hd < 180 ? p.reserveBubble : Math.max(0.55, p.freeSprintBubble));
+    const dash = d > (freeSprint ? 96 : 105) && f.bubbles > minBubble && Math.abs(turn(f.heading, angle)) < .25;
     const steered = p.snapWay > 0 ? Math.round(angle / p.snapWay) * p.snapWay : angle;
     return steer(clear(f, steered, 30), dash);
   }

@@ -111,9 +111,13 @@ export class Joining {
     const all = seats.all, out = this.players.filter(p => p.seat !== 'bot' && !all.some(s => s.id === p.seat)).map(p => this.leave(p));
     if (out.length) this.dismissBot();
     if (this.deaf) { this.deaf = false; return out; }
-    for (const { id } of all) for (const what of ORDER) {
-      const did = seats.pressed(id, what) ? this.act(id, what) : null;
-      if (did) out.push(did);
+    for (const { id } of all) {
+      const horiz = seats.pressed(id, 'left') || seats.pressed(id, 'right');
+      for (const what of ORDER) {
+        if (horiz && (what === 'up' || what === 'down')) continue;
+        const did = seats.pressed(id, what) ? this.act(id, what) : null;
+        if (did) out.push(did);
+      }
     }
     return out;
   }
@@ -266,7 +270,7 @@ export class Lobby {
   }
 
   undo(): void {
-    const last = this.players.at(-1);
+    const last = this.players.filter(p => p.seat !== 'bot').at(-1);
     if (last) this.click(last.seat, 'back');
   }
 
@@ -311,7 +315,7 @@ export class Lobby {
     last.ariaHidden = 'true';
     reel.window.append(last);
     next.animate({ translate: [`0 ${far}px`, `0 ${-Math.sign(far) * 2 * u}px`, '0 0'], offset: [0, .75, 1] }, timing);
-    last.animate({ translate: ['0 0', `0 ${-far}px`, `0 ${-far}px`], offset: [0, .75, 1] }, timing).onfinish = () => last.remove();
+    last.animate({ translate: ['0 0', `0 ${-far}px`, `0 ${-far}px`], offset: [0, .75, 1] }, timing).finished.then(() => last.remove(), () => last.remove());
     (up ? reel.up : reel.down).animate({ translate: [`0 ${2 * u}px`, '0 0'] }, { duration: 240, easing: 'steps(2, jump-none)' });
   }
 
@@ -397,8 +401,9 @@ export class Lobby {
   private tell(): void {
     const news: string[] = [];
     for (const n of [1, 2] as const) {
-      const p = this.players.find(p => p.n === n), is = p ? `${p.seat === 'bot' ? `Bot, ${BOT_NAMES[this.joining.botLevel]}` : 'P' + n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
-      if (is !== (this.told.get(n) ?? '')) news.push(is || `P${n} left`);
+      const p = this.players.find(p => p.n === n), was = this.told.get(n) ?? '';
+      const is = p ? `${p.seat === 'bot' ? `Bot, ${BOT_NAMES[this.joining.botLevel]}` : 'P' + n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
+      if (is !== was) news.push(is || `${was.startsWith('Bot,') ? 'Bot' : `P${n}`} left`);
       this.told.set(n, is);
     }
     if (news.length) this.news.textContent = news.join('. ');

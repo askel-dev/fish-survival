@@ -450,6 +450,20 @@ export async function testPicture() {
       if (lvl3.lvl !== '3' || lvl3.label !== 'Cunning bot' || lvl1.lvl !== '1' || lvl1.label !== 'Breezy bot' || cycled.lvl !== '2' || cycled.label !== 'Nimble bot' || round.lvl !== '1' || round.label !== 'Breezy bot') {
         throw Error('bot tier UI wrong: ' + JSON.stringify({ lvl3, lvl1, cycled, round }));
       }
+      // Clicking the Back/Undo button while a bot is summoned must dismiss the bot and announce it.
+      document.querySelector('#menu-back')?.click(); await step();
+      if (opp() || document.querySelector('.lobby .unseen')?.textContent !== 'Bot left') {
+        throw Error('menu-back failed to dismiss bot: ' + JSON.stringify({ hasBot: !!opp(), news: document.querySelector('.lobby .unseen')?.textContent }));
+      }
+      // Mid-roll detach must not leak the outgoing robot canvas when the reel re-attaches.
+      await step([0, -1]); await step(); // re-summon (level 2)
+      await step([0, -1]); await step(); // roll 2 -> 3
+      await step([-1, 0]); await step(); // leave to center immediately (detaches reel mid-roll)
+      await step([1, 0]); await step(); // return to right side (re-attaches reel)
+      const canvases = document.querySelectorAll('.opponent .window canvas').length;
+      if (canvases !== 1) throw Error(`leaked outgoing robot canvas after mid-roll detach (${canvases})`);
+      await step([0, -1]); await step(); // re-summon bot (level 3)
+      await step([0, 1]); await step(); // back to level 2
       await step([0, 0], [0]); await step(); // Cross -> ready and start vs bot
       // Wait for match. The film takes no button that was down as it opened, so press a little later, and again if need be.
       let films = 0;

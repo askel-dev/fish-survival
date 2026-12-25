@@ -72,9 +72,13 @@ export async function testLobby(load) {
   assert.equal(now(), '1left:1 2bot:-1*', 'choosing a bot moved somebody');
   // Back dismisses the bot first while keeping P1 on their side.
   assert.deepEqual(frame(['left back']), ['2 leave']); assert.equal(now(), '1left:1');
-  // Swimming back to center also dismisses the bot.
+  // Diagonal stick tilts with left/right must not also summon or tune a bot on the same frame.
+  assert.deepEqual(frame(['left left', 'left up']), ['1 swim']); assert.equal(now(), '1left:0');
+  assert.deepEqual(frame(['left right', 'left up']), ['1 swim']); assert.equal(now(), '1left:1');
+  // Swimming back to center also dismisses the bot, without tuning on a diagonal tilt.
   assert.deepEqual(frame(['left up']), ['2 join']); assert.equal(now(), '1left:1 2bot:-1*');
-  assert.deepEqual(frame(['left left']), ['1 swim']); assert.equal(now(), '1left:0');
+  assert.deepEqual(frame(['left left', 'left up']), ['1 swim']); assert.equal(now(), '1left:0');
+  assert.equal(j.botLevel, 2, 'diagonal swim back tuned the bot');
   // A second human pressing go replaces the bot seamlessly.
   frame(['left right']); frame(['left up']); assert.equal(now(), '1left:1 2bot:-1*');
   assert.deepEqual(frame(['right go']), ['2 join']); assert.equal(now(), '1left:1 2right:0');
