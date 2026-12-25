@@ -214,8 +214,8 @@ export class Card implements Painter {
     // One light at a time comes out of the lighthouse.
     const sweep = this.last?.sweep;
     this.set('beam', beam.x, beam.y, beam.cos, beam.sin);
-    this.set('sweep', SWEEP.x - cx, SWEEP.y - cy, sweep ? Math.cos(sweep.a) * sweep.by : 0, sweep ? Math.sin(sweep.a) * sweep.by : 0);
-    this.set('lights', cx - this.lightX, cy - this.lightY, sweep ? 0 : beam.by, turn(t * .55 + this.lightY * .033 + this.lightX * .021));
+    this.set('sweep', SWEEP.x - cx, SWEEP.y - cy, sweep === undefined ? 0 : Math.cos(sweep), sweep === undefined ? 0 : Math.sin(sweep));
+    this.set('lights', cx - this.lightX, cy - this.lightY, sweep === undefined ? beam.by : 0, turn(t * .55 + this.lightY * .033 + this.lightX * .021));
     this.set('water', tide.crest, tide.glintMin, tide.netMin, tide.noon);
     this.set('glint', env.glint[0], env.glint[1], env.glint[2], 254);
     this.set('lip', tide.lip & 255, tide.lip >> 8 & 255, tide.lip >> 16 & 255, tide.lip >>> 24);

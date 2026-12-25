@@ -417,7 +417,7 @@ export async function testPicture() {
       await step([0, 0], [0]); await step(); // join
       await step([1, 0]); await step(); // pick right side (fish)
       await step([0, -1]); await step(); // up -> start vs bot
-      // Wait for match (skip film once if it opens), and for the chase round the island before it.
+      // Wait for match (skip film once if it opens).
       let skipped = false;
       for (const end = performance.now() + 25e3; performance.now() < end && !['meet', 'play'].includes(window.two.phase);) {
         if (window.two.phase === 'film' && !skipped) { skipped = true; await step([0, 0], [1]); }

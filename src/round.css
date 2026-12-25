@@ -89,8 +89,6 @@
 
 /* The count, off the spot where the fish has eaten. */
 .round .pop { margin: calc(-10 * var(--u)) 0 0 calc(-6 * var(--u)); font-size: calc(20 * var(--u)); line-height: calc(20 * var(--u)); color: var(--foam); }
-/* What a bite has shaken out of it. */
-.round .pop.loss { margin: calc(-22 * var(--u)) 0 0 calc(-22 * var(--u)); font-size: calc(40 * var(--u)); line-height: calc(40 * var(--u)); color: #ff4a5e; }
 
 /* How a turn ends, and a match. */
 .round .dark { position: fixed; inset: 0; pointer-events: auto; background: #0a1c3ab8; animation: round-darken .1s .3s backwards; }

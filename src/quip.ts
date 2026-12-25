@@ -1,3 +1,4 @@
+import { clamp } from './grid';
 import { ink, type Color } from './kit';
 import { P } from './palette';
 import { picture } from './prompts';
@@ -46,6 +47,17 @@ export const GLYPHS: Readonly<Record<string, readonly string[]>> = Object.fromEn
   ',': '8x.... 3x#### .### ##..',
   '’': '3x#### .### ##.. 8x....',
   '-': '5x...... 3x###### 5x......',
+  '−': '5x........ 3x######## 5x........',
+  0: '..######.. .########. ########## 7x####..#### ########## .########. ..######..',
+  1: '...####. ..#####. .######. 3x#######. 4x...####. 3x########',
+  2: '..######.. .########. ########## ####..#### ......#### .....##### ....#####. ...#####.. ..#####... .#####.... 3x##########',
+  3: '.#######.. #########. ########## ####..#### ......#### ..#######. ..######.. ..#######. ......#### ####..#### ########## #########. .#######..',
+  4: '.....####. ....#####. ...######. ..#######. .########. 2x####.####. 3x########## 3x.....####.',
+  5: '3x########## ####...... ########.. #########. ########## ......#### ......#### ####..#### ########## .########. ..######..',
+  6: '..#######. .########. #########. ####...... ########.. #########. ########## 3x####..#### ########## .########. ..######..',
+  7: '3x########## ......#### .....##### .....####. ....#####. ....####.. ...#####.. ...####... ..#####... 2x..####....',
+  8: '..######.. .########. ########## 2x####..#### .########. ..######.. .########. 2x####..#### ########## .########. ..######..',
+  9: '..######.. .########. ########## 3x####..#### ########## .######### ..######## ......#### .######### .########. .#######..',
 }).map(([c, rows]) => [c, letter(rows)]));
 
 /** Its colours: where the light falls on it, its face, the shade on that, and its side. */
@@ -109,6 +121,30 @@ function bitOf({ rows, key }: Bit): HTMLCanvasElement {
   return picture(rows[0].length + 2, rows.length + 2, '', (x, y) => at(x - 1, y - 1) || (at(x - 2, y - 1) || at(x, y - 1) || at(x - 1, y - 2) || at(x - 1, y) ? LINE : 0));
 }
 
+/** Art pixels kept clear beside it, and between two of them one above the other: what flies off them has room there. */
+export const ASIDE = 14;
+const APART = 16;
+interface Box { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
+/** The top nearest to that of `box` with which it is `gap` clear of `other`, and its middle is between `low` and `high`. */
+export function clearOf(box: Box, other: Box, gap: number, low: number, high: number): number {
+  const { left, top, width, height } = box, over = other.top - gap - height, under = other.top + other.height + gap;
+  if (left >= other.left + other.width + gap || left + width <= other.left - gap || top <= over || top >= under) return top;
+  // How far out of bounds it would be counts for more than how far it goes.
+  const cost = (t: number) => { const mid = t + height / 2; return Math.abs(mid - clamp(mid, low, high)) * 1000 + Math.abs(t - top); };
+  return cost(over) < cost(under) ? over : under;
+}
+/** Lays a tag with words in it (`quip`) with its middle at (x, y) of the page, or as near to that as keeps it on the page and clear of `other`, if there is anything in that. */
+export function lay(tag: HTMLElement, x: number, y: number, other?: HTMLElement): void {
+  // On whole screen pixels, or its own would come out uneven. What flies off it has room at the sides.
+  const u = unit(), width = tag.offsetWidth, height = tag.offsetHeight, fine = devicePixelRatio || 1, snap = (v: number) => `${Math.round(v * fine) / fine}px`;
+  const side = Math.min(ASIDE * u, Math.max(0, (innerWidth - width) / 2)), low = .2 * innerHeight, high = .84 * innerHeight;
+  const left = clamp(x - width / 2, side, innerWidth - side - width), top = clamp(y, low, high) - height / 2, box = { left, top, width, height };
+  tag.style.left = snap(left);
+  tag.style.top = snap(other?.firstChild ? clearOf(box, other.getBoundingClientRect(), APART * u, low, high) : top);
+}
+/** Screen pixels to an art pixel. */
+export const unit = (): number => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 2;
+
 /** The words as a picture, for the announcer's tag (hud.css moves its parts). The words themselves are for screen readers. */
 export function quip(line: string, mood: Mood, room: number): HTMLElement[] {
   const said = document.createElement('span'), art = document.createElement('div');
@@ -122,7 +158,7 @@ export function quip(line: string, mood: Mood, room: number): HTMLElement[] {
       if (c === ' ') { const gap = document.createElement('i'); gap.style.width = `calc(${SPACE + FAT} * var(--u))`; row.append(gap); continue; }
       const { w, h, px } = letterPixels(c, mood), el = picture(w, h, '', (x, y) => px[y * w + x]);
       // Full stops and the like come with the letter they follow.
-      if (/[A-Z]/.test(c)) n++;
+      if (/[A-Z\d−]/.test(c)) n++;
       el.style.setProperty('--n', `${n}`);
       row.append(el);
     }

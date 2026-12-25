@@ -4,7 +4,6 @@ import { GRIPS, LIGHTS, SLACK, airGrip, chargeGrip } from './dualsense';
 import { Balloon } from './balloon-art';
 import { Bot } from './bot';
 import { bubbles } from './bubbles';
-import { Chart, viewOf, type Cue } from './chart';
 import { drawHammerhead, hammerheadGlows, lies } from './cast';
 import { Dazed, thud } from './dazed';
 import { ARENA, Match, TURN, type DuelEvent, type Ending, type Who } from './duel';
@@ -14,9 +13,8 @@ import { Gaze } from './gaze';
 import { FINAL, hurryAt } from './countdown';
 import { clamp, lerp } from './grid';
 import { warmTerrain } from './ground';
-import { ink } from './kit';
 import { Shards, Tear, laneGlows, ripples, type Lane } from './lane';
-import { Lens, glitter } from './lens';
+import { glitter } from './lens';
 import { envAt } from './light';
 import { COLOURS, Lobby, goOn } from './lobby';
 import { drawMouthful, drawStars } from './mouthful';
@@ -44,8 +42,8 @@ import { turnStrength } from './touch';
  * The rules are in duel.ts, what the players are shown is in title.ts, lobby.ts and round.ts; this holds them together.
  */
 
-/** The title, and who plays. Then where a match is: the film before it, the island from above, both finding their animal, a turn, the news of how it ended, and of who won. */
-type Phase = 'title' | 'modes' | 'lobby' | 'online-lobby' | 'film' | 'chart' | 'meet' | 'play' | 'over' | 'reel' | 'result';
+/** The title, and who plays. Then where a match is: the film before it, both finding their animal, a turn, the news of how it ended, and of who won. */
+type Phase = 'title' | 'modes' | 'lobby' | 'online-lobby' | 'film' | 'meet' | 'play' | 'over' | 'reel' | 'result';
 interface Hands extends Holder { readonly seat: SeatId }
 /** Seconds the news of a turn stays, by how it ended, and after how many a player may have it go. */
 const NEWS = { caught: 2.3, dusk: 2.8, won: SETS + 2.3 } as const, READ = 1.5, CALM = .6;
@@ -61,7 +59,6 @@ const $ = <T extends Element>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('#sea'), screen = new Screen(canvas), seats = new Seats(), sound = new Sound();
 const announcer = new Announcer(line => sound.announce(line));
 const lobby = new Lobby($('#lobby'), seats), onlineLobby = new OnlineLobby($('#lobby'), seats), ui = new RoundUi($('#round')), film = new Film();
-const chart = new Chart($('#round'), canvas);
 /** An invite link jumps straight into the online lobby. */
 const inviteRoom = parseInviteFromUrl(location.search, location.hash);
 /** Whoever comes back from the game for one or opens an invite link has seen the title. */
@@ -184,9 +181,11 @@ function settle(at: Spot, water: Arena): void {
   ui.signs = spot.signs;
   canvas.ariaLabel = `${spot.name} from above, with an orange fish and a hammerhead`;
 }
-/** All the spots, as large as they would be in this window, and the part of the island they are in. */
-const everywhere = (): Arena[] => SPOTS.map(s => arenaOf(s, ...room(s)));
-const island = () => viewOf(everywhere(), innerWidth / innerHeight);
+/** The part of the world that has every spot in it, as large as they would be in this window. */
+function island(): { x: number; y: number; w: number; h: number } {
+  const all = SPOTS.map(s => arenaOf(s, ...room(s))), x = Math.floor(Math.min(...all.map(a => a.x0))), y = Math.floor(Math.min(...all.map(a => a.y0)));
+  return { x, y, w: Math.ceil(Math.max(...all.map(a => a.x1))) - x, h: Math.ceil(Math.max(...all.map(a => a.y1))) - y };
+}
 /** The title and the joining screen are as coarse as the game for one. A match shows the whole of its arena, whatever becomes of the window. */
 function resize(): void {
   const dpr = devicePixelRatio || 1, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr), joining = ashore();
@@ -200,13 +199,6 @@ function resize(): void {
   u = joining ? scale / dpr : Math.max(2, Math.round(scale) / dpr);
   document.documentElement.style.setProperty('--u', `${u}px`);
   ui.fit({ at: (ax, ay) => [(ax - x) * scale / dpr, (ay - y) * scale / dpr], scale: scale / dpr, u, w: innerWidth, h: innerHeight });
-  if (phase === 'chart') {
-    // The whole island, one of the canvas's pixels to an art pixel, and made to fit by the browser.
-    const box = island(), s = Math.max(innerWidth / box.w, innerHeight / box.h);
-    view = screen.fit(box.w, box.h, 1 / s, 1);
-    corner = { x: box.x, y: box.y };
-    chart.fit(SPOTS, everywhere(), { ...corner, s }, { x, y, s: scale / dpr }, u);
-  }
   if (!joining) return;
   backdrop.fit(innerWidth / u, innerHeight / u);
   backdrop.button = title.fit(innerWidth / u, innerHeight / u, u);
@@ -353,12 +345,11 @@ function begin(): void {
     const { kind, brand } = all.find(s => s.id === seat)!;
     return { n, seat, kind, brand };
   };
-  chart.defenders.clear();
   hands = [hold(1), hold(2)];
   choose();
   match = new Match(hands[0].seat === start.fish ? 0 : 1, 31, arena);
   begun++;
-  turnTo(() => { lobby.close(); if (film.ready) roll(); else find(); });
+  turnTo(() => { lobby.close(); if (film.ready) roll(); else face(); });
 }
 function beginOnlineHost(): void {
   if (!online) return;
@@ -392,52 +383,16 @@ function beginOnlineGuest(msg: MatchStartMsg): void {
   begun = msg.begun;
   turnTo(() => { onlineLobby.close(); if (msg.playFilm && film.ready) roll(); else face(); });
 }
-/** Online, the jaws part on the first turn: only the home bay is kept the same for both. */
-function face(): void { film.close(); seats.still(); go('meet'); resize(); open(false); }
-/** The jaws part on the island from above, and a frame finds the spot of the match. */
-function find(): void {
+/** The jaws part on the first turn, wherever it is, and the announcer has a joke about the place. Online that is always the home bay, which would soon be an old one. */
+function face(): void {
   film.close();
   seats.still();
-  go('chart');
+  go('meet');
   resize();
-  sound.chart(true);
-  chart.open(SPOTS.indexOf(spot));
-  lens.rise(chart.dives, calmer.matches);
+  open(false);
+  if (!online) sound.call(spot.call);
 }
-/** What of the chase is felt, and how hard. */
-const HUNTED: Readonly<Record<Exclude<Cue['what'], 'cut' | 'roll'>, readonly [Feel, number]>> = { off: ['dash', .7], hop: ['clock', 1], lurk: ['heart', 1], bolt: ['dash', .8], land: ['ready', 1], sink: ['bump', .7], dive: ['dash', 1] };
-/** It goes down there, and what is on the page then is where the first turn opens. */
-function seek(dt: number): void {
-  if (!busy) {
-    if (!chart.diving && since > SEEN && asked()) chart.hurry();
-    chart.tick(dt);
-    if (!chart.diving) lens.roam(dt, calmer.matches);
-  }
-  for (const { what, k, pan, left } of chart.cues.splice(0)) {
-    if (what === 'roll') { sound.chase('roll', 0, k); continue; }
-    if (what === 'cut') { sound.cutLap(); continue; }
-    if (what === 'land') {
-      if (chart.finish === 'catch') sound.snap(pan);
-      if (spot.id === 'wreck') sound.chase('creak', pan);
-      if (spot.id === 'light') sound.chase('bell', pan);
-      if (spot.id === 'lagoon') sound.chase('school', pan);
-      sound.call(spot.call);
-    }
-    // He falls for it too, until the fish is off again.
-    if (what === 'lurk' && chart.decoy) sound.call(chart.decoy.call, true);
-    if (what === 'bolt') sound.falter();
-    if (what === 'dive') lens.dive(!!spot.sweep, calmer.matches);
-    else sound.chase(what, pan, left);
-    const [felt, hard] = HUNTED[what];
-    for (const h of hands) seats.feel(h.seat, felt, what === 'hop' ? lerp(.3, .8, k) : hard, pan * .8);
-  }
-  if (chart.over) { sound.chart(false); chart.close(); go('meet'); resize(); open(false); draw(); return; }
-  // Who lives there shows only once it is settled where that is.
-  if (chart.diving) { match!.duel.drift(dt, STILL, STILL); stir(dt); ui.tick(0, nowOf()); draw(); return; }
-  document.documentElement.classList.remove('night');
-  view.paint({ ...corner, t, env: envAt(hourAt(TURN)), glows: [], reefFade: .18, sweep: lens.shown(null), under() {}, surface() {}, over() {} });
-}
-/** The jaws part on the film, which is only for two who have just joined: a rematch goes straight to the island. */
+/** The jaws part on the film, which is only for two who have just joined: a rematch goes straight to its first turn. */
 function roll(): void {
   const bill = (who: Who) => ({ n: hands[who].n, colour: COLOURS[hands[who].n], bot: hands[who].kind === 'bot' });
   go('film');
@@ -466,7 +421,7 @@ function watch(dt: number): void {
   if (skipped || remoteSkip) {
     if (skipped && online && !remoteSkip) online.sendFilmSkip();
     seats.still();
-    turnTo(online ? face : find);
+    turnTo(face);
   }
 }
 /** A turn opens, and waits until both have found their animal. */
@@ -515,7 +470,6 @@ function on(): void {
 function results(): void {
   const m = match!;
   go('result');
-  if (typeof m.winner === 'number') chart.defenders.set(spot.id, ink(COLOURS[hands[m.winner].n]));
   ui.result(m.counts, m.wins, hands, m.run);
 }
 const again = (): void => turnTo(() => {
@@ -524,7 +478,7 @@ const again = (): void => turnTo(() => {
   if (!online) choose();
   match!.next(arena);
   begun++;
-  if (!online) { find(); return; }
+  if (!online) { face(); return; }
   open(false);
   if (isHost()) online.sendPhase({ phase: 'meet', swapped: false, mark: null, begun, match: match!.captureState(true) });
 });
@@ -695,11 +649,13 @@ function tell(e: DuelEvent): void {
     }
     return;
   }
+  // The number has its place first, and the announcer goes round it.
+  if (e.kind === 'spilt') ui.spilt(e.out, duel.eaten, announcer.tag);
   if (!duel.over && duel.left > FINAL + 1.65) {
     const kind = e.kind === 'eat' ? announcer.meal(e.size, duel.fish.length)
       : e.kind === 'spilt' && e.out.length >= 2 ? 'spill'
       : e.kind === 'miss' || e.kind === 'bonk' || e.kind === 'gulp' ? e.kind : undefined;
-    if (kind && 'x' in e) announcer.react(kind, e, { ...corner, w: view.w, h: view.h });
+    if (kind && 'x' in e) announcer.react(kind, e, { ...corner, w: view.w, h: view.h }, ui.toll);
   }
   if (e.kind === 'bitten') {
     // The sea goes on: the jaws clap to, and its belly bursts out of them.
@@ -723,7 +679,7 @@ function tell(e: DuelEvent): void {
     sound.bonk(e.glass, clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1));
     return;
   }
-  if (e.kind === 'spilt') { ui.spilt(e.out, duel.eaten); return; }
+  if (e.kind === 'spilt') return;
   if (e.kind === 'settled') { ui.settled(e.x, e.y); balloon.burp(duel.fish, e.n, calmer.matches); sound.burp(e.n, clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1)); return; }
   if (e.kind === 'bump') { feel(e.who, 'bump', e.k, e.side); return; }
   if (e.kind === 'scrape') { feel(e.who, 'scrape', 1, e.side); return; }
@@ -1085,8 +1041,6 @@ const shards = new Shards();
 /** What a lunge into a wall does to whoever made it, and to the wall. */
 const dazed = new Dazed();
 const gaze = new Gaze();
-/** The light that goes round the lighthouse. */
-const lens = new Lens();
 let foam: { x: number; y: number; age: number; turn: number }[] = [];
 function stir(dt: number): void {
   flash = Math.max(0, flash - dt);
@@ -1099,7 +1053,6 @@ function stir(dt: number): void {
   balloon.tick(dt, s, meals, gold, calmer.matches, { food, threat: hunter, fear: hunter.wall ? 0 : sighted ? 1 : .5 * threat() + (lunges ? .3 : 0), lunge: hunter.stage === 'warn' || hunter.bursting, full: !!mouth });
   tear.tick(dt, hunter.bursting ? hunter : undefined);
   dazed.tick(dt);
-  lens.tick(dt);
   shards.tick(dt);
   aimed = match!.duel.lane;
   // A bite is no miss: they go after what it lets go of.
@@ -1107,7 +1060,7 @@ function stir(dt: number): void {
   if (s.bursting) foam.push({ x: s.x - Math.cos(s.heading) * s.length * .38, y: s.y - Math.sin(s.heading) * s.length * .38, age: 0, turn: foam.length * 2.4 });
 }
 function draw(): void {
-  const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [], sweep = lens.shown(duel.beam);
+  const { duel } = match!, { fish: f, hunter: h, shoals, mouth } = duel, env = envAt(hour()), glows: Glow[] = [], sweep = duel.beam ?? undefined;
   document.documentElement.classList.toggle('night', env.night > .5);
   const charge = h.ready && !duel.blind && phase === 'play' ? .35 + (calmer.matches ? 0 : .65 * flash / FLASH) : 0;
   const shark = { x: h.x, y: h.y, h: h.heading + (calmer.matches ? 0 : gaze.wag), ...lies(h), deep: Math.round(lerp(Math.min(9, h.deep), 120, sunk)), charge };
@@ -1134,7 +1087,7 @@ function draw(): void {
     },
     surface(v) {
       bubbles(v, t, true);
-      if (sweep && !sunk) glitter(v, shoals.schools, sweep.a, p => p.above.len < f.length, t, calmer.matches);
+      if (sweep !== undefined && !sunk) glitter(v, shoals.schools, sweep, p => p.above.len < f.length, t, calmer.matches);
       if (lane) ripples(v, lane, calmer.matches);
       if (lane?.wall) thud(v, lane.wall);
       shards.draw(v, calmer.matches);
@@ -1233,11 +1186,10 @@ function frame(dt: number): void {
   handleOnlineIncoming();
   shake = Math.max(0, shake - dt * 16); scare = Math.max(0, scare - dt / SCARES);
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
-  sound.music(phase === 'reel' && highlights.credits ? null : tune(), phase === 'chart' || phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
+  sound.music(phase === 'reel' && highlights.credits ? null : tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
   if (ashore()) { ui.connection(null); join(dt); return; }
   ui.connection(online ? online.quality : null);
   if (phase === 'film') { sound.soon(opener()); watch(dt); return; }
-  if (phase === 'chart') { since += dt; seek(dt); calm = either('go') ? 0 : calm + dt; return; }
   if (phase === 'reel') {
     since += dt;
     if (either('go') || either('back') || seats.paused || highlights.tick(since, sound, calmer.matches)) {

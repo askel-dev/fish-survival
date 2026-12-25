@@ -1,4 +1,3 @@
-import { chaseBuffer, type ChaseSound } from './chase-sound';
 import { clamp, lerp } from './grid';
 import { SPOTS } from './spots';
 
@@ -172,8 +171,6 @@ export const LOSES = .075;
 const SPRINGS = { reef: .59, glass: .89 }, SINGS = .45;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
-const CHASE_LEVEL = { roll: .23, creak: .37, school: .32, bell: .32, off: .31, hop: .29, lurk: .24, bolt: .33, land: .82, sink: .43 };
-const CHASE_NOTES = [0, 9, 7, 4, 2, 0, -3, -5, -8, -10, -12];
 const LEVEL: Readonly<Record<Heard, number>> = {
   sea: .07, eat: .56, gulp: .58, spit: .5, dash: .45, tired: .3, warn: 1, lunge: .7, miss: .56, jaw: 1, dusk: .45, join: .5, ready: .42, tick: .44, drum: .58, hit: .85, lost: .44, pop: .8, whizz: .62, pfft: .56, burp: .46, bonk: .9, splat: .9, boing: .58, dizzy: .24, dazzled: .28,
 };
@@ -441,48 +438,6 @@ export class Sound {
     this.play('dusk', { front: true, after: out ? HUSH : 0 });
   }
 
-  private lapBus!: GainNode;
-  private onChart = false;
-  /** Keep the match track loading behind the roll. Cut the surf and music until the splash. */
-  chart(on: boolean): void {
-    this.onChart = on;
-    const c = this.ctx;
-    if (c) this.attempt(() => {
-      this.dip.gain.cancelScheduledValues(c.currentTime);
-      this.dip.gain.setTargetAtTime(on ? 0 : 1, c.currentTime, on ? .04 : .28);
-      this.tide(c, .05);
-    });
-  }
-
-  cutLap(): void {
-    const c = this.ctx;
-    if (c) this.attempt(() => {
-      const g = this.lapBus.gain;
-      g.cancelScheduledValues(c.currentTime);
-      g.setTargetAtTime(0, c.currentTime, .005);
-    });
-  }
-  private readonly lap = new Map<ChaseSound, Clip>();
-  /** Each pass moves up one pentatonic step. Start lower on longer laps so the last note always leads into the same chord. */
-  chase(what: ChaseSound, pan: number, left = 0): void {
-    const c = this.ctx;
-    if (!c || !this.heard) return;
-    this.attempt(() => {
-      if (what === 'land' || what === 'off') {
-        this.lapBus.gain.cancelScheduledValues(c.currentTime);
-        this.lapBus.gain.setValueAtTime(1, c.currentTime);
-      }
-      let clip = this.lap.get(what);
-      if (!clip) {
-        clip = trimmed(chaseBuffer(c, what));
-        this.lap.set(what, clip);
-      }
-      const rate = what === 'hop' ? 2 ** ((CHASE_NOTES[left] ?? -12) / 12) : 1;
-      const build = what === 'roll' ? .45 + .65 * left : 1;
-      this.startClip(c, clip, CHASE_LEVEL[what] * build, { pan: pan * .65, rate }, this.lapBus);
-    });
-  }
-
   /** The clock of the last seconds, louder the later it is (`k`, 0 to 1), and light between two seconds. The growl still drowns it. */
   tick(k = 1, whole = true): void { this.play('tick', { loud: lerp(.6, 1, k) * (whole ? 1 : .75) }); }
   /** The drum under it. */
@@ -722,12 +677,11 @@ export class Sound {
     return !!this.spoken && !!this.ctx && this.spoken.end > this.ctx.currentTime;
   }
 
-  /** He calls a spot, over whatever he was still saying. `soon`: at once, rather than after the splash. */
-  call(line: string, soon = false): void { this.falter(); this.announce(line, soon ? 0 : .14); }
-  /** He stops in the middle of a word. */
-  falter(): void { if (this.speaking) this.attempt(() => { this.stop(this.spoken!, .03); this.spoken = null; }); }
-
-  snap(pan: number): void { this.play('jaw', { pan, loud: .7 }); }
+  /** He calls a spot, over whatever he was still saying, once the jaws are far enough apart to see it. */
+  call(line: string): void {
+    if (this.speaking) this.attempt(() => { this.stop(this.spoken!, .03); this.spoken = null; });
+    this.announce(line, .35);
+  }
 
   announce(line: string, after = .14): void {
     const clip = this.clips.get(voiceFile(line));
@@ -825,7 +779,7 @@ export class Sound {
   /** Quieter and duller at night, and further off the closer danger is. */
   private tide(c: BaseAudioContext, over: number): void {
     const { night, danger } = this;
-    this.wash.gain.setTargetAtTime(this.onChart ? 0 : lerp(1, .55, night) * lerp(1, .25, danger), c.currentTime, over);
+    this.wash.gain.setTargetAtTime(lerp(1, .55, night) * lerp(1, .25, danger), c.currentTime, over);
     this.veil.frequency.setTargetAtTime(lerp(3200, 1400, night) * lerp(1, .6, danger), c.currentTime, over);
     this.was = { night, danger, at: c.currentTime };
   }
@@ -835,8 +789,7 @@ export class Sound {
     const low = (f: number) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = .5; return b; };
     this.effects = gain(1); this.front = gain(1); this.hush = gain(1); this.master = gain(1); this.wash = gain(0);
     this.veil = low(3200); this.mouth = low(OUTSIDE);
-    this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(this.onChart ? 0 : 1);
-    this.lapBus = gain(1); this.lapBus.connect(this.effects);
+    this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(1);
     const water = low(9000), back = gain(LIFT * undone(GLUE)), lift = gain(undone(LIMIT)), ceiling = c.createWaveShaper();
     const press = ({ from, ratio }: { from: number; ratio: number }, attack: number, release: number) => {
       const p = c.createDynamicsCompressor();

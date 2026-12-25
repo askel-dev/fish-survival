@@ -40,7 +40,7 @@ export async function testAnnouncer(load) {
     assert.ok(sheet.includes(`| ${line} | ${file} |`), `${line} is not on the sheet`);
   }
   // Every line can be set in the big letters, and in two rows it fits a narrow phone and is gone before its tag is.
-  const { GLYPHS, HIGH, across, letterPixels, rowsOf } = await load('quip');
+  const { GLYPHS, HIGH, across, clearOf, letterPixels, rowsOf } = await load('quip');
   for (const [c, rows] of Object.entries(GLYPHS)) assert.ok(rows.length === HIGH && rows.every(r => r.length === rows[0].length), `ragged letter ${c}`);
   for (const line of all) {
     for (const c of line.toUpperCase().replaceAll(' ', '')) {
@@ -52,6 +52,15 @@ export async function testAnnouncer(load) {
     assert.ok(rows.length <= 2 && rows.every(r => across(r) <= 165), `${line} is too wide`);
     assert.ok(rows.every((r, j) => 1.24 + (j + r.length) * .022 + .12 <= 1.65), `${line} is cut off`);
   }
+  // So can whatever a bite shakes out, and that and a line never touch, wherever the bite was and however small the page.
+  for (const c of '0123456789\u2212') assert.ok(GLYPHS[c], `no letter ${c}`);
+  for (const high of [180, 250, 507]) for (let y = .2; y <= .84; y += .01) for (const off of [-60, -20, 0, 20, 60]) {
+    const toll = { left: 200, top: y * high - 9, width: 34, height: 19 }, line = { left: 150, top: Math.max(.2 * high, Math.min(.84 * high, y * high + off)) - 19, width: 145, height: 38 };
+    const top = clearOf(line, toll, 16, .2 * high, .84 * high), mid = top + line.height / 2;
+    assert.ok(top + line.height <= toll.top - 16 + 1e-6 || top >= toll.top + toll.height + 16 - 1e-6, `they overlap at ${y.toFixed(2)} of ${high}`);
+    assert.ok(mid >= .2 * high - 1e-6 && mid <= .84 * high + 1e-6, `off the page at ${y.toFixed(2)} of ${high}`);
+  }
+  assert.equal(clearOf({ left: 0, top: 50, width: 40, height: 19 }, { left: 200, top: 50, width: 34, height: 19 }, 16, 0, 250), 50, 'moved with nothing in the way');
   assert.equal(mic.meal(4, 30), 'tiny');
   mic.tick(4);
   for (let i = 0; i < 4; i++) assert.equal(mic.meal(12, 30), undefined);

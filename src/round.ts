@@ -11,6 +11,7 @@ import { lettering } from './lettering';
 import { COLOURS } from './lobby';
 import { P } from './palette';
 import { prompt, shaking, shakingName, speaker } from './prompts';
+import { lay, quip } from './quip';
 import { BOARD, Rivalry, type Choice, type Cue, type Result } from './rivalry';
 import { JAW, jawAt } from './shark-above';
 import {
@@ -214,7 +215,7 @@ export class RoundUi {
   /** Those a bite has shaken out, on their way from the number back to where they are in the sea. */
   private lost: { x: number; y: number; born: number; gold?: boolean }[] = [];
   /** Seconds the number still is red and shakes, after a bite has taken some of it. */
-  private hurts = 0; private robbed: { x: number; y: number } | null = null;
+  private hurts = 0;
   private jawsWere = 0; private snap = 0;
   private now!: Now;
   private readonly root = el('round');
@@ -235,6 +236,8 @@ export class RoundUi {
   private later: { at: number; do: () => void }[] = [];
   private page!: Page;
   private readonly pop = el('pop');
+  /** What a bite has shaken out of the fish, in the announcer's letters (hud.css). */
+  readonly toll = el('callout');
   private readonly cancel = el('cancel');
   private readonly learnedCancel = new Set<string>();
   /** Whose button has done just what its picture shows, as which animal. They aren't shown it again. */
@@ -253,7 +256,10 @@ export class RoundUi {
     this.netStatus.hidden = true;
     this.netStatus.role = 'status';
     this.rivalry.onLocalVote = choice => this.onvote(choice);
-    this.field.append(this.pop, this.cancel);
+    this.field.append(this.pop, this.toll, this.cancel);
+    this.toll.dataset.kind = 'bonk';
+    // Its letters have animations of their own, which end sooner.
+    this.toll.onanimationend = e => { if (e.target === this.toll) this.toll.replaceChildren(); };
     this.root.append(this.edge.el, this.hurt, this.bar.el, this.field, this.veil, this.jawCanvas, this.news, this.netStatus, this.speak, this.gulpCanvas);
     // A clicked button would keep the focus, and the players' own keys would press it.
     this.root.addEventListener('mousedown', e => e.preventDefault());
@@ -344,6 +350,7 @@ export class RoundUi {
     this.rivalry.close();
     this.root.classList.remove('stopped', 'calm');
     this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = this.bar.el.hidden = true;
+    this.toll.replaceChildren();
     this.news.className = 'news'; this.news.replaceChildren();
     for (const c of this.root.querySelectorAll('.jaw.half, .flying')) c.remove();
     this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.clock.reset(); this.pulse = this.jawsWere = this.snap = this.hurts = 0;
@@ -432,15 +439,18 @@ export class RoundUi {
     for (const a of this.hurt.getAnimations()) a.cancel();
     this.hurt.animate({ opacity: [lerp(.35, 1, hard) * (still.matches ? .5 : 1), 0] }, { duration: lerp(350, 900, hard), easing: 'ease-out' });
   }
-  /** These are out of its belly again: they leave the number for where they are now, and it falls to `count`. */
-  spilt(out: readonly { x: number; y: number }[], count: number): void {
+  /** These are out of its belly again: they leave the number for where they are now, and it falls to `count`. How many is said where it lost them, clear of what the announcer (`other`) is saying. */
+  spilt(out: readonly { x: number; y: number }[], count: number, other: HTMLElement): void {
     // Whatever was still on its way to the number is in the sea again too.
     this.streaks = [];
     // One by one, each with its note (`bitten` in sound.ts).
     out.forEach((o, i) => this.lost.push({ ...o, born: this.t + .1 + i * LOSES }));
     this.count = count + out.length; this.hurts = .9 + out.length * LOSES;
-    this.robbed = { x: this.now.fish.x, y: this.now.fish.y - 34 };
-    this.say(-out.length);
+    this.pop.hidden = true;
+    this.toll.replaceChildren(...quip(`\u2212${out.length}`, 'bonk', Infinity));
+    // Put in again, it starts from the beginning even if the last one is still there.
+    this.field.append(this.toll);
+    lay(this.toll, ...this.page.at(this.now.fish.x, this.now.fish.y - 34), other);
     this.ripple(this.signs.count[0], this.signs.count[1], sign(RED), 200, 160, 3);
   }
   /** What the fish at (x, y) ate has gone down: a ring from it, and one from the number that has them for good. */
@@ -448,20 +458,17 @@ export class RoundUi {
     this.ripple(x, y, lit(P.foam[2]), 60, 34, 2);
     this.ripple(this.signs.count[0], this.signs.count[1], sign(P.foam[2]), 110, 90, 1);
   }
-  /** A count over the fish, for a moment, or how many it has lost: that is red, big, and shakes first. */
+  /** A count over the fish, for a moment. */
   private say(count: number): void {
-    const loss = count < 0;
-    // A bite of its own right after doesn't wipe that away.
-    if (!loss && this.hurts > .4) return;
-    if (!loss) this.robbed = null;
-    this.pop.textContent = loss ? `\u2212${-count}` : String(count);
-    this.pop.classList.toggle('loss', loss);
+    // A bite of its own right after doesn't wipe away what it has lost.
+    if (this.hurts > .4) return;
+    this.toll.replaceChildren();
+    this.pop.textContent = String(count);
     this.pop.hidden = false;
     for (const a of this.pop.getAnimations()) a.cancel();
-    const duration = loss ? 1500 : 1000;
+    const duration = 1000;
     this.pop.animate({ translate: ['0 0', `0 ${still.matches ? 0 : -12 * this.page.u}px`] }, { duration, easing: 'steps(12)', fill: 'forwards' });
     this.pop.animate({ opacity: [1, 1, 0], offset: [0, .75, 1] }, { duration, fill: 'forwards' });
-    if (loss && !still.matches) this.pop.animate({ scale: [2, .9, 1], rotate: ['-8deg', '6deg', '0deg'] }, { duration: 260, easing: 'ease-out' });
   }
   tired(side: Side): void { this.wakes[side].shake(); }
 
@@ -476,6 +483,7 @@ export class RoundUi {
   private tell(how: Ending, of: 1 | 2, count: number): void {
     const night = how !== 'caught', won = how === 'won';
     // The number leaves the sea for whatever holds it now.
+    this.toll.replaceChildren();
     this.pop.hidden = this.bar.el.hidden = true; this.shown = false; this.size = null;
     this.root.classList.remove('calm');
     this.veil.hidden = this.news.hidden = false;
@@ -745,8 +753,7 @@ export class RoundUi {
     // Whoever swims under the bar is seen through it.
     const wide = (barWide(w / u) / 2 + 8) * u;
     this.bar.el.classList.toggle('over', [now.fish, now.hunter].some(b => { const [x, y] = at(b.x, b.y), r = b.length * .5 * scale; return Math.abs(x - w / 2) < wide + r && y - r < (BAR + 6) * u; }));
-    // What it has lost is said where it lost it.
-    const spot = this.robbed && this.hurts ? this.robbed : { x: now.fish.x, y: now.fish.y - 18.5 - (now.fish.half ?? 5.5) }, [x, y] = at(spot.x, spot.y);
+    const [x, y] = at(now.fish.x, now.fish.y - 18.5 - (now.fish.half ?? 5.5));
     this.pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
 

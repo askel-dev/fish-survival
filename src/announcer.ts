@@ -1,5 +1,4 @@
-import { clamp } from './grid';
-import { quip, type Mood } from './quip';
+import { ASIDE, lay, quip, unit, type Mood } from './quip';
 import type { Jab } from './rivalry';
 
 const calls = {
@@ -24,8 +23,8 @@ export const JABS: Readonly<Record<Jab, { readonly mood: Mood; readonly lines: r
   leave: { mood: 'spill', lines: ['Check, please.', 'To go!', 'Bye-bye.'] },
 };
 type Point = { x: number; y: number };
-/** Art pixels a line may be wide before it breaks in two, and those kept clear beside it. */
-const ROOM = 145, ASIDE = 14;
+/** Art pixels a line may be wide before it breaks in two. */
+const ROOM = 145;
 const chance = { miss: .28, bonk: .45, spree: .8, gulp: .75, spill: .65, tiny: .05 };
 
 /** Keep the decks across lives and role swaps. Only time spent playing counts. */
@@ -78,7 +77,7 @@ export class Commentary {
 }
 
 export class Announcer extends Commentary {
-  private tag = document.createElement('div');
+  readonly tag = document.createElement('div');
   constructor(private speak: (line: string) => void) {
     super();
     this.tag.className = 'callout';
@@ -91,21 +90,18 @@ export class Announcer extends Commentary {
   clear(): void { this.tag.replaceChildren(); }
   override reset(): void { super.reset(); this.clear(); }
 
-  react(kind: Moment | undefined, at: Point, camera: Point & { w: number; h: number }): void {
+  /** Where it happened, but clear of `other`, which was there first. */
+  react(kind: Moment | undefined, at: Point, camera: Point & { w: number; h: number }, other?: HTMLElement): void {
     if (!kind) return;
     const line = this.pick(kind);
     if (!line) return;
     const x = (at.x - camera.x) / camera.w, y = (at.y - camera.y) / camera.h;
     const gap = Math.min(.25, 55 / camera.h);
-    const { tag } = this, u = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 2;
+    const { tag } = this;
     if (tag.parentNode !== document.body) document.body.append(tag);
     tag.dataset.kind = kind;
-    tag.replaceChildren(...quip(line, kind, Math.min(ROOM, innerWidth / u - 2 * ASIDE)));
-    // On whole screen pixels, or its own would come out uneven. What flies off it has room at the sides.
-    const w = tag.offsetWidth, h = tag.offsetHeight, fine = devicePixelRatio || 1, snap = (v: number) => `${Math.round(v * fine) / fine}px`;
-    const side = Math.min(ASIDE * u, Math.max(0, (innerWidth - w) / 2));
-    tag.style.left = snap(Math.max(side, Math.min(innerWidth - side - w, x * innerWidth - w / 2)));
-    tag.style.top = snap(clamp(y < .2 + gap ? y + gap : y - gap, .2, .84) * innerHeight - h / 2);
+    tag.replaceChildren(...quip(line, kind, Math.min(ROOM, innerWidth / unit() - 2 * ASIDE)));
+    lay(tag, x * innerWidth, (y < .2 + gap ? y + gap : y - gap) * innerHeight, other);
     this.speak(line);
   }
 
