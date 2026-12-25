@@ -1,3 +1,4 @@
+import { testHighlights } from './highlights.mjs';
 import { testAnnouncer } from './announcer.mjs';
 import { testAntics } from './antics.mjs';
 import { testAttacks } from './attacks.mjs';
@@ -16,6 +17,7 @@ import { testGoggle } from './goggle.mjs';
 import { testGold } from './gold.mjs';
 import { testGround } from './ground.mjs';
 import { testInput } from './input.mjs';
+import { testLips } from './lips.mjs';
 import { testLobby } from './lobby.mjs';
 import { testMouthful } from './mouthful.mjs';
 import { testPicture } from './picture.mjs';
@@ -38,6 +40,7 @@ const load = name => vite.ssrLoadModule('/src/' + name + '.ts');
 
 try {
   await testAnnouncer(load);
+  await testHighlights(load);
   await testGround(load);
   await testChunks(load);
   await testInput(load);
@@ -57,6 +60,7 @@ try {
   await testBonk(load);
   await testGaze(load);
   await testGoggle(load);
+  await testLips(load);
   await testCountdown(load);
   await testSpill(load);
   await testBalloon(load);

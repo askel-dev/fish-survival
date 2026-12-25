@@ -110,12 +110,10 @@ export const device = (h: Holder) => (h.kind === 'bot' ? robot() : h.kind === 'p
 export const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
 export const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('Backspace', '⌫'));
 export const cancelKey = (h: Holder) => `${h.n}-${h.kind}-${h.brand}`;
-export function cancelButton(h: Holder): HTMLElement {
-  if (h.kind !== 'pad') return backOf(h);
-  const button = el('shoulder', { xbox: 'LT', playstation: 'L2', nintendo: 'ZL' }[h.brand]);
-  button.role = 'img'; button.ariaLabel = 'Left trigger';
-  return button;
-}
+const shoulder = (name: string, label: string): HTMLElement => { const button = el('shoulder', name); button.role = 'img'; button.ariaLabel = label; return button; };
+export const cancelButton = (h: Holder): HTMLElement => (h.kind === 'pad' ? shoulder({ xbox: 'LT', playstation: 'L2', nintendo: 'ZL' }[h.brand], 'Left trigger') : backOf(h));
+/** What the hunter attacks with: on a controller its trigger, which fills up as it is squeezed, or the button if that is what they hold (`pull` in round.ts). Nintendo's only goes on and off. */
+export const huntOf = (h: Holder): HTMLElement => (h.kind === 'pad' && h.brand !== 'nintendo' ? el('press', shoulder(h.brand === 'xbox' ? 'RT' : 'R2', 'Right trigger'), goOf(h)) : goOf(h));
 export const cancelMark = () => mapped(['##.....##', '###...###', '.###.###.', '..#####..', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'], 'Cancel attack', () => P.pink[2]);
 export const tag = (n: 1 | 2, bot = false) => { const t = el('tag', bot ? 'Bot' : `P${n}`); t.style.setProperty('--mine', COLOURS[n]); return t; };
 /** What a player holds in a pill of their colour, as on the joining screen. */

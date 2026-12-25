@@ -2,9 +2,10 @@ import { SLIM, roundOf } from './balloon';
 import { FOOT, SKIN, drawOrange, orangeFish } from './cast';
 import type { Above } from './fish-above';
 import { shining } from './glow';
-import { Goggle, eyeSize, type Sight } from './goggle';
+import { Goggle, eyeSize } from './goggle';
 import { TAU, clamp, hash, lerp, smooth } from './grid';
 import { ink, lit, type Color } from './kit';
+import { Lips, type Scene } from './lips';
 import type { Painter } from './painter';
 import { P } from './palette';
 import type { Fish } from './shoal';
@@ -77,6 +78,7 @@ export class Balloon {
   /** What of those in it lies where, before the skin is laid over them. */
   private readonly inside = new Uint8Array(SIDE * SIDE);
   private readonly eyes = new Goggle();
+  private readonly lips = new Lips();
 
   constructor(length: number) { this.slim = orangeFish(length); }
 
@@ -86,7 +88,7 @@ export class Balloon {
   get long(): number { return Math.max(this.slim.len, this.r * 2 + 9); }
 
   /** Another turn: nothing has happened yet. */
-  clear(): void { this.r = this.vr = this.a = this.b = this.va = this.vb = this.n = this.dazed = 0; this.loot = []; this.puffs = []; this.shells = []; this.trail = []; this.bang.age = 9; }
+  clear(): void { this.r = this.vr = this.a = this.b = this.va = this.vb = this.n = this.dazed = 0; this.loot = []; this.puffs = []; this.shells = []; this.trail = []; this.bang.age = 9; this.lips.clear(); }
 
   /** A burp, for `n` that have gone down. */
   burp(s: Swimmer, n: number, calm: boolean): void {
@@ -98,8 +100,12 @@ export class Balloon {
 
   /** Something has just delighted it, for so many seconds. */
   glad(secs?: number): void { this.eyes.glad(secs); }
+  /** A meal has gone in. */
+  fed(): void { this.glad(); this.lips.ate(); }
+  /** A lunge has come to nothing. */
+  missed(): void { this.lips.missed(); }
 
-  tick(dt: number, s: Swimmer, meals: readonly Fish[], gold: Fish | null, calm: boolean, sight?: Sight): void {
+  tick(dt: number, s: Swimmer, meals: readonly Fish[], gold: Fish | null, calm: boolean, sight?: Scene): void {
     this.t += dt; this.calm = calm;
     const flying = s.whizzing, { flight } = s;
     if (this.wasFlying && !flying) this.dazed = calm ? 0 : DAZED;
@@ -131,6 +137,7 @@ export class Balloon {
     if (calm) this.lie(s.heading);
     this.breathe(dt, s, flying, u);
     this.eyes.tick(dt, s, sight, flying || this.dazed > 0, calm);
+    this.lips.tick(dt, s, Math.max(this.slim.len * .5, this.r), sight, flying || this.dazed > 0, calm);
   }
 
   /** The jaws are shut on it: all that was in it is off to all sides, from where it was in there. */
@@ -206,7 +213,7 @@ export class Balloon {
     const shake = this.dazed ? Math.sin(this.dazed / DAZED * TAU * 2.5) * this.dazed / DAZED : 0;
     if (this.r < SLIM + .3) {
       const pose = { x: s.x, y: s.y, heading: s.heading + shake * .5, deep: s.deep, phase: s.phase, bend: shake || s.bend, effort: s.effort };
-      drawOrange(v, pose, this.slim, shown); this.eyes.draw(v, pose, this.slim, shown);
+      drawOrange(v, pose, this.slim, shown); this.lips.draw(v, pose, this.slim, shown); this.eyes.draw(v, pose, this.slim, shown);
       return;
     }
     if (!v.sees(s.x, s.y, HALF)) return;
@@ -284,13 +291,14 @@ export class Balloon {
       for (const [x, y, what] of stampOf(l.gold, eighthOf(l.h))) inside[(Y + y) * SIDE + X + x] = 1 + what + 4 * ((l.gold ? HUES.length : l.hue) + (l.low ? HUES.length + 1 : 0));
     }
   }
-  /** Its eyes, which stand out more the fuller it is and lag behind whatever it does, and a mouth held shut. */
+  /** Its eyes, which stand out more the fuller it is and lag behind whatever it does, and a mouth held shut, unless it has something to say. */
   private face(s: Swimmer, full: number, set: (x: number, y: number, c: Color) => void): void {
     const { r, rim, eyes } = this, c = Math.cos(s.heading), q = Math.sin(s.heading), big = lerp(eyeSize(this.slim.len), 3.6, full), shut = !this.wasFlying;
     const out = (off: number): number => rim[Math.round((s.heading + off) / TAU * WAYS + WAYS * 64) % WAYS];
     // Not behind the snout that sticks out, while one does.
     const snout = this.slim.len * .5, nose = Math.max(out(0), snout - 1.2), lip = shut ? lerp(1.3, 2.4, full) : 3.4;
-    for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) { const d = Math.hypot(x, y); if (d <= lip + 1) set(c * nose + x, q * nose + y, d > lip ? FOOT : d < lip - 1.4 ? THROAT : LIPS); }
+    if (shut && this.lips.shown) this.lips.mouth(set, Math.round(c * nose), Math.round(q * nose), lerp(1, 1.45, full), s.heading);
+    else for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) { const d = Math.hypot(x, y); if (d <= lip + 1) set(c * nose + x, q * nose + y, d > lip ? FOOT : d < lip - 1.4 ? THROAT : LIPS); }
     const apart = clamp((big + 1.6) / r, .3, .8);
     for (const side of [-1, 1]) {
       const far = out(side * apart) - big * .75, on = Math.max(Math.cos(apart) * far, snout - big - 1), off = Math.sin(apart) * far * side;

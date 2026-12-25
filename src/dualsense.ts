@@ -71,12 +71,13 @@ const CHARGE: readonly Grip[] = [[2, 22], [4, 28], [6, 34], [8, 40]].map(([k, hz
 export const chargeGrip = (k: number): Grip => CHARGE[Math.min(3, Math.floor(clamp(k) * 4))];
 export const GRIPS = {
   /**
-   * It aims at nothing: firm all the way, with nothing to break through. The first two parts stay light, or it would push a
-   * finger that has only just begun to aim (`AIM` in seats.ts) back out of it.
+   * A gun's trigger: loose while it aims, then a wall, which gives way well before the lunge fires (`FIRE` in seats.ts), or
+   * what comes next would take its place before it snaps. It stands from before the pull: a quick one is over in the time it
+   * takes to tell the controller anything.
    */
-  taut: { push: [1, 1, 5, 5, 5, 5, 6, 6, 7, 7] },
-  /** The fish is in the outline: a wall that breaks just before the lunge fires (`EDGE` and `FIRE` in seats.ts). */
-  ready: { wall: [6, 8, 7] },
+  ready: { wall: [5, 7, 8] },
+  /** The hunter has no bubble: it won't go off. The first half stays light, or it would push out a finger that waits there to aim again. */
+  empty: { push: [1, 1, 1, 1, 1, 8, 8, 8, 8, 8] },
   /** The lunge, against the water. When it misses, that is gone at once. */
   ride: { push: all(5) },
 } as const satisfies Record<string, Grip>;
@@ -93,6 +94,8 @@ const TRICKS: Partial<Record<Feel, readonly Step[]>> = {
   ],
   // Caught: it shakes, and then there is nothing left to press against.
   bitten: [{ lasts: .22, grip: { shake: all(8), hz: 18 } }, { lasts: .2, grip: { shake: all(4), hz: 12 } }, { lasts: .3, grip: SLACK }],
+  // The wall is gone, and there is nothing under the finger for a moment, before the jaws are drawn open.
+  strike: [{ lasts: .07, grip: SLACK }],
   // The water gives way, and drags as long as the dash lasts.
   dash: [{ lasts: .05, grip: SLACK }, { lasts: .18, grip: { push: all(6) } }],
   // Two knocks against a door that stays shut.

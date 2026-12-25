@@ -55,8 +55,8 @@ export const FEELS = {
 
   /** What is in front of the jaws, as a hammerhead senses it: a spark, and the nearer the fish the more of them. */
   spark: [{ lasts: .03, high: .6, buzz: 250 }],
-  /** Squeeze past this and it attacks. */
-  edge: [{ lasts: .04, trigger: .4 }],
+  /** The trigger comes up against something: squeeze past this and it attacks. */
+  edge: [{ lasts: .05, high: 1, trigger: 1, buzz: 220 }],
   /** The trigger gives way, and the jaws are drawn open notch by notch, quicker and harder, until the lunge (`warns` in swimmer.ts). */
   strike: [
     { lasts: .06, high: .4, trigger: .9 },

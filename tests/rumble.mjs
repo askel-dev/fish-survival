@@ -45,7 +45,7 @@ export async function testRumble(load) {
   // Motors in the triggers, and a driver that only says it has them.
   r = new Rumble(); sent = [];
   r.play('edge'); r.tick(1 / 60, pad(['dual-rumble', 'trigger-rumble']));
-  assert.deepEqual([sent[0][0], sent[0][1].rightTrigger], ['trigger-rumble', .4]);
+  assert.deepEqual([sent[0][0], sent[0][1].rightTrigger], ['trigger-rumble', 1]);
   const liar = pad(['trigger-rumble']), good = liar.vibrationActuator.playEffect;
   liar.vibrationActuator.playEffect = async (type, p) => { if (type === 'trigger-rumble') throw new Error('no'); return good(type, p); };
   r = new Rumble(); sent = []; r.play('edge'); r.tick(1 / 60, liar);
@@ -83,7 +83,7 @@ export async function testRumble(load) {
     a.forEach((row, m) => row.forEach((v, i) => { both += v * (b[m][i + n - 6] ?? 0); each += v * v + b[m][i] ** 2; }));
     return 2 * both / each;
   }));
-  for (const mine of [['heart', 'eat', 'meal', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten', 'whizz', 'clock', 'haha'], ['clock', 'tired', 'air', 'bump', 'scrape', 'spark', 'strike', 'lunge', 'miss', 'bite', 'bonk']]) {
+  for (const mine of [['heart', 'eat', 'meal', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten', 'whizz', 'clock', 'haha'], ['clock', 'tired', 'air', 'bump', 'scrape', 'spark', 'edge', 'strike', 'lunge', 'miss', 'bite', 'bonk']]) {
     const felt = mine.map(motors);
     // A grain and a spark are what the light ticks are made of: many in a row tell those.
     felt.forEach((a, i) => felt.slice(0, i).forEach((b, j) => { const k = alike(a, b); if (![mine[i], mine[j]].some(n => ['scrape', 'spark'].includes(n))) assert.ok(k < .7, `${mine[j]} and ${mine[i]} feel ${k.toFixed(2)} alike`); }));
@@ -193,9 +193,11 @@ export async function testRumble(load) {
   }
   // Read back as the controller does: three bits of strength for each tenth of the way that is told to push.
   const strong = ([, a, b, ...f]) => { const zones = a | b << 8, force = f.slice(0, 4).reduce((n, v, i) => n + v * 256 ** i, 0); return Array.from({ length: 10 }, (_, i) => (zones >> i & 1 ? Math.floor(force / 8 ** i) % 8 + 1 : 0)); };
-  assert.deepEqual(strong(gripBytes(GRIPS.taut)), [...GRIPS.taut.push]);
-  // Aiming is felt from where it begins, but doesn't push the finger back out of it.
-  { const [a, b, ...rest] = GRIPS.taut.push, rests = airGrip(2, 2).push[0]; assert.ok(a <= rests && b <= rests && rest.every(k => k >= 5), 'the aim is slack, or pushes itself off'); }
+  assert.deepEqual(strong(gripBytes(GRIPS.empty)), [...GRIPS.empty.push]);
+  // The wall gives way before the lunge fires at .85, or it would be taken away before it snaps. With no bubble there is
+  // none, but it doesn't push out a finger that waits to aim again.
+  assert.ok(GRIPS.ready.wall[0] >= 4 && GRIPS.ready.wall[1] <= 7 && GRIPS.ready.wall[2] === 8, 'the wall is weak, or in the way');
+  assert.ok(GRIPS.empty.push.slice(0, 5).every(k => k <= airGrip(2, 2).push[0]) && GRIPS.empty.push.slice(6).every(k => k === 8), 'an empty trigger pushes itself off, or gives way');
   assert.deepEqual(strong(gripBytes({ push: [0, 8, 1, 0, 5, 0, 0, 3, 0, 8] })), [0, 8, 1, 0, 5, 0, 0, 3, 0, 8]);
   // Each bubble spent makes it stiffer, for either animal, and part of a bubble is none.
   for (const most of [4, 1]) {

@@ -7,6 +7,7 @@ import { bubbles } from './bubbles';
 import { drawHammerhead, hammerheadGlows, lies } from './cast';
 import { Dazed, thud } from './dazed';
 import { ARENA, Match, TURN, type DuelEvent, type Ending, type Who } from './duel';
+import { Highlights } from './highlights';
 import { Film } from './film';
 import { Gaze } from './gaze';
 import { FINAL, hurryAt } from './countdown';
@@ -36,7 +37,7 @@ import { turnStrength } from './touch';
  */
 
 /** The title, and who plays. Then where a match is: the film before it, both finding their animal, a turn, the news of how it ended, and of who won. */
-type Phase = 'title' | 'modes' | 'lobby' | 'film' | 'meet' | 'play' | 'over' | 'result';
+type Phase = 'title' | 'modes' | 'lobby' | 'film' | 'meet' | 'play' | 'over' | 'reel' | 'result';
 interface Hands extends Holder { readonly seat: SeatId }
 /** Seconds the news of a turn stays, by how it ended, and after how many a player may have it go. */
 const NEWS = { caught: 2.3, dusk: 2.8, won: SETS + 2.3 } as const, READ = 1.5, CALM = .6;
@@ -70,6 +71,7 @@ let hands: [Hands, Hands];
 let bot: Bot | null = null;
 /** How many matches these two have begun. */
 let begun = 0;
+let highlights = new Highlights();
 /** How the last turn ended and with how much of it left, until the next one begins. */
 let ended: { how: Ending; left: number } | null = null;
 /** Time left in the flash when the hunter gets its bubble back. */
@@ -227,6 +229,7 @@ function watch(dt: number): void {
 }
 /** A turn opens, and waits until both have found their animal. */
 function open(swapped: boolean): void {
+  highlights.turn(swapped);
   announcer.reset();
   go('meet');
   bot = hands.some(h => h.kind === 'bot') ? new Bot() : null;
@@ -248,8 +251,9 @@ function on(): void {
   const m = match!;
   if (m.done) {
     ended!.left = remains();
-    go('result');
-    ui.result(m.counts, m.wins, hands, m.run);
+    const keys = seats.all.filter(s => hands.some(h => h.seat === s.id)).map(goOn);
+    if (highlights.open(keys)) { seats.still(); go('reel'); }
+    else results();
     return;
   }
   // The other turn is there already, unless somebody was in a hurry.
@@ -257,9 +261,15 @@ function on(): void {
   ui.carry(m.mark!, hands[m.hunter].n);
   open(true);
 }
+function results(): void {
+  const m = match!;
+  go('result');
+  ui.result(m.counts, m.wins, hands, m.run);
+}
 const again = (): void => turnTo(() => { ended = null; ui.clear(); match!.next(); begun++; open(false); });
 const back = (): void => turnTo(() => {
   if (paused) pause(false);
+  highlights = new Highlights();
   match = null; bot = null; missing = null; ended = null;
   ui.clear();
   seats.clear();
@@ -348,13 +358,14 @@ function nowOf(): Now {
   const { fish, hunter, sighted, left, eaten, loose } = match!.duel;
   const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s === fish ? balloon.long : s.length, half: s === fish ? balloon.half : undefined, lost: s.whizzing || !!s.wall, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles });
   const aiming = hunter.stage === 'aim' ? hands[match!.hunter] : undefined;
-  return { fish: body(fish), hunter: body(hunter), aiming, sighted, jaws: hunter.wall ? 0 : hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten, loose };
+  return { fish: body(fish), hunter: body(hunter), aiming, pull: aiming && seats.pull(aiming.seat), sighted, jaws: hunter.wall ? 0 : hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten, loose };
 }
 /** The hour it looks like. Between two turns a night goes by. */
 const hour = (): number => (!ended ? hourAt(match!.duel.left) : phase === 'meet' ? nextDay(hourAt(ended.left), clamp(since / NIGHT)) : hourAt(remains()));
 
 function tell(e: DuelEvent): void {
   const { duel, fish } = match!;
+  if (phase === 'play') highlights.mark(e, duel.fish, duel.hunter, { ...corner, w: view.w, h: view.h });
   if (e.kind === 'dusk' || e.kind === 'caught' || e.kind === 'won') {
     ended = { how: e.kind, left: duel.left };
     if (e.kind === 'caught') sound.jaw(); else sound.dusk(e.kind === 'dusk');
@@ -387,7 +398,7 @@ function tell(e: DuelEvent): void {
     dazed.hit(duel.hunter.wall!);
     crawl = .16; shake = 9;
     // It has the last laugh.
-    balloon.glad(1.1);
+    balloon.glad(1.1); balloon.missed();
     feel('hunter', 'bonk'); feel('fish', 'haha');
     sound.bonk(e.glass, clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1));
     return;
@@ -405,7 +416,7 @@ function tell(e: DuelEvent): void {
   if (e.kind === 'gold') { ui.gold(e.x, e.y); return; }
   // It crunches as it is caught, and is felt and counted once it is down.
   if (e.kind === 'mouthful') { sound.eat(e.size, duel.fish.length, pan); feel('fish', 'eat', 1, ahead(duel.fish), 1); return; }
-  if (e.kind === 'gulp') { balloon.glad(); sound.gulp(duel.fish.length, pan); feel('fish', 'meal', 1, ahead(duel.fish)); ui.eat(e.x, e.y, duel.eaten, e.n); return; }
+  if (e.kind === 'gulp') { balloon.fed(); sound.gulp(duel.fish.length, pan); feel('fish', 'meal', 1, ahead(duel.fish)); ui.eat(e.x, e.y, duel.eaten, e.n); return; }
   if (e.kind === 'twitch') { feel('hunter', 'tired'); sound.tired(pan); return; }
   if (e.kind === 'spit') { sound.spit(duel.fish.length, pan); return; }
   if (e.kind === 'snap') { feel('hunter', 'strike'); sound.eat(duel.fish.length, duel.hunter.length, pan); return; }
@@ -413,7 +424,8 @@ function tell(e: DuelEvent): void {
   // The jaws do what their picture shows only if they were let go of with the fish in the way.
   if (e.kind === 'warn') ui.used('hunter', duel.sighted);
   // The fuller the fish, the heavier each one goes down, and the slower it swims.
-  if (e.kind === 'eat') balloon.glad();
+  if (e.kind === 'eat') balloon.fed();
+  if (e.kind === 'miss') balloon.missed();
   if (e.kind === 'eat') feel('fish', 'eat', clamp(e.size / 14, .5, 1), ahead(duel.fish), clamp(.6 * e.size / duel.fish.length + .5 * duel.fish.full));
   else if (e.kind === 'dash') feel(e.who, 'dash', 1, -ahead(duel[e.who]));
   else if (e.kind === 'tired') feel(e.who, 'tired');
@@ -448,9 +460,6 @@ ui.oncue = cue => {
 };
 /** The more it shakes out, the harder: `k`, up to 1. */
 const bite = (k = 1): void => { feel('hunter', 'bite', k); feel('fish', 'bitten', k); };
-/** Seconds the wall under the hammerhead's trigger stands on after the fish has left the outline: one that came and went at its edge would only rattle. */
-const STANDS = .1;
-let stands = 0;
 const heart = new Heart(), sparks = new Sparks();
 /** What goes on in the water about each of them. The fish feels the hammerhead on the side it is; the hammerhead what is in front of its jaws. */
 function sense(dt: number): void {
@@ -464,16 +473,14 @@ function sense(dt: number): void {
   seats.hum(prey, ...turning(f));
   seats.hum(prey, ...strokes(f, heart.fear));
   const sighted = h.stage === 'aim' && duel.sighted;
-  stands = h.stage !== 'aim' ? 0 : sighted ? STANDS : Math.max(0, stands - dt);
   sparks.tick(dt, sighted ? clamp(1 - d / 150) : null, k => feel('hunter', 'spark', k, -way));
-  const air = (s: Swimmer) => airGrip(s.bubbles * s.kind.bubbles, s.kind.bubbles);
-  seats.resist(prey, air(f));
-  seats.resist(jaws, h.stage === 'aim' ? (stands ? GRIPS.ready : GRIPS.taut) : h.stage === 'warn' ? chargeGrip(h.opened / h.kind.warns) : h.stage === 'burst' ? GRIPS.ride : h.stage === 'spent' || h.wall ? SLACK : air(h));
+  seats.resist(prey, airGrip(f.bubbles * f.kind.bubbles, f.kind.bubbles));
+  seats.resist(jaws, h.stage === 'aim' ? GRIPS.ready : h.stage === 'warn' ? chargeGrip(h.opened / h.kind.warns) : h.stage === 'burst' ? GRIPS.ride : h.stage === 'spent' || h.wall ? SLACK : h.ready ? GRIPS.ready : GRIPS.empty);
 }
 function swim(dt: number): void {
   const m = match!, mine: [Steering, Steering] = [seats.steering(hands[0].seat), seats.steering(hands[1].seat)];
   if (phase === 'play') {
-    const aiming = m.duel.hunter.stage === 'aim', attack = seats.hunt(hands[m.hunter].seat, aiming);
+    const aiming = m.duel.hunter.stage === 'aim', attack = seats.hunt(hands[m.hunter].seat, aiming, m.duel.hunter.stage === 'swim' && m.duel.hunter.ready);
     mine[m.hunter] = attack;
     // Cancel even a buffered press before processing the release.
     if (attack.cancel) {
@@ -549,7 +556,7 @@ function stir(dt: number): void {
   match!.duel.tame = calmer.matches;
   // Its eyes are on what it is about to eat, or has in its jaws, until the hammerhead comes near. In the outline it is terrified.
   const { x, y, heading } = s.snout, food = mouth ? { x: x + Math.cos(heading) * s.length, y: y + Math.sin(heading) * s.length } : shoals.ahead(s);
-  balloon.tick(dt, s, meals, gold, calmer.matches, { food, threat: hunter, fear: hunter.wall ? 0 : sighted ? 1 : .5 * threat() + (lunges ? .3 : 0) });
+  balloon.tick(dt, s, meals, gold, calmer.matches, { food, threat: hunter, fear: hunter.wall ? 0 : sighted ? 1 : .5 * threat() + (lunges ? .3 : 0), lunge: hunter.stage === 'warn' || hunter.bursting, full: !!mouth });
   tear.tick(dt, hunter.bursting ? hunter : undefined);
   dazed.tick(dt);
   // A bite is no miss: they go after what it lets go of.
@@ -653,13 +660,25 @@ function frame(dt: number): void {
   t += dt;
   shake = Math.max(0, shake - dt * 16); scare = Math.max(0, scare - dt / SCARES);
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
-  sound.music(tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
+  sound.music(phase === 'reel' && highlights.credits ? null : tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
   if (ashore()) { join(dt); return; }
   if (phase === 'film') { sound.soon(opener()); watch(dt); return; }
+  if (phase === 'reel') {
+    since += dt;
+    if (either('go') || either('back') || seats.paused || highlights.tick(since, sound, calmer.matches)) {
+      highlights.close();
+      calm = 0;
+      results();
+      draw();
+    }
+    return;
+  }
+  const playing = phase === 'play';
   if (!waits()) { since += dt; swim(dt); ui.tick(dt, nowOf()); }
   calm = either('go') ? 0 : calm + dt;
   sound.sea(envAt(hour()).night, phase === 'play' ? threat() : 0);
   draw();
+  if (playing && !paused) highlights.capture(canvas, dt, phase === 'over');
 }
 
 resize();
