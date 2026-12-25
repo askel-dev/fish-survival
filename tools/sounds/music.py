@@ -9,7 +9,7 @@ FROM,TO,*ONLY=sys.argv[1:]
 R=44100
 PIECES={'stage-select':'stage-select.ogg','stage-1':'stage-1.ogg','stage-2':'stage-2.ogg','boss-fight':'boss-fight.ogg',
     'riverside-ride':'Riverside Ride Short Loop.wav','underwater-arena':'underwater_arena.wav',
-    'menu-title-6-sporty':'menu-title-6-sporty.ogg'}
+    'retro-sports-stage-3':'retro-sports-stage-3.ogg'}
 # Underwater Arena is no loop: at 200 beats a minute it is 88 beats and a half, the last half fading out. That half goes under the first.
 LONG={'underwater-arena':88*60/200}
 for name,file in PIECES.items():
