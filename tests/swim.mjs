@@ -18,6 +18,8 @@ import { testGround } from './ground.mjs';
 import { testInput } from './input.mjs';
 import { testLobby } from './lobby.mjs';
 import { testMouthful } from './mouthful.mjs';
+import { testNet } from './net.mjs';
+import { testNetSync } from './net-sync.mjs';
 import { testPicture } from './picture.mjs';
 import { testRumble } from './rumble.mjs';
 import { testScreen } from './screen.mjs';
@@ -66,6 +68,8 @@ try {
   await testFilm(load);
   await testAntics(load);
   await testTitle(load);
+  await testNet(load);
+  await testNetSync(load);
   const { Game } = await load('game');
   const { Player, navigable } = await load('player');
   const { species } = await load('species');

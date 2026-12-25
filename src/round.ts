@@ -1,6 +1,6 @@
 import './round.css';
 import { Countdown, FINAL, LAST, glowAt, type Tick } from './countdown';
-import { arrow } from './devices';
+import { arrow, signalIcon } from './devices';
 import { TURN, type Ending } from './duel';
 import { BAR, Bar, Edge, barWide } from './dusk';
 import { shining } from './glow';
@@ -223,6 +223,8 @@ export class RoundUi {
   private readonly gulpCanvas = cover('gulp'); private readonly gulp = new Jaw(this.gulpCanvas);
   private behind: (() => void)[] = []; private gulping = false;
   private readonly speak = this.pick('sound', el('horn'), [cap('KeyM', 'M')]);
+  private readonly netStatus = el('net-status');
+  private netQuality: 'good' | 'weak' | 'lost' | null = null;
   /** How strongly a controller is felt. In the pause, for whoever holds one. */
   private readonly touch = this.pick('feel', el('shakes'), []);
   private later: { at: number; do: () => void }[] = [];
@@ -234,6 +236,8 @@ export class RoundUi {
   private readonly learned = new Set<string>();
   /** Controls outside the scoreboard. */
   onpick: (what: Pick) => void = () => {};
+  /** Local mouse click on the rematch/back ballot. */
+  onvote: (choice: Choice) => void = () => {};
   /** Another second of the last ones has gone, or half of one. */
   onbeat: (beat: Tick) => void = () => {};
   /** Something happens on the board between two matches. */
@@ -241,13 +245,32 @@ export class RoundUi {
   private readonly rivalry = new Rivalry(cue => this.oncue(cue));
 
   constructor(parent: HTMLElement) {
+    this.netStatus.hidden = true;
+    this.netStatus.role = 'status';
+    this.rivalry.onLocalVote = choice => this.onvote(choice);
     this.field.append(this.pop, this.cancel);
-    this.root.append(this.edge.el, this.hurt, this.bar.el, this.field, this.veil, this.jawCanvas, this.news, this.speak, this.gulpCanvas);
+    this.root.append(this.edge.el, this.hurt, this.bar.el, this.field, this.veil, this.jawCanvas, this.news, this.netStatus, this.speak, this.gulpCanvas);
     // A clicked button would keep the focus, and the players' own keys would press it.
     this.root.addEventListener('mousedown', e => e.preventDefault());
     parent.append(this.root);
     this.speaker(false);
     this.clear();
+  }
+
+  /** Shows a quiet top-left signal icon when an online link is weak or lost. */
+  connection(quality: 'good' | 'weak' | 'lost' | null): void {
+    if (quality === this.netQuality) return;
+    this.netQuality = quality;
+    if (!quality || quality === 'good') {
+      this.netStatus.hidden = true;
+      this.netStatus.replaceChildren();
+      this.netStatus.removeAttribute('data-quality');
+      return;
+    }
+    this.netStatus.hidden = false;
+    this.netStatus.dataset.quality = quality;
+    this.netStatus.replaceChildren(quality === 'weak' ? signalIcon(1, false) : signalIcon(0, true));
+    this.netStatus.ariaLabel = quality === 'weak' ? 'Weak connection' : 'Connection lost';
   }
 
   /** At the start, and whenever the window changes. */
@@ -316,6 +339,7 @@ export class RoundUi {
     this.news.className = 'news'; this.news.replaceChildren();
     for (const c of this.root.querySelectorAll('.jaw.half, .flying')) c.remove();
     this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.clock.reset(); this.pulse = this.jawsWere = this.snap = this.hurts = 0;
+    this.connection(null);
     for (const a of this.hurt.getAnimations()) a.cancel();
     this.edge.draw(0, 0);
   }
@@ -340,7 +364,7 @@ export class RoundUi {
     });
   }
   private ringOf(h: Holder, side: Side): HTMLElement {
-    if (h.kind === 'bot') return el('ring gone');
+    if (h.kind === 'bot' || h.remote) return el('ring gone');
     const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [arrow('up'), arrow('left'), arrow('down'), arrow('right')];
     const go = el('go', goOf(h), side === 'fish' ? el('bubble') : bite());
     const keys = el(`ring ${h.kind === 'pad' ? 'stick' : 'caps'} ${side}`, ...ways, go);
@@ -529,14 +553,24 @@ export class RoundUi {
   }
 
   /** Paused: a ring lies round each animal again. With `lost`, a player's controller is gone, and any of `free` could take its place. */
-  pause(holders: Readonly<Record<Side, Holder>>, lost?: Holder, free: readonly Holder[] = []): void {
+  pause(holders: Readonly<Record<Side, Holder>>, lost?: Holder, free: readonly Holder[] = [], opts?: { disconnected?: Holder }): void {
     this.cancel.hidden = true;
     this.root.classList.add('stopped'); this.root.classList.remove('calm');
     this.veil.hidden = this.news.hidden = false;
     this.veil.className = 'dark';
+    const disconnected = opts?.disconnected;
+    if (disconnected) {
+      this.news.className = 'news offers disconnected';
+      this.grow(200, 140);
+      const theirs = token(disconnected);
+      theirs.classList.add('lost');
+      const people = [holders.fish, holders.hunter].filter(h => h.kind !== 'bot' && !h.remote);
+      this.news.replaceChildren(theirs, signalIcon(0, true), this.pick('back', prompt('back'), people.sort((a, b) => a.n - b.n).map(backOf)));
+      return;
+    }
     this.news.className = `news ${lost ? 'offers' : 'paused'}`;
     // The label over the lost one, that one, and a line for each that could take its place.
-    const pads = lost ? [] : [...new Set((['hunter', 'fish'] as const).map(s => holders[s]).filter(h => h.kind === 'pad').map(h => h.brand))];
+    const pads = lost ? [] : [...new Set((['hunter', 'fish'] as const).map(s => holders[s]).filter(h => h.kind === 'pad' && !h.remote).map(h => h.brand))];
     this.grow(pads.length ? 230 + 20 * pads.length : 200, lost ? Math.max(130, 66 + 36 * free.length) : 130);
     if (lost) {
       const theirs = token(lost);
@@ -546,7 +580,7 @@ export class RoundUi {
     }
     const bars = lettering('ll');
     bars.role = 'img'; bars.ariaLabel = 'Paused'; bars.ariaHidden = 'false';
-    const people = [holders.fish, holders.hunter].filter(h => h.kind !== 'bot');
+    const people = [holders.fish, holders.hunter].filter(h => h.kind !== 'bot' && !h.remote);
     const on = new Map(people.map(h => (h.kind === 'pad' ? ['pad', prompt('start', h.brand)] : ['keys', cap('KeyP', 'P')]) as [string, HTMLElement]));
     this.touch.replaceChildren(el('shakes'), ...pads.map(b => prompt('north', b)));
     this.felt();
@@ -636,7 +670,8 @@ export class RoundUi {
         if (k >= 1) { s.from = null; this.ripple(b.x, b.y, lit(MINE[s.holder.n]), 80, b.length + 26, 2); }
       }
       s.ring.classList.toggle('away', !!s.from);
-      if (this.phase === 'play' && s.holder.kind !== 'bot') {
+      if (this.phase === 'play' && s.holder.remote) s.ring.classList.add('gone');
+      if (this.phase === 'play' && s.holder.kind !== 'bot' && !s.holder.remote) {
         // Only a button that would do something is shown, and one they have tried only when it is of use. The hunter sees theirs held, and when to let go.
         const held = s.side === 'hunter' && !!now.aiming, near = Math.hypot(o.x - b.x, o.y - b.y) < TELLS;
         s.ring.classList.toggle('gone', busy || this.knows(s) || !(held || (b.air >= 1 && (near || !s.tried))));

@@ -139,6 +139,8 @@ export class Rivalry {
   voting = false;
   /** What they have agreed on, once both have seen it. */
   decided: Choice | undefined;
+  /** Fired only when the local player clicks a ballot button. */
+  onLocalVote?: (choice: Choice) => void;
   private sides: Side[] = [];
   private t = 0;
   private script: Timed[] = [];
@@ -324,11 +326,15 @@ export class Rivalry {
       button.ariaPressed = 'false';
       button.style.setProperty('--mine', COLOURS[h.n]); button.style.setProperty('--pill', pillOf(h.n));
       button.append(choice === 'again' ? goOf(h) : backOf(h), el('check', done()));
-      button.onclick = () => this.vote(h.n, choice);
+      button.onclick = () => {
+        if (h.remote) return;
+        this.vote(h.n, choice);
+        this.onLocalVote?.(choice);
+      };
       return button;
     };
     const again = option('again'), back = option('back');
-    return { box: el('ballot', again, back), again, back };
+    return { box: el(h.remote ? 'ballot remote' : 'ballot', again, back), again, back };
   }
 
   private ask(): void {
@@ -336,7 +342,7 @@ export class Rivalry {
     this.voting = true;
     for (const who of BOTH) {
       const s = this.sides[who], { holder: h } = s;
-      if (h.kind === 'bot' || this.learned.has(`${h.n} ${h.kind}`)) continue;
+      if (h.kind === 'bot' || h.remote || this.learned.has(`${h.n} ${h.kind}`)) continue;
       // The way to the other, on what they steer with.
       s.tip = el('tip', h.kind === 'pad' ? prompt('stick') : h.kind === 'left' ? who ? cap('KeyA', 'A') : cap('KeyD', 'D') : arrow(who ? 'left' : 'right'));
       s.tip.style.setProperty('--clear', String(Math.max(Math.ceil(s.wide / 2), s.fire && !s.fire.out ? 30 : 0) + 3));

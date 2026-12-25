@@ -3,6 +3,7 @@ import { DAZED, adrift, spins, wallAt, type Wall } from './bonk';
 import { clamp, lerp } from './grid';
 import { depthOf, overReef } from './ground';
 import { Knock } from './knock';
+import type { SwimmerSnap } from './net/protocol';
 import { navigable, type Steering } from './player';
 
 /** The water a swimmer is kept in: the one still view two players share. */
@@ -379,5 +380,75 @@ export class Swimmer {
   dive(dt: number, to?: number): void {
     const { keeps } = this.kind, deep = lerp(this.deep, to ?? keeps, 1 - Math.exp(-dt * (to === undefined ? 2.5 : 7)));
     this.deep = Math.max(5, Math.min(deep, depthOf(this.x, this.y) - 4));
+  }
+
+  captureState(): SwimmerSnap {
+    return {
+      x: this.x,
+      y: this.y,
+      vx: this.vx,
+      vy: this.vy,
+      heading: this.heading,
+      deep: this.deep,
+      phase: this.phase,
+      bend: this.bend,
+      effort: this.effort,
+      jaws: this.jaws,
+      curl: this.curl,
+      coil: this.coil,
+      belly: this.belly,
+      laden: this.laden,
+      stage: this.now,
+      left: this.left,
+      air: this.air,
+      turnRate: this.turnRate,
+      fasted: this.fasted,
+      jerk: this.jerk,
+      snaps: this.snaps,
+      wall: this.wall ? { ...this.wall } : null,
+      flight: this.flight ? { lasts: this.flight.lasts, n: this.flight.n } : null,
+      flown: this.flown,
+    };
+  }
+
+  applyState(snap: SwimmerSnap, blend = 1): void {
+    this.vx = snap.vx;
+    this.vy = snap.vy;
+    this.deep = snap.deep;
+    this.phase = snap.phase;
+    this.bend = snap.bend;
+    this.effort = snap.effort;
+    this.jaws = snap.jaws;
+    this.curl = snap.curl;
+    this.coil = snap.coil;
+    this.belly = snap.belly;
+    this.laden = snap.laden;
+    this.left = snap.left;
+    this.air = snap.air;
+    this.turnRate = snap.turnRate;
+    this.fasted = snap.fasted;
+    this.jerk = snap.jerk;
+    this.snaps = snap.snaps;
+    this.wall = snap.wall ? { ...snap.wall } : null;
+    this.flown = snap.flown;
+
+    const shouldSnap = blend >= 1 || snap.stage !== this.now || !!snap.flight || !!this.flight || Math.hypot(snap.x - this.x, snap.y - this.y) >= 40;
+    if (shouldSnap) {
+      this.x = snap.x;
+      this.y = snap.y;
+      this.heading = snap.heading;
+    } else {
+      this.x = lerp(this.x, snap.x, blend);
+      this.y = lerp(this.y, snap.y, blend);
+      this.heading += Math.atan2(Math.sin(snap.heading - this.heading), Math.cos(snap.heading - this.heading)) * blend;
+    }
+    this.now = snap.stage;
+    if (snap.flight) {
+      if (!this.flight || this.flight.lasts !== snap.flight.lasts || this.flight.n !== snap.flight.n) {
+        this.flight = { lasts: snap.flight.lasts, n: snap.flight.n, spots: [] };
+      }
+    } else {
+      this.flight = null;
+    }
   }
 }

@@ -60,9 +60,9 @@ export async function testTitle(load) {
         assert.equal((await now()).sunk, calm ? 0 : 1, calm ? 'the button moves for whoever wants it still' : 'the button does not go down');
         const pictures = () => page.run(() => [...document.querySelectorAll('#modes button > canvas')].map(c => c.toDataURL()));
         const before = await pictures();
-        assert.equal(before.length, 2);
+        assert.equal(before.length, 3);
         await wait(450);
-        assert.deepEqual((await pictures()).map((pic, i) => pic !== before[i]), [!calm, !calm], 'the chases should respect reduced motion');
+        assert.deepEqual((await pictures()).map((pic, i) => pic !== before[i]), [!calm, !calm, !calm], 'the chases should respect reduced motion');
         await press('Escape');
         await until(titled, 'Escape does not go back to the title');
         // A player's own key opens it too, and has to be pressed again to join.
@@ -85,7 +85,7 @@ export async function testTitle(load) {
         assert.equal((await now()).phase, 'title', 'a click on the sea opens mode selection');
         await page.run(() => document.querySelector('.title button').click());
         await until(choosing, 'a click on the button does not open mode selection');
-        await page.run(() => document.querySelector('#modes button:last-child').click());
+        await page.run(() => document.querySelector('#modes button:nth-child(2)').click());
         await until(joining, 'Couch VS click did not open the lobby');
         await page.run(() => document.querySelector('.lobby li button').click());
         await until(s => s.players === 1, 'click did not join');
@@ -105,7 +105,7 @@ export async function testTitle(load) {
         });
         await wait(300);
         await page.run(() => { pad.axes[0] = 1; });
-        await until(() => page.run(() => !!document.querySelector('#modes button:last-child.selected[aria-current=true] .confirm canvas')), 'no controller highlight');
+        await until(() => page.run(() => !!document.querySelector('#modes button:nth-child(2).selected[aria-current=true] .confirm canvas')), 'no controller highlight');
         await page.run(() => { pad.axes[0] = 0; pad.buttons[0] = { pressed: true, value: 1 }; });
         await until(joining, 'controller did not choose Couch VS');
         await done();

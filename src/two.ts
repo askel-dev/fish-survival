@@ -16,6 +16,10 @@ import { Tear, laneGlows, ripples } from './lane';
 import { envAt } from './light';
 import { COLOURS, Lobby, goOn } from './lobby';
 import { drawMouthful, drawStars } from './mouthful';
+import { parseInviteFromUrl, type RemoteDevice, type Role } from './net/protocol';
+import { OnlineSession, type MatchStartMsg, type PhaseMsg } from './net/session';
+import { createWebRtcRoom, joinWebRtcRoom } from './net/webrtc';
+import { OnlineLobby } from './online-lobby';
 import type { Glow, Painter } from './painter';
 import { P } from './palette';
 import type { Steering } from './player';
@@ -23,7 +27,7 @@ import { pressPrompts } from './prompts';
 import { Heart, Sparks, strokes, turning, type Feel } from './rumble';
 import { RoundUi, SETS, hourAt, nextDay, type Holder, type Now } from './round';
 import { Screen } from './screen';
-import { Seats, type SeatId } from './seats';
+import { Seats, type SeatId, type SeatPress } from './seats';
 import { Sound, type Tune } from './sound';
 import { KINDS, type Bounds, type Swimmer } from './swimmer';
 import { Modes } from './modes';
@@ -36,7 +40,7 @@ import { turnStrength } from './touch';
  */
 
 /** The title, and who plays. Then where a match is: the film before it, both finding their animal, a turn, the news of how it ended, and of who won. */
-type Phase = 'title' | 'modes' | 'lobby' | 'film' | 'meet' | 'play' | 'over' | 'result';
+type Phase = 'title' | 'modes' | 'lobby' | 'online-lobby' | 'film' | 'meet' | 'play' | 'over' | 'result';
 interface Hands extends Holder { readonly seat: SeatId }
 /** Seconds the news of a turn stays, by how it ended, and after how many a player may have it go. */
 const NEWS = { caught: 2.3, dusk: 2.8, won: SETS + 2.3 } as const, READ = 1.5, CALM = .6;
@@ -54,20 +58,31 @@ const NOON = envAt(13), STILL: Steering = { x: 0, y: 0, fast: false };
 const $ = <T extends Element>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('#sea'), screen = new Screen(canvas), seats = new Seats(), sound = new Sound();
 const announcer = new Announcer(line => sound.announce(line));
-const lobby = new Lobby($('#lobby'), seats), ui = new RoundUi($('#round')), film = new Film();
-/** Whoever comes back from the game for one has seen the title. */
-const seen = location.hash === '#join' || location.hash === '#modes';
+const lobby = new Lobby($('#lobby'), seats), onlineLobby = new OnlineLobby($('#lobby'), seats), ui = new RoundUi($('#round')), film = new Film();
+/** An invite link jumps straight into the online lobby. */
+const inviteRoom = parseInviteFromUrl(location.search, location.hash);
+/** Whoever comes back from the game for one or opens an invite link has seen the title. */
+const seen = !!inviteRoom || location.hash === '#join' || location.hash === '#modes';
 const modes = new Modes($('#modes'), seats);
 const title = new Title($('#title'), seats), backdrop = new Backdrop(!seen);
 /** The orange fish: how round it is shows what is at stake, and how slow it is. */
 const balloon = new Balloon(KINDS.orange.length);
 
-let phase: Phase = location.hash === '#join' ? 'lobby' : seen ? 'modes' : 'title', since = 0, t = 0;
+let phase: Phase = inviteRoom ? 'online-lobby' : location.hash === '#join' ? 'lobby' : seen ? 'modes' : 'title', since = 0, t = 0;
 let view: Painter, u = 3, corner = { x: 0, y: 0 };
 let match: Match | null = null, arena: Bounds = ARENA;
 /** Who P1 and P2 are, and what they hold. */
 let hands: [Hands, Hands];
 let bot: Bot | null = null;
+/** Active online session, if any, and the local player's active input device. */
+let online: OnlineSession | null = null;
+let onlineRole: Role = 'host';
+let onlineRoom = inviteRoom ?? '';
+let onlineReason: string | undefined;
+let peerDisconnected = false;
+let localSeat: SeatId = 'left';
+let localMeetSent = false;
+let lastRivalryPush = { x: 0, y: 0 };
 /** How many matches these two have begun. */
 let begun = 0;
 /** How the last turn ended and with how much of it left, until the next one begins. */
@@ -86,10 +101,50 @@ let met = 0, off = 0;
 
 const go = (to: Phase): void => { phase = to; since = 0; };
 /** Before there is a match. The title and the joining screen are the same reef. */
-const ashore = (): boolean => phase === 'title' || phase === 'modes' || phase === 'lobby';
+const ashore = (): boolean => phase === 'title' || phase === 'modes' || phase === 'lobby' || phase === 'online-lobby';
 const swimming = (): boolean => phase === 'meet' || phase === 'play';
+const localWho = (): Who => (online?.transport.role === 'guest' ? 1 : 0);
+const localSide = (): 'fish' | 'hunter' => (match!.fish === localWho() ? 'fish' : 'hunter');
+const isGuest = (): boolean => !!online && online.transport.role === 'guest';
+const isHost = (): boolean => !!online && online.transport.role === 'host';
+const ONLINE_KEYS = ['left', 'right', 'up', 'down', 'go', 'start', 'back', 'north'] as const satisfies readonly SeatPress[];
+function localDevice(): RemoteDevice {
+  const s = seats.all.find(s => s.id === localSeat);
+  if (s) return { kind: s.kind, brand: s.brand };
+  return { kind: 'left', brand: 'xbox' };
+}
+function updateLocalSeat(): void {
+  const active = seats.all.find(s => ONLINE_KEYS.some(k => seats.pressed(s.id, k)));
+  if (active && active.id !== localSeat) localSeat = active.id;
+  else if (!seats.all.some(s => s.id === localSeat)) localSeat = 'left';
+  online?.setLocalDevice(localDevice());
+}
+function onlineSteering(): Steering {
+  const s = seats.all.find(s => s.id === localSeat);
+  if (s?.kind === 'pad') return seats.steering(localSeat);
+  const a = seats.steering('left'), b = seats.steering('right');
+  return { x: clamp(a.x + b.x, -1, 1), y: clamp(a.y + b.y, -1, 1), fast: a.fast || b.fast };
+}
+function onlineHunt(aiming: boolean): Steering & { cancel: boolean } {
+  const s = seats.all.find(s => s.id === localSeat);
+  if (s?.kind === 'pad') return seats.hunt(localSeat, aiming);
+  return { ...onlineSteering(), cancel: seats.pressed('left', 'back') || seats.pressed('right', 'back') };
+}
+function onlinePressed(what: SeatPress): boolean {
+  const s = seats.all.find(s => s.id === localSeat);
+  if (s?.kind === 'pad') return seats.pressed(localSeat, what);
+  return seats.pressed('left', what) || seats.pressed('right', what);
+}
+function syncLocalHand(): void {
+  if (!online) return;
+  const who = localWho(), dev = localDevice();
+  if (hands[who].seat !== localSeat || hands[who].kind !== dev.kind || hands[who].brand !== dev.brand) {
+    hands[who] = { n: who === 0 ? 1 : 2, seat: localSeat, kind: dev.kind, brand: dev.brand };
+  }
+}
 /** One of the two pressed it, or anybody if neither has anything to press with. */
 const either = (what: 'go' | 'back' | 'north'): boolean => {
+  if (online) return onlinePressed(what);
   const all = seats.all, theirs = all.filter(s => hands.some(h => h.seat === s.id));
   return (theirs.length ? theirs : all).some(s => seats.pressed(s.id, what));
 };
@@ -137,6 +192,8 @@ function chooseMode(): void {
   if (phase === 'title') {
     sound.join();
     title.close(calmer.matches);
+  } else if (phase === 'online-lobby') {
+    closeOnline();
   } else lobby.close();
   go('modes');
   backdrop.go(true);
@@ -145,7 +202,10 @@ function chooseMode(): void {
 
 function menuBack(): void {
   if (phase === 'lobby' && !lobby.players.length) chooseMode();
-  else if (phase === 'modes') {
+  else if (phase === 'online-lobby') {
+    if (onlineLobby.hasLocalControl && online && online.transport.state === 'connected') online.actLocal('back');
+    else chooseMode();
+  } else if (phase === 'modes') {
     sound.dash(40, 0);
     modes.close();
     go('title');
@@ -155,8 +215,79 @@ function menuBack(): void {
 }
 modes.back.onclick = () => {
   if (phase === 'lobby' && lobby.players.length) lobby.undo();
+  else if (phase === 'online-lobby' && onlineLobby.hasLocalControl && online && online.transport.state === 'connected') online.actLocal('back');
   else menuBack();
 };
+
+function clearInviteQuery(): void {
+  if (!location.search && !location.hash) return;
+  const url = new URL(location.href);
+  if (!url.searchParams.has('join')) return;
+  url.searchParams.delete('join');
+  history.replaceState(null, '', url.pathname + url.search);
+}
+
+function closeOnline(): void {
+  onlineLobby.close();
+  online?.close();
+  online = null;
+  onlineReason = undefined;
+  peerDisconnected = false;
+  ui.connection(null);
+  clearInviteQuery();
+}
+
+function attachOnline(transport: ReturnType<typeof createWebRtcRoom>): void {
+  online?.close();
+  onlineReason = undefined;
+  peerDisconnected = false;
+  onlineRoom = transport.roomId;
+  onlineRole = transport.role;
+  const session = new OnlineSession(transport, localDevice());
+  online = session;
+  transport.onState((_state, reason) => {
+    if (online === session) onlineReason = reason;
+  });
+  session.onLobbyEvent(what => {
+    if (online !== session || phase !== 'online-lobby') return;
+    if (what === 'join') sound.join();
+    else if (what === 'ready') sound.ready();
+    else if (what === 'no') onlineLobby.flashNo(transport.role === 'host' ? 1 : 2);
+  });
+  onlineLobby.open(transport.role);
+}
+
+function hostOnline(): void {
+  sound.join();
+  seats.still();
+  modes.close();
+  go('online-lobby');
+  backdrop.go(true);
+  updateLocalSeat();
+  attachOnline(createWebRtcRoom());
+}
+
+function joinOnline(roomId: string): void {
+  seats.still();
+  go('online-lobby');
+  backdrop.go(true);
+  updateLocalSeat();
+  attachOnline(joinWebRtcRoom(roomId));
+}
+
+onlineLobby.onCopy = () => sound.join();
+onlineLobby.onType = (kind, len) => sound.typeKey(kind, len);
+onlineLobby.onJoinCode = code => { sound.join(); joinOnline(code); };
+onlineLobby.onRetry = () => {
+  if (onlineRole === 'host') attachOnline(createWebRtcRoom());
+  else if (onlineRoom) attachOnline(joinWebRtcRoom(onlineRoom));
+};
+onlineLobby.onAct = what => {
+  if (!online) return;
+  if (what === 'back' && !onlineLobby.hasLocalControl) chooseMode();
+  else online.actLocal(what);
+};
+onlineLobby.onLinkDualSense = () => seats.link();
 
 function pick(): void {
   const choice = modes.read();
@@ -170,6 +301,8 @@ function pick(): void {
     go('lobby');
     lobby.open();
     backdrop.go(true);
+  } else if (choice === 'online') {
+    hostOnline();
   }
 }
 
@@ -197,6 +330,38 @@ function begin(): void {
   begun++;
   turnTo(() => { lobby.close(); if (film.ready) roll(); else face(); });
 }
+function beginOnlineHost(): void {
+  if (!online) return;
+  const start = online.lobbyStart;
+  if (!start) return;
+  const p1Dev = online.players.find(p => p.n === 1)?.device ?? localDevice();
+  const p2Dev = online.players.find(p => p.n === 2)?.device ?? { kind: 'left' as const, brand: 'xbox' as const };
+  hands = [
+    { n: 1, seat: localSeat, kind: p1Dev.kind, brand: p1Dev.brand },
+    { n: 2, seat: 'remote', kind: p2Dev.kind, brand: p2Dev.brand, remote: true },
+  ];
+  const first: Who = start.fish === 1 ? 0 : 1;
+  const seed = 31 + begun * 17;
+  arena = ARENA;
+  match = new Match(first, seed, ARENA);
+  begun++;
+  const playFilm = film.ready && begun === 1;
+  online.sendMatchStart({ first, seed, arena: ARENA, begun, playFilm, devices: [p1Dev, p2Dev] });
+  turnTo(() => { onlineLobby.close(); if (playFilm) roll(); else face(); });
+}
+function beginOnlineGuest(msg: MatchStartMsg): void {
+  if (!online) return;
+  const [p1Dev] = msg.devices;
+  const myDev = localDevice();
+  hands = [
+    { n: 1, seat: 'remote', kind: p1Dev.kind, brand: p1Dev.brand, remote: true },
+    { n: 2, seat: localSeat, kind: myDev.kind, brand: myDev.brand },
+  ];
+  arena = msg.arena;
+  match = new Match(msg.first, msg.seed, arena);
+  begun = msg.begun;
+  turnTo(() => { onlineLobby.close(); if (msg.playFilm && film.ready) roll(); else face(); });
+}
 /** The jaws part on the first turn. */
 function face(): void { film.close(); seats.still(); go('meet'); resize(); open(false); }
 /** The jaws part on the film, which is only for two who have just joined: a rematch goes straight in. */
@@ -215,7 +380,7 @@ function watch(dt: number): void {
   if (!busy) {
     // Everyone watching feels the cinematic's haptics synced to the score, even when one side is a bot.
     for (const h of hands) {
-      if (h.kind === 'bot') continue;
+      if (h.kind === 'bot' || h.remote) continue;
       for (const { what, k, side, heft, lamp } of film.cues) {
         seats.feel(h.seat, what, k, side, heft);
         if (lamp) seats.feel(h.seat, lamp, k);
@@ -223,19 +388,27 @@ function watch(dt: number): void {
       if (film.hum) seats.hum(h.seat, ...film.hum);
     }
   }
-  if (film.over || seats.paused || either('back')) { seats.still(); turnTo(face); }
+  const skipped = film.over || seats.paused || either('back');
+  const remoteSkip = online?.consumeFilmSkip() ?? false;
+  if (skipped || remoteSkip) {
+    if (skipped && online && !remoteSkip) online.sendFilmSkip();
+    seats.still();
+    turnTo(face);
+  }
 }
 /** A turn opens, and waits until both have found their animal. */
 function open(swapped: boolean): void {
   announcer.reset();
   go('meet');
-  bot = hands.some(h => h.kind === 'bot') ? new Bot() : null;
+  bot = !online && hands.some(h => h.kind === 'bot') ? new Bot() : null;
   met = flash = 0;
+  localMeetSent = false;
   balloon.clear();
   dazed.clear();
   seats.settle();
   ui.tick(0, nowOf());
   introduce(swapped);
+  if (isHost()) online!.publishState('meet', 0, match!, 0, true);
 }
 function introduce(swapped: boolean): void {
   const { mark, fish, hunter } = match!;
@@ -250,22 +423,47 @@ function on(): void {
     ended!.left = remains();
     go('result');
     ui.result(m.counts, m.wins, hands, m.run);
+    if (isHost()) online!.sendPhase({ phase: 'result', ended: ended ? { ...ended } : null, match: m.captureState(true) });
     return;
   }
   // The other turn is there already, unless somebody was in a hurry.
   if (m.duel.over) m.next();
   ui.carry(m.mark!, hands[m.hunter].n);
   open(true);
+  if (isHost()) online!.sendPhase({ phase: 'meet', swapped: true, mark: { n: m.mark!, of: hands[m.hunter].n }, match: m.captureState(true) });
 }
-const again = (): void => turnTo(() => { ended = null; ui.clear(); match!.next(); begun++; open(false); });
+const again = (): void => turnTo(() => {
+  ended = null;
+  ui.clear();
+  match!.next();
+  begun++;
+  open(false);
+  if (isHost()) online!.sendPhase({ phase: 'meet', swapped: false, mark: null, begun, match: match!.captureState(true) });
+});
 const back = (): void => turnTo(() => {
   if (paused) pause(false);
-  match = null; bot = null; missing = null; ended = null;
+  const wasOnline = online;
+  const lost = peerDisconnected;
+  match = null; bot = null; missing = null; ended = null; peerDisconnected = false;
   ui.clear();
+  ui.connection(null);
   seats.clear();
-  go('lobby');
   resize();
-  lobby.open();
+  if (wasOnline && !lost) {
+    if (wasOnline.transport.role === 'host') {
+      wasOnline.resetLobbyAfterMatch();
+      wasOnline.sendPhase({ phase: 'lobby' });
+    }
+    go('online-lobby');
+    onlineLobby.open(wasOnline.transport.role);
+  } else if (wasOnline) {
+    closeOnline();
+    go('modes');
+    modes.open('online');
+  } else {
+    go('lobby');
+    lobby.open();
+  }
 });
 function mute(): void { sound.muted = !sound.muted; ui.speaker(sound.muted); }
 /** Another strength, which whoever holds a controller feels at once: a bite, and the wall under the trigger until the match goes on. */
@@ -276,7 +474,12 @@ function stronger(): void {
   for (const h of hands) seats.feel(h.seat, 'eat');
 }
 let tries = false;
-ui.onpick = what => (what === 'sound' ? mute() : what === 'feel' ? stronger() : what === 'back' ? back() : pause(false));
+ui.onpick = what => (what === 'sound' ? mute() : what === 'feel' ? stronger() : what === 'back' ? back() : online ? (online.sendPause(false), pause(false)) : pause(false));
+ui.onvote = choice => {
+  if (!online) return;
+  if (isHost()) online.sendRivalrySync({ who: 0, action: 'vote', choice });
+  else online.sendRivalryAct('vote', { choice });
+};
 
 /* ------------------------------------------------------------------ waiting */
 
@@ -294,6 +497,11 @@ function pause(on: boolean): void {
   match!.duel.cancelAim();
   bot?.release();
   seats.still();
+  if (online && peerDisconnected) {
+    const remoteHolder = hands[localWho() === 0 ? 1 : 0];
+    ui.pause({ fish: hands[match!.fish], hunter: hands[match!.hunter] }, undefined, [], { disconnected: remoteHolder });
+    return;
+  }
   const lost = missing === null ? undefined : hands[missing];
   ui.pause({ fish: hands[match!.fish], hunter: hands[match!.hunter] }, lost, lost && free());
 }
@@ -301,6 +509,21 @@ function pause(on: boolean): void {
 const free = (): Hands[] => seats.all.filter(s => s.id !== hands[missing === 0 ? 1 : 0].seat).map(({ id, kind, brand }) => ({ n: hands[missing!].n, seat: id, kind, brand }));
 /** Whether the match waits: somebody paused it, or has nothing to steer with. */
 function waits(): boolean {
+  if (online) {
+    if (peerDisconnected) {
+      if (!busy && either('back')) back();
+      return true;
+    }
+    if (busy || !swimming()) return paused;
+    if (seats.paused) {
+      const next = !paused;
+      pause(next);
+      online.sendPause(next);
+    } else if (paused && either('back')) back();
+    else if (paused && either('north')) stronger();
+    if (tries) for (const h of hands) if (!h.remote) seats.resist(h.seat, GRIPS.ready);
+    return paused;
+  }
   if (busy || !swimming()) return paused;
   if (missing === null) {
     const here = seats.all, gone = hands.findIndex(h => h.kind !== 'bot' && !here.some(s => s.id === h.seat));
@@ -325,9 +548,13 @@ function waits(): boolean {
   if (now !== offered) { offered = now; pause(true); }
   return true;
 }
-const leave = (): void => { if (swimming() && !busy) { if (!paused) pause(true); } else away = true; };
+const leave = (): void => {
+  if (online) { seats.clear(); return; }
+  if (swimming() && !busy) { if (!paused) pause(true); } else away = true;
+};
 addEventListener('blur', leave);
 addEventListener('focus', () => { away = false; });
+addEventListener('pagehide', () => { online?.close(); });
 // A browser may keep this page as it was left for the game for one, and show it again.
 addEventListener('pageshow', e => {
   if (!e.persisted) return;
@@ -362,6 +589,10 @@ function tell(e: DuelEvent): void {
     ui.end(e.kind, hands[fish].n, duel.eaten);
     announcer.clear();
     go('over');
+    if (isHost()) {
+      online!.sendPhase({ phase: 'over', ended: { ...ended }, match: match!.captureState(true) });
+      online!.publishState('over', since, match!, 0, true);
+    }
     return;
   }
   if (!duel.over && duel.left > FINAL + 1.65) {
@@ -470,8 +701,222 @@ function sense(dt: number): void {
   seats.resist(prey, air(f));
   seats.resist(jaws, h.stage === 'aim' ? (stands ? GRIPS.ready : GRIPS.taut) : h.stage === 'warn' ? chargeGrip(h.opened / h.kind.warns) : h.stage === 'burst' ? GRIPS.ride : h.stage === 'spent' || h.wall ? SLACK : air(h));
 }
+function applyRemotePhase(msg: PhaseMsg): void {
+  if (!online) return;
+  if (msg.phase === 'lobby') {
+    if (phase !== 'online-lobby') back();
+    return;
+  }
+  if (!match) return;
+  if (msg.match) match.applyState(msg.match, 1, true);
+  if (msg.begun !== undefined) begun = msg.begun;
+  if (msg.phase === 'play') {
+    if (phase !== 'play') {
+      ui.go();
+      heart.rest();
+      crawl = shake = scare = 0;
+      go('play');
+      ended = null;
+    }
+    return;
+  }
+  if (msg.phase === 'over' && msg.ended) {
+    ended = msg.ended;
+    const { how } = msg.ended;
+    if (phase !== 'over') {
+      if (how === 'caught') sound.jaw(); else sound.dusk(how === 'dusk');
+      if (how === 'caught') bite(); else { feel('fish', how); feel('hunter', 'dusk'); }
+      ui.end(how, hands[match.fish].n, match.duel.eaten);
+      announcer.clear();
+      go('over');
+    }
+    return;
+  }
+  if (msg.phase === 'result') {
+    if (msg.ended) ended = msg.ended;
+    if (phase !== 'result') {
+      go('result');
+      ui.result(match.counts, match.wins, hands, match.run);
+    }
+    return;
+  }
+  if (msg.phase === 'meet') {
+    if (msg.swapped) {
+      if (msg.mark) ui.carry(msg.mark.n, msg.mark.of);
+      open(true);
+    } else {
+      ended = null;
+      ui.clear();
+      open(false);
+    }
+  }
+}
+
+function handleOnlineIncoming(): void {
+  if (!online) return;
+  if (online.consumePeerLeft() && !peerDisconnected) {
+    if (phase !== 'online-lobby') {
+      peerDisconnected = true;
+      ui.connection('lost');
+      pause(true);
+    }
+  }
+  for (const start of online.drainMatchStarts()) {
+    if (phase === 'online-lobby' && isGuest()) beginOnlineGuest(start);
+  }
+  for (const p of online.drainPauses()) {
+    if (!peerDisconnected && swimming() && !busy) pause(p.paused);
+  }
+  for (const side of online.drainMeetReady()) {
+    if (phase === 'meet') ui.answered(side);
+  }
+  for (const msg of online.drainPhases()) {
+    if (isGuest()) applyRemotePhase(msg);
+  }
+  if (isHost() && phase === 'result') {
+    for (const act of online.drainRivalryActs()) {
+      const n2 = hands[1].n;
+      if (act.action === 'push') ui.push(n2, act.x ?? 0, act.y ?? 0);
+      else if (act.action === 'vote' && act.choice) ui.vote(n2, act.choice);
+      else if (act.action === 'hurry') ui.hurry();
+      online.sendRivalrySync({ who: 1, action: act.action, x: act.x, y: act.y, choice: act.choice });
+    }
+  }
+  if (isGuest() && phase === 'result') {
+    for (const sync of online.drainRivalrySyncs()) {
+      const n = hands[sync.who].n;
+      if (sync.action === 'push') ui.push(n, sync.x ?? 0, sync.y ?? 0);
+      else if (sync.action === 'vote' && sync.choice) ui.vote(n, sync.choice);
+      else if (sync.action === 'hurry') ui.hurry();
+    }
+  }
+}
+
 function swim(dt: number): void {
-  const m = match!, mine: [Steering, Steering] = [seats.steering(hands[0].seat), seats.steering(hands[1].seat)];
+  const m = match!;
+  if (online) {
+    syncLocalHand();
+    if (isGuest()) {
+      const myWho = localWho(), mySide = localSide();
+      if (phase === 'play') {
+        const aiming = m.duel.hunter.stage === 'aim';
+        const mine = mySide === 'hunter' ? onlineHunt(aiming) : { ...onlineSteering(), cancel: false };
+        online.sendInput(mine, dt);
+        const snap = online.stepGuest(m, dt);
+        if (snap) since = snap.since;
+        for (const ev of online.drainEvents()) {
+          if (ev.kind === 'dusk' || ev.kind === 'caught' || ev.kind === 'won') continue;
+          tell(ev);
+        }
+        stir(dt);
+        sense(dt);
+        return;
+      }
+      const localIn = onlineSteering();
+      const how = { fish: mySide === 'fish' && phase === 'meet' && since > (ended ? SWAP : SEEN) ? localIn : STILL, hunter: mySide === 'hunter' && phase === 'meet' && since > (ended ? SWAP : SEEN) ? localIn : STILL };
+      m.duel.drift(dt, how.fish, how.hunter);
+      const snap = online.stepGuest(m, dt);
+      if (snap && phase === 'over') since = Math.max(since, snap.since);
+      stir(dt);
+      const leaving = phase === 'over' && ended!.how === 'dusk' && !m.done && m.duel.over;
+      sunk = clamp(sunk + (leaving && since > 1 ? dt : -dt) / SINK);
+      if (phase === 'meet') {
+        if (since > (ended ? SWAP : SEEN) && (localIn.x || localIn.y)) {
+          ui.answered(mySide);
+          if (!localMeetSent) { localMeetSent = true; online.sendMeetReady(mySide); }
+        }
+        return;
+      }
+      if (phase === 'over') return;
+      if (phase === 'result' && !busy) {
+        const h = hands[myWho];
+        const { x, y } = localIn;
+        ui.push(h.n, x, y);
+        if (x !== lastRivalryPush.x || y !== lastRivalryPush.y) {
+          lastRivalryPush = { x, y };
+          online.sendRivalryAct('push', { x, y });
+        }
+        if (ui.voting) {
+          if (onlinePressed('back')) { ui.vote(h.n, 'back'); online.sendRivalryAct('vote', { choice: 'back' }); }
+          else if (onlinePressed('go')) { ui.vote(h.n, 'again'); online.sendRivalryAct('vote', { choice: 'again' }); }
+        } else if (asked()) { ui.hurry(); online.sendRivalryAct('hurry'); }
+      }
+      return;
+    }
+
+    // Online Host path: runs real simulation and broadcasts to guest.
+    const localIn = onlineSteering();
+    const remoteIn = online.remoteInput();
+    const mine: [Steering, Steering] = [localIn, remoteIn];
+    if (phase === 'play') {
+      const aiming = m.duel.hunter.stage === 'aim';
+      const hunterIsLocal = m.hunter === 0;
+      const attack = hunterIsLocal ? onlineHunt(aiming) : remoteIn;
+      mine[m.hunter] = attack;
+      if (attack.cancel) {
+        m.duel.cancelAim();
+        if (aiming) ui.cancelled();
+      }
+      const slow = Math.min(crawl, dt);
+      crawl -= slow;
+      for (let rest = dt - slow * (1 - CRAWLS); rest > 1e-9 && phase === 'play'; rest -= 1 / 60) {
+        const step = Math.min(rest, 1 / 60);
+        m.tick(step, mine);
+        announcer.tick(step);
+        online.publishEvents(m.duel.events);
+        m.duel.events.forEach(tell);
+        stir(step);
+      }
+      if (phase === 'play') {
+        sense(dt);
+        online.publishState('play', since, m, dt);
+      }
+      return;
+    }
+    const free = phase === 'meet' && since > (ended ? SWAP : SEEN);
+    const how = { fish: free ? mine[m.fish] : STILL, hunter: free ? mine[m.hunter] : STILL };
+    m.duel.drift(dt, how.fish, how.hunter);
+    stir(dt);
+    const leaving = phase === 'over' && ended!.how === 'dusk' && !m.done && m.duel.over;
+    sunk = clamp(sunk + (leaving && since > 1 ? dt : -dt) / SINK);
+    if (free) m.duel.events.forEach(tell);
+    if (phase === 'meet') {
+      const mySide = localSide();
+      if (free && (localIn.x || localIn.y)) {
+        ui.answered(mySide);
+        if (!localMeetSent) { localMeetSent = true; online.sendMeetReady(mySide); }
+      }
+      online.publishState('meet', since, m, dt);
+      if (!ui.allMet || (met += dt) < .4) return;
+      ui.go();
+      heart.rest();
+      crawl = shake = scare = 0;
+      go('play');
+      ended = null;
+      online.sendPhase({ phase: 'play' });
+    } else if (phase === 'over') {
+      if (!m.done && m.duel.over && (ended!.how === 'caught' ? since > HIDDEN : sunk === 1)) m.next();
+      online.publishState('over', since, m, dt);
+      if (since > NEWS[ended!.how] || (since > READ && asked())) on();
+    } else if (!busy) {
+      const h = hands[0];
+      const { x, y } = localIn;
+      ui.push(h.n, x, y);
+      if (x !== lastRivalryPush.x || y !== lastRivalryPush.y) {
+        lastRivalryPush = { x, y };
+        online.sendRivalrySync({ who: 0, action: 'push', x, y });
+      }
+      if (ui.voting) {
+        if (onlinePressed('back')) { ui.vote(h.n, 'back'); online.sendRivalrySync({ who: 0, action: 'vote', choice: 'back' }); }
+        else if (onlinePressed('go')) { ui.vote(h.n, 'again'); online.sendRivalrySync({ who: 0, action: 'vote', choice: 'again' }); }
+      } else if (asked()) { ui.hurry(); online.sendRivalrySync({ who: 0, action: 'hurry' }); }
+      if (ui.decided === 'again') again();
+      else if (ui.decided === 'back') back();
+    }
+    return;
+  }
+
+  const mine: [Steering, Steering] = [seats.steering(hands[0].seat), seats.steering(hands[1].seat)];
   if (phase === 'play') {
     const aiming = m.duel.hunter.stage === 'aim', attack = seats.hunt(hands[m.hunter].seat, aiming);
     mine[m.hunter] = attack;
@@ -623,18 +1068,44 @@ function join(dt: number): void {
     else if (phase === 'modes') pick();
   }
   if (phase === 'modes' && !calmer.matches) modes.tick(dt);
-  lobby.tick(dt);
-  modes.back.hidden = busy || phase === 'title' || !!lobby.start;
-  modes.back.classList.toggle('undo', lobby.players.length > 0);
-  if (!modes.back.hidden) modes.back.ariaLabel = phase === 'modes' ? 'Back to title' : lobby.players.length ? 'Undo last player’s choice' : 'Back to mode selection';
+  if (phase === 'online-lobby' && online) {
+    updateLocalSeat();
+    if (!busy && online.transport.state === 'connected') {
+      if (onlinePressed('left')) online.actLocal('left');
+      if (onlinePressed('right')) online.actLocal('right');
+      if (onlinePressed('go') || onlinePressed('start')) online.actLocal('go');
+    }
+    const localN: 1 | 2 = online.transport.role === 'host' ? 1 : 2;
+    onlineLobby.tick(dt, {
+      link: online.transport.state,
+      reason: onlineReason,
+      roomId: online.transport.roomId,
+      inviteUrl: online.transport.inviteUrl,
+      players: online.players,
+      localN,
+      localDevice: localDevice(),
+      localUnlinked: seats.unlinked(localSeat),
+    });
+    if (isHost()) {
+      if (!online.lobbyStart) off = 0;
+      else if (off < .45 && (off += dt) >= .45) beginOnlineHost();
+    }
+  } else {
+    lobby.tick(dt);
+    if (!lobby.start) off = 0; else if (off < .45 && (off += dt) >= .45) begin();
+  }
+  const onlineStarting = phase === 'online-lobby' && !!online?.lobbyStart;
+  modes.back.hidden = busy || phase === 'title' || !!lobby.start || onlineStarting;
+  modes.back.classList.toggle('undo', phase === 'lobby' ? lobby.players.length > 0 : phase === 'online-lobby' ? onlineLobby.hasLocalControl : false);
+  if (!modes.back.hidden) modes.back.ariaLabel = phase === 'modes' ? 'Back to title' : phase === 'online-lobby' ? (onlineLobby.hasLocalControl ? 'Undo choice' : 'Back to mode selection') : lobby.players.length ? 'Undo last player’s choice' : 'Back to mode selection';
   if (phase === 'lobby' && !lobby.players.length) modes.controls();
+  if (phase === 'online-lobby') modes.controls();
   for (const { what } of lobby.events) {
     if (what === 'join') sound.join(); else if (what === 'ready') sound.ready();
   }
-  // Their animals surge ahead first.
-  if (!lobby.start) off = 0; else if (off < .45 && (off += dt) >= .45) begin();
   sound.sea(0, 0);
-  backdrop.tick(dt, phase === 'modes' ? [] : lobby.stands, u, false, calmer.matches);
+  const stands = phase === 'modes' ? [] : phase === 'online-lobby' ? onlineLobby.stands : lobby.stands;
+  backdrop.tick(dt, stands, u, false, calmer.matches);
   for (const { what, pan } of backdrop.cues.splice(0)) {
     if (what === 'bonk') sound.bonk(true, pan); else if (what === 'dash') sound.dash(40, pan); else if (what === 'gulp') sound.gulp(90, pan); else if (what === 'bop') { title.bop(); sound.tick(); }
     else if (what === 'bite' || what === 'snap') sound.eat(what === 'bite' ? 90 : 60, 90, pan);
@@ -651,10 +1122,12 @@ function join(dt: number): void {
 const threat = (): number => { const { fish: f, hunter: h } = match!.duel; return h.wall ? 0 : clamp(1 - Math.hypot(f.x - h.x, f.y - h.y) / 170); };
 function frame(dt: number): void {
   t += dt;
+  handleOnlineIncoming();
   shake = Math.max(0, shake - dt * 16); scare = Math.max(0, scare - dt / SCARES);
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
   sound.music(tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
-  if (ashore()) { join(dt); return; }
+  if (ashore()) { ui.connection(null); join(dt); return; }
+  ui.connection(online ? online.quality : null);
   if (phase === 'film') { sound.soon(opener()); watch(dt); return; }
   if (!waits()) { since += dt; swim(dt); ui.tick(dt, nowOf()); }
   calm = either('go') ? 0 : calm + dt;
@@ -663,10 +1136,12 @@ function frame(dt: number): void {
 }
 
 resize();
-if (seen) history.replaceState(null, '', location.pathname + location.search);
-if (phase === 'lobby') lobby.open();
-else if (phase === 'modes') modes.open('solo');
-else title.open();
+if (inviteRoom) joinOnline(inviteRoom);
+else if (seen) {
+  history.replaceState(null, '', location.pathname + location.search);
+  if (phase === 'lobby') lobby.open();
+  else modes.open('solo');
+} else title.open();
 pressPrompts();
 ui.speaker(sound.muted);
 // The two on the title have an eye on whoever is there.
@@ -674,7 +1149,11 @@ addEventListener('pointermove', e => { if (phase === 'title') backdrop.point(e.c
 // A browser lets a page be heard only once somebody has pressed something, here or on the page they came from.
 sound.wake();
 for (const type of ['keydown', 'pointerup', 'touchend']) addEventListener(type, () => sound.wake());
-addEventListener('keydown', e => { if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute(); });
+addEventListener('keydown', e => {
+  const tag = (e.target as { tagName?: string } | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (e.code === 'KeyM' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) mute();
+});
 let last = performance.now();
 requestAnimationFrame(function next(now) {
   requestAnimationFrame(next);
@@ -683,11 +1162,11 @@ requestAnimationFrame(function next(now) {
   seats.poll();
   if (seats.all.some(s => s.kind === 'pad' && (['go', 'back', 'start'] as const).some(what => seats.pressed(s.id, what)))) sound.wake();
   frame(dt);
-  for (const { n, seat } of ashore() ? lobby.players : hands) seats.own(seat, LIGHTS[n]);
+  for (const { n, seat } of phase === 'online-lobby' ? [{ n: (online?.transport.role === 'guest' ? 2 : 1) as 1 | 2, seat: localSeat }] : ashore() ? lobby.players : hands) seats.own(seat, LIGHTS[n]);
   seats.shake(dt);
   seats.drop();
   title.drop();
 });
 
 // For looking into a match from the browser's console. It is left out of what is built.
-if (import.meta.env.DEV) Object.defineProperty(window, 'two', { get: () => ({ phase, since, match, hands, paused, ended, backdrop }) });
+if (import.meta.env.DEV) Object.defineProperty(window, 'two', { get: () => ({ phase, since, match, hands, paused, ended, backdrop, online, onlineLobby, peerDisconnected }) });

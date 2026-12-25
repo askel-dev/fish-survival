@@ -132,3 +132,84 @@ export function tick(): HTMLCanvasElement {
     return 0;
   });
 }
+
+/** Interlocking chain links for an invite URL. */
+export function linkIcon(): HTMLCanvasElement {
+  const near = [-1, 0, 1];
+  const ring = (x: number, y: number, x0: number, y0: number): boolean => {
+    const dx = x - x0, dy = y - y0;
+    const outer = dx >= 0 && dx <= 14 && dy >= 0 && dy <= 8 && !((dx === 0 || dx === 14) && (dy === 0 || dy === 8));
+    const inner = dx >= 2 && dx <= 12 && dy >= 2 && dy <= 6 && !((dx === 2 || dx === 12) && (dy === 2 || dy === 6));
+    return outer && !inner;
+  };
+  const left = (x: number, y: number) => ring(x, y, 2, 2);
+  const right = (x: number, y: number) => ring(x, y, 12, 6);
+  const topLeft = (x: number, y: number) => left(x, y) && y <= 3 && x >= 3 && x <= 7;
+  const topRight = (x: number, y: number) => right(x, y) && y <= 7 && x >= 13 && x <= 17;
+  // At bottom crossing (x 12..13, y 9..10) right goes over left; at top crossing (x 15..16, y 6..7) left goes over right.
+  const overRight = (x: number, y: number) => right(x, y) && x <= 14 && y >= 8 && y <= 12;
+  const overLeft = (x: number, y: number) => left(x, y) && x >= 14 && y >= 4 && y <= 8;
+  const any = (x: number, y: number) => left(x, y) || right(x, y);
+  const shade = (x: number, y: number, y0: number) => y >= y0 + 7 || (x % 14 > 11 && y >= y0 + 4);
+  return picture(29, 17, 'Invite link', (x, y) => {
+    const rOver = overRight(x, y), lOver = overLeft(x, y);
+    if (rOver) return topRight(x, y) ? P.gold[4] : shade(x, y, 6) ? P.foam[0] : P.foam[2];
+    if (lOver) return shade(x, y, 2) ? P.foam[0] : P.foam[2];
+    const rGap = !rOver && near.some(j => near.some(i => overRight(x + i, y + j)));
+    const lGap = !lOver && near.some(j => near.some(i => overLeft(x + i, y + j)));
+    if ((rGap && left(x, y)) || (lGap && right(x, y))) return LINE;
+    if (left(x, y)) return topLeft(x, y) ? P.gold[4] : y === 3 && x <= 11 ? P.gold[3] : shade(x, y, 2) ? P.foam[0] : P.foam[2];
+    if (right(x, y)) return topRight(x, y) ? P.gold[4] : y === 7 && x <= 21 ? P.gold[3] : shade(x, y, 6) ? P.foam[0] : P.foam[2];
+    return near.some(j => near.some(i => any(x + i, y + j))) ? LINE : 0;
+  });
+}
+
+/** Radiating signal arcs with optional broken X cross. */
+export function signalIcon(bars: 0 | 1 | 2 | 3, broken = false): HTMLCanvasElement {
+  const near = [-1, 0, 1];
+  const label = broken ? 'Connection lost' : bars === 0 ? 'No signal' : bars === 1 ? 'Weak signal' : bars === 2 ? 'Fair signal' : 'Strong signal';
+  const part = (x: number, y: number): 0 | 1 | 2 | 3 => {
+    const dx = x - 8, dy = y - 10, d = Math.hypot(dx, dy);
+    if (d <= 1.2) return 1;
+    if (dy <= -1 && Math.abs(dx) <= -dy * 1.15 + .5) {
+      if (d >= 3.3 && d <= 4.7) return 2;
+      if (d >= 6.4 && d <= 7.8) return 3;
+    }
+    return 0;
+  };
+  const cross = (x: number, y: number): boolean => {
+    const dx = Math.abs(x - 8), dy = Math.abs(y - 6);
+    return dx <= 3 && dy <= 3 && Math.abs(dx - dy) === 0;
+  };
+  const lit = broken || bars === 0 ? P.red[3] : bars === 1 ? P.gold[3] : P.foam[2];
+  return picture(17, 13, label, (x, y) => {
+    if (broken && cross(x, y)) return P.pink[2];
+    if (broken && near.some(j => near.some(i => cross(x + i, y + j))) && part(x, y)) return LINE;
+    const p = part(x, y);
+    if (p) {
+      if (broken) return p === 1 ? lit : P.rock[2];
+      if (bars === 0) return p === 1 ? lit : P.rock[2];
+      return p <= bars ? lit : P.rock[2];
+    }
+    return near.some(j => near.some(i => part(x + i, y + j) || (broken && cross(x + i, y + j)))) ? LINE : 0;
+  });
+}
+
+/** Tiny corner badge indicating an online remote player. */
+export function signalBadge(): HTMLCanvasElement {
+  const ROWS = [
+    '..ooooooo..',
+    '.ottttttto.',
+    'ottffffftto',
+    'otftttttfto',
+    'otttfffttto',
+    'ottttttttto',
+    '.otttfttto.',
+    '.ottttttto.',
+    '..ooooooo..',
+  ];
+  return picture(11, 9, 'Online', (x, y) => {
+    const ch = ROWS[y]?.[x];
+    return ch === 'o' ? LINE : ch === 't' ? P.teal[3] : ch === 'f' ? P.foam[2] : 0;
+  });
+}

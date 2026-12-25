@@ -1,13 +1,14 @@
 #modes {
-  --u: min(0.295vw, 0.48vh);
+  --u: min(0.21vw, 0.45vh);
   position: fixed;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: calc(33 * var(--u));
+  gap: calc(18 * var(--u));
   background: #07194066;
   font: calc(10 * var(--u))/1.1 "Nibblet Line", monospace;
+  overflow: hidden;
 }
 #modes button {
   position: relative;
@@ -56,4 +57,8 @@
 @media (prefers-reduced-motion: no-preference) {
   #modes button.selected::before { animation: point .58s steps(4) infinite alternate; }
   @keyframes point { to { translate: 0 calc(-4 * var(--u)); } }
+}
+@media (max-width: 640px) {
+  #modes { --u: min(0.215vw, 0.42vh); gap: calc(10 * var(--u)); }
+  #modes button > span:first-of-type { width: calc(120 * var(--u)); font-size: calc(14 * var(--u)); }
 }
