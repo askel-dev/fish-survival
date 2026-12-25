@@ -56,14 +56,14 @@ export async function testSweep(load) {
     return { d, h, run };
   };
   const kinds = seen => seen.map(e => e.kind);
-  // Holding on as the light comes breaks its aim, once, and costs nothing. When the light has gone it aims again by itself.
+  // Holding on as the light comes breaks its aim, once, and what it had wound up is lost. When the light has gone it aims again by itself.
   {
     const { d, h, run } = facing(6.5, .5, true);
     assert.equal(h.stage, 'aim');
     let seen = [];
     for (let i = 0; i < 240 && !d.blind; i++) seen.push(...run(dt, { fast: true }));
-    assert.ok(d.blind && h.stage === 'swim' && !d.lane && h.bubbles === 1, 'the light left its aim alone, or took its bubble');
-    assert.deepEqual(seen.map(e => [e.kind, e.broke]), [['dazzled', true]]);
+    assert.ok(d.blind && h.stage === 'swim' && !d.lane && h.wound === 0, 'the light left its aim alone, or what it had wound up');
+    assert.deepEqual(seen.filter(e => e.kind !== 'wound').map(e => [e.kind, e.broke]), [['dazzled', true]]);
     seen = [];
     while (d.blind) { seen.push(...run(dt, { fast: true })); assert.ok(!d.blind || h.stage === 'swim', 'it aims while blind'); }
     assert.deepEqual(seen, [], 'it was dazzled again and again');
@@ -77,7 +77,7 @@ export async function testSweep(load) {
     assert.deepEqual(run(.1, {}).map(e => [e.kind, e.broke]), [['dazzled', false]]);
     const { y } = h;
     for (let i = 0; i < 2; i++) { assert.deepEqual(run(.1, { fast: true, y: 1 }).map(e => [e.kind, e.broke]), [['dazzled', false]]); assert.deepEqual(run(.1, { y: 1 }), []); }
-    assert.ok(d.blind && h.stage === 'swim' && h.bubbles === 1 && h.y > y + 1);
+    assert.ok(d.blind && h.stage === 'swim' && h.y > y + 1);
   }
   // One that has been let go of runs its course.
   {
@@ -85,7 +85,6 @@ export async function testSweep(load) {
     run(.05, { fast: true });
     const seen = run(1.6, {});
     assert.deepEqual(kinds(seen).filter(k => k !== 'dazzled'), ['warn', 'lunge', 'miss']);
-    assert.ok(d.hunter.bubbles < 1);
   }
   {
     const { d, h, run } = facing(6.5, 0, false);

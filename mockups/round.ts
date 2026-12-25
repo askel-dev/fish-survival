@@ -48,9 +48,9 @@ function resize(): void {
 /* ------------------------------------------------------------------ two animals on strings */
 
 interface Beast extends Body { v: number; turn: number; phase: number; bend: number }
-const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most, most, v: 0, turn: 0, phase: 0, bend: 0 });
+const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most || 1, most, v: 0, turn: 0, phase: 0, bend: 0 });
 /** Where a turn opens (duel.ts). */
-const opening = () => ({ fish: beast(arena.x1 - 110, arena.y0 + 95, Math.PI, 22, 4), hunter: beast(arena.x0 + 45, arena.y1 - 45, 0, 58, 1) });
+const opening = () => ({ fish: beast(arena.x1 - 110, arena.y0 + 95, Math.PI, 22, 4), hunter: beast(arena.x0 + 45, arena.y1 - 45, 0, 58, 0) });
 const now = { ...opening(), sighted: false, jaws: 0, left: TURN, eaten: 0 };
 const fry = aboveOf(species.find(s => s.id === 'reef-0')!, 13), orange = orangeFish(22);
 /** A small fish that meets the orange one's mouth when `at` comes. */
@@ -239,7 +239,7 @@ function step(dt: number): void {
   m.tick?.(s, was);
   if (!frozen) {
     swim(now.fish, target, pace.fish, 4.5, dt); swim(now.hunter, chase, pace.hunter, now.jaws && pace.hunter > 100 ? .8 : 2.4, dt);
-    for (const b of [now.fish, now.hunter]) b.air = Math.min(b.most, b.air + dt / (b === now.fish ? 2 : 12));
+    for (const b of [now.fish, now.hunter]) b.air = Math.min(b.most || 1, b.air + dt / (b === now.fish ? 2 : 2.8));
     prey = Math.min(9, ...meals.map(a => a - s).filter(a => a > 0));
     if (meals.some(a => was < a && s >= a)) { const f = now.fish; now.eaten++; ui.eat(f.x + Math.cos(f.heading) * 10, f.y + Math.sin(f.heading) * 10, now.eaten); }
     shoals.tick(dt, t, MIDDLE.x, MIDDLE.y, view.w, view.h, envAt(hour).night > .5);

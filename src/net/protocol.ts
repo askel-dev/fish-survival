@@ -4,7 +4,7 @@ import type { Brand } from '../prompts';
 import type { Choice } from '../rivalry';
 import type { Bounds, Stage } from '../swimmer';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type Role = 'host' | 'guest';
 export type LinkState = 'idle' | 'connecting' | 'waiting' | 'connected' | 'disconnected' | 'error';
@@ -34,6 +34,7 @@ export interface SwimmerSnap {
   jaws: number;
   curl: number;
   coil: number;
+  wound: number;
   belly: number;
   laden: number;
   stage: Stage;

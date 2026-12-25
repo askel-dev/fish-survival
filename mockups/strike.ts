@@ -15,7 +15,7 @@ import { Screen } from '../src/screen';
 import { Seats, type SeatId } from '../src/seats';
 import { Shoals } from '../src/shoal';
 import { Sound } from '../src/sound';
-import { KINDS, Swimmer, type Bounds, type Kind } from '../src/swimmer';
+import { KINDS, Swimmer, type Bounds } from '../src/swimmer';
 import { laneGlows, laneOver, laneUnder, type Look } from './lane';
 
 /*
@@ -29,8 +29,7 @@ import { laneGlows, laneOver, laneUnder, type Look } from './lane';
 const $ = <T extends Element>(s: string) => document.querySelector<T>(s)!;
 const asked = new URLSearchParams(location.search), wanted = Number(asked.get('hour') ?? 13);
 const LEAST = { w: 545, h: 300 }, MOST = { w: 700, h: 380 }, MIDDLE = { x: (ARENA.x0 + ARENA.x1) / 2, y: (ARENA.y0 + ARENA.y1) / 2 };
-/** The game's own hammerhead, but it gets its bubbles back sooner: there is only a lunge to look at here. */
-const HUNTER: Kind = { ...KINDS.hammerhead, refill: 1.6 };
+const HUNTER = KINDS.hammerhead;
 const ONE: Holder = { n: 1, kind: 'left', brand: 'xbox' }, TWO: Holder = { n: 2, kind: 'right', brand: 'xbox' };
 
 const canvas = $<HTMLCanvasElement>('#sea'), screen = new Screen(canvas), seats = new Seats(), sound = new Sound(), ui = new RoundUi($('#round')), orange = orangeFish(22), tear = new Tear();
@@ -113,7 +112,9 @@ function stalk(dt: number): Steering {
     away = spots.sort((a, b) => worth(b) - worth(a))[0] ?? null;
   }
   if (away) return toward(hunter, away.x, away.y);
-  return toward(hunter, fish.x + fish.vx * .3, fish.y + fish.vy * .3, go);
+  // It winds up until the fish is in its reach.
+  const winds = hunter.stage === 'aim' && hunter.wound < 1 && !(lane && covers(lane, fish));
+  return toward(hunter, fish.x + fish.vx * .3, fish.y + fish.vy * .3, go || winds);
 }
 
 /* ------------------------------------------------------------------ the sea, a step at a time */

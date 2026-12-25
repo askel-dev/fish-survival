@@ -94,8 +94,8 @@ export async function testSound(load) {
       next();
     }
 
-    // The hunter's refill is two rising notes, with the second just overlapping the first.
-    s.recharged(.5);
+    // A lunge wound up all the way is two rising notes, with the second just overlapping the first.
+    s.wound(.5);
     const [low, high] = c.sources.slice(-2);
     assert.ok(low.started < high.started && high.started < low.stopped);
     assert.ok(low.playbackRate.value < high.playbackRate.value);

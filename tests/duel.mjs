@@ -26,27 +26,24 @@ export async function testDuel(load) {
   for (const [w, h] of [[545, 300], [600, 330], [700, 380], [545, 380], [700, 300]]) {
     d = new Duel(31, { x0: 1200 - w / 2, x1: 1200 + w / 2, y0: 1165 - h / 2, y1: 1165 + h / 2 });
     assert.ok(d.fish.fits(d.fish.x, d.fish.y) && d.hunter.fits(d.hunter.x, d.hunter.y), `no room to start in ${w} x ${h}`);
-    assert.deepEqual([d.hunter.ready, d.hunter.bubbles], [true, 1], 'the hunter began without its bubble');
+    assert.ok(d.hunter.ready && d.hunter.wound === 0, 'the hunter began half wound up, or could not lunge');
     const reach = hammerhead.length * .5 + orange.length * .5 + hammerhead.burst.speed * hammerhead.burst.lasts;
     assert.ok(Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y) > reach * 1.5, `one lunge could end it as it begins in ${w} x ${h}`);
     const rush = run(d, 45, idle, i => {
       // Close in, then only turn to face it: its jaws can't reach what is under its belly.
       const far = Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y), { x, y } = to(d.hunter, d.fish), k = far > 90 ? 1 : .02;
-      return { x: x * k, y: y * k, fast: i % 30 === 0 && far < 100 };
+      return { x: x * k, y: y * k, fast: far < 100 && !d.sighted };
     });
     const caught = rush.find(e => e.kind === 'bitten');
     assert.ok(caught, 'a hunter who lines up on a resting fish should catch it');
     assert.ok(caught.at > 3, `caught ${caught.at.toFixed(1)} s after the start`);
   }
 
-  // It is told once that a hunter has its bubble back, and once that a fish has air again. Nothing but time brings either.
-  d = new Duel(); d.hunter.air = 0; d.fish.air = .5;
-  const vain = hammerhead.refill * .75 / dt;
-  const airs = run(d, hammerhead.refill + 2, idle, i => (i > vain && i < vain + 30 ? { ...idle, fast: i % 2 === 0 } : idle)).filter(e => e.kind === 'air' || e.who === 'hunter');
-  assert.deepEqual([...new Set(airs.map(e => `${e.who} ${e.kind}`))], ['fish air', 'hunter tired', 'hunter air'], 'a press in vain was not answered');
-  assert.equal(airs.filter(e => e.kind === 'air').length, 2);
-  near(airs[0].at, orange.refill / 2, 'air for the fish'); near(airs.at(-1).at, hammerhead.refill, 'the bubble of the hunter');
-  assert.deepEqual([d.hunter.bubbles, hammerhead.bubbles], [1, 1], 'it has room for one');
+  // It is told once that a fish has air again, which nothing but time brings. A hunter needs none, however often it lunges.
+  d = new Duel(); d.fish.air = .5;
+  const airs = run(d, 8, idle, i => ({ ...idle, fast: i % 6 < 3 })).filter(e => e.kind === 'air' || e.kind === 'tired');
+  assert.deepEqual(airs.map(e => `${e.who} ${e.kind}`), ['fish air'], 'the hunter ran out of something');
+  near(airs[0].at, orange.refill / 2, 'air for the fish');
 
   // Straight at the edge it knocks once. Along it, it scrapes on.
   for (const [steer, scrapes] of [[{ x: 0, y: -1, fast: false }, false], [{ x: -.7, y: -.7, fast: false }, true]]) {
@@ -100,24 +97,25 @@ export async function testDuel(load) {
   assert.equal(d.over, '');
   near(noon - d.left, 1, 'sun a bite takes');
   assert.ok(Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y) < 60, 'a bite put them back at their starts');
-  // The hunter chews, slow, and its bubble is as long in coming back as after a miss.
+  // The hunter chews, slow, but not for as long as it is after a miss.
   assert.equal(d.hunter.stage, 'spent', 'the hunter did not chew');
-  near(d.hunter.bubbles * hammerhead.refill, 1 - bite.find(e => e.kind === 'bitten').at, 'the bubble since the bite');
-  const wait = run(d, hammerhead.refill, idle, idle).find(e => e.kind === 'air' && e.who === 'hunter');
-  near(wait.at + 1 - bite.find(e => e.kind === 'bitten').at, hammerhead.refill, 'the bubble after a bite');
+  let chews = 1 - bite.find(e => e.kind === 'bitten').at;
+  while (d.hunter.stage === 'spent') { d.tick(dt, idle, idle); chews += dt; }
+  assert.ok(chews > 1 && chews < hammerhead.spent - .3, `chewed for ${chews.toFixed(2)} s`);
 
   // The lane shown before a lunge is where the lunge goes, whichever way that is, and from the moment the jaws begin to open.
   let bent = 0;
-  for (const [x, y] of [[1170, 1180], [1200, 1290]]) for (let way = -3; way < 3.2; way += .3) {
+  for (const wound of [1, .4, 0]) for (const [x, y] of [[1170, 1180], [1200, 1290]]) for (let way = -3; way < 3.2; way += .3) {
     d = new Duel();
     put(d.fish, 1400, 1080); put(d.hunter, x, y, way);
     const ahead = { x: Math.cos(way), y: Math.sin(way), fast: false }, { hunter: h } = d;
     run(d, .4, idle, ahead);
     assert.equal(h.opened, 0);
     d.tick(dt, idle, { ...ahead, fast: true });
-    const was = [h.x, h.y, h.stage, h.bubbles], lane = laneOf(h, d.fish.length);
+    h.wound = wound;
+    const was = [h.x, h.y, h.stage, h.wound], lane = laneOf(h, d.fish.length);
     assert.ok(lane.preview && lane.long > 0);
-    assert.deepEqual([h.x, h.y, h.stage, h.bubbles], was, 'looking ahead moved it');
+    assert.deepEqual([h.x, h.y, h.stage, h.wound], was, 'looking ahead moved it');
     if (lane.reaches.length > 1) bent++;
     let off = 0;
     while (h.stage === 'aim' || h.stage === 'warn' || h.stage === 'burst') {
@@ -128,7 +126,7 @@ export async function testDuel(load) {
       d.tick(dt, idle, ahead);
       if (d.over) break;
     }
-    assert.ok(off < 3, `a lunge ${way.toFixed(1)} from ${x}, ${y} left its lane by ${off.toFixed(1)}`);
+    assert.ok(off < 3, `a lunge ${way.toFixed(1)}, ${wound} wound up, from ${x}, ${y} left its lane by ${off.toFixed(1)}`);
   }
   assert.ok(bent > 0, 'no lunge met a bank');
 
@@ -138,6 +136,7 @@ export async function testDuel(load) {
     const d = new Duel(), { hunter: h } = d;
     put(d.fish, 1450, 1050); put(h, 1000, 1110);
     d.tick(dt, idle, { x: 1, y: 0, fast: true });
+    h.wound = 1;
     let lane, i = 0, from = 0;
     while (!h.bursting) { d.tick(dt, idle, typeof warn === 'function' ? warn(i++ * dt) : warn); if (d.lane) lane = d.lane; }
     const { x, y, curl } = h;
@@ -167,11 +166,12 @@ export async function testDuel(load) {
   assert.ok(lungeWith(t => at(t < hammerhead.warns - .15 ? 1 : -1)).curl > 0, 'it flipped over with no time to see it');
 
   // Hold to line up a lunge. Both players see the path, but the water stays still until release.
-  const linedUp = (x = 1190, y = 1110, heading = 0) => {
+  const linedUp = (x = 1190, y = 1110, heading = 0, wound = 1) => {
     const d = new Duel();
     put(d.hunter, 1100, 1110);
     put(d.fish, x, y, heading);
     d.tick(dt, idle, go);
+    d.hunter.wound = wound;
     return d;
   };
   // The same stick direction can nudge the lane or swing it round. Centre it to hold that line.
@@ -193,21 +193,21 @@ export async function testDuel(load) {
   assert.ok(!run(d, 2, idle, go).some(e => e.kind !== 'eat'));
   assert.ok(d.lane.preview && d.hunter.stage === 'aim' && d.hunter.jaws === 0);
   assert.ok(d.sighted, 'the fish is in the way of the lunge');
-  assert.deepEqual([d.hunter.bubbles, d.fish.x, d.fish.y], [1, 1190, 1110]);
+  assert.deepEqual([d.hunter.wound, d.fish.x, d.fish.y], [1, 1190, 1110]);
   const end = placeIn(d.lane, d.lane.long);
   run(d, .3, idle, { ...go, y: 1 });
   assert.ok(placeIn(d.lane, d.lane.long).y > end.y + 20, 'the preview did not follow the turn');
   assert.ok(!d.sighted, 'the fish is out of the way of it now');
   d.tick(dt, idle, idle);
-  assert.ok(!d.lane.preview && kinds(d).includes('warn') && d.hunter.bubbles === 0, 'a lunge takes its one bubble');
+  assert.ok(!d.lane.preview && kinds(d).includes('warn') && d.hunter.wound === 1, 'letting go let it unwind');
   d = linedUp();
   d.cancelAim();
   run(d, .6, idle, go);
   assert.ok(!d.lane && d.hunter.stage === 'swim', 'the held button aimed again after cancelling');
   d.tick(dt, idle, idle);
-  assert.ok(!d.lane && d.hunter.stage === 'swim' && d.hunter.bubbles === 1, 'letting go after cancelling spent a bubble');
+  assert.ok(!d.lane && d.hunter.stage === 'swim', 'letting go after cancelling lunged');
   d.tick(dt, idle, go);
-  assert.ok(d.lane.preview, 'could not aim again after cancelling');
+  assert.ok(d.lane.preview && d.hunter.wound < .1, 'could not aim again after cancelling, or kept what it had wound up');
   d.tick(dt, idle, idle);
   d.cancelAim();
   assert.equal(d.hunter.stage, 'warn', 'a committed attack was cancelled');
@@ -217,6 +217,25 @@ export async function testDuel(load) {
   d.cancelAim();
   run(d, .1, idle, idle);
   assert.equal(d.hunter.stage, 'swim', 'a cancelled press fired as the hunter recovered');
+
+  // The outline is the whole rule: held, it grows from a stub to all of its reach, says so once, and stays. Let go of on the way, the lunge goes as far as it shows.
+  d = linedUp(1450, 1050, 0, 0);
+  const longs = [d.lane.long], told = [];
+  for (let i = 1; i <= 1.5 / dt; i++) { d.tick(dt, idle, go); longs.push(d.lane.long); for (const e of d.events) if (e.kind !== 'eat') told.push([e.kind, i * dt]); }
+  assert.ok(longs[0] < hammerhead.length / 2 && Math.max(...longs) > 130 && longs.every((l, i) => !i || l > longs[i - 1] - .5), `the outline went from ${longs[0].toFixed(0)} to ${Math.max(...longs).toFixed(0)}`);
+  assert.deepEqual(told.map(([kind]) => kind), ['wound']); near(told[0][1], hammerhead.winds.secs, 'wound up');
+  assert.ok(d.lane.full && Math.abs(longs.at(-1) - longs[Math.round(1.1 / dt)]) < 1, 'it went on growing');
+  let last = 0;
+  for (const held of [0, .25, .5, .75, 1.2]) {
+    d = linedUp(1450, 1050, 0, 0); run(d, held, idle, go);
+    const { lane, hunter: h } = d, tip = placeIn(lane, lane.long), seen = [];
+    while (h.stage !== 'spent') { d.tick(dt, idle, idle); seen.push(...kinds(d)); }
+    const nose = h.length * .5, off = Math.hypot(h.x + Math.cos(h.heading) * nose - tip.x, h.y + Math.sin(h.heading) * nose - tip.y);
+    assert.ok(off < 8, `held for ${held} s it ended ${off.toFixed(0)} from the tip of its outline`);
+    assert.ok(lane.long > last && seen.includes('miss') && h.wound === 0, `held for ${held} s`); last = lane.long;
+  }
+  // The guest of a match online is shown the same.
+  { const guest = new Swimmer(hammerhead, ARENA, 1100, 1110, 0); d = linedUp(1450, 1050, 0, .6); guest.applyState(d.hunter.captureState()); assert.equal(laneOf(guest, orange.length).long, laneOf(d.hunter, orange.length).long); }
 
   // The ripples carry a resting fish part of a body length, only before launch.
   d = linedUp();
@@ -255,7 +274,7 @@ export async function testDuel(load) {
   d = new Duel();
   put(d.fish, 1450, 1050); put(d.hunter, 1000, 1110);
   const east = fast => ({ x: 1, y: 0, fast });
-  d.tick(dt, idle, east(true));
+  d.tick(dt, idle, east(true)); d.hunter.wound = 1;
   const lunge = run(d, hammerhead.warns, idle, i => east(i > 1));
   assert.ok(d.hunter.jaws === 1, 'jaws not open as the lunge begins');
   lunge.push(...run(d, hammerhead.burst.lasts, idle, east(true)).map(e => ({ ...e, at: e.at + hammerhead.warns })));
@@ -279,15 +298,20 @@ export async function testDuel(load) {
   assert.ok(run(d, .1, go, idle).some(e => e.kind === 'dash'), 'no bubble came back');
   run(d, orange.refill * orange.bubbles + 1, idle, idle);
   assert.equal(d.fish.bubbles, 1, 'bubbles did not fill up');
-  // The hunter has one, and presses in vain until it is back.
-  d = new Duel();
-  put(d.fish, 1450, 1050); put(d.hunter, 1000, 1110);
-  const tries = run(d, hammerhead.refill * 2, idle, i => ({ ...idle, fast: i % 6 < 3 })).filter(e => e.kind === 'warn' || (e.kind === 'tired' && e.who === 'hunter'));
-  const warned = tries.filter(e => e.kind === 'warn');
-  assert.equal(warned.length, 2, 'one bubble is one lunge');
-  assert.ok(tries.indexOf(warned[1]) > 5, 'a press in vain was not answered');
-  const late = warned[1].at - warned[0].at - hammerhead.warns - hammerhead.burst.lasts - hammerhead.refill;
-  assert.ok(late > -dt && late < .15, `lunged again ${(late + hammerhead.refill).toFixed(2)} s after a lunge`);
+  // The hunter has none to wait for. Pressed while it is slow after a miss and held on to, it winds up as soon as it can.
+  d = linedUp(1450, 1050);
+  while (d.hunter.stage !== 'spent') d.tick(dt, idle, idle);
+  run(d, .3, idle, idle);
+  let slow = .3; while (d.hunter.stage === 'spent') { d.tick(dt, idle, go); slow += dt; }
+  assert.ok(d.hunter.stage === 'aim' && d.hunter.wound < .05, 'a held button was forgotten'); near(slow, hammerhead.spent, 'slow after a miss');
+  // Being slow after a miss is all that a lunge costs, so nobody gets about any faster by lunging, however far it is wound up.
+  const pace = hold => {
+    const s = new Swimmer(hammerhead, { x0: -1e5, y0: -1e5, x1: 1e5, y1: 1e5 }, 1100, 1110, 0); s.fits = s.swims = () => true;
+    for (let i = 0; i < 40 / dt; i++) s.tick(dt, { x: 1, y: 0, fast: hold > 0 && s.wound < hold });
+    return (s.x - 1100) / 40;
+  };
+  const cruising = pace(0);
+  for (const hold of [.01, .25, .5, .75, 1]) assert.ok(pace(hold) < cruising * 1.02, `lunging along, ${hold} wound up, it does ${pace(hold).toFixed(0)}, and ${cruising.toFixed(0)} swimming`);
 
   // The hunter can swim right across the reef and turn back.
   d = new Duel();
@@ -369,14 +393,12 @@ export async function testDuel(load) {
     serve(d, 'fish', len);
     d.tick(dt, idle, idle);
     assert.equal(d.eaten, +eaten, `the fish and a fish of ${len}`);
-    for (const air of [0, 1]) {
+    {
       d = new Duel();
       put(d.hunter, 1100, 1110); put(d.fish, 1450, 1050);
-      d.hunter.air = air;
       serve(d, 'hunter', len);
       d.tick(dt, idle, idle);
       assert.deepEqual([kinds(d), d.eaten, d.shoals.schools.some(s => s.fish.includes(dish))], [[], 0, true], `the hunter ate a fish of ${len}`);
-      assert.ok(d.hunter.air - air < dt, 'it got air from it');
     }
   }
 

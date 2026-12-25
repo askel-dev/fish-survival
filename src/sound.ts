@@ -345,8 +345,8 @@ export class Sound {
 
   tired(pan: number): void { this.play('tired', { pan, most: .3 }); }
 
-  /** A rising pair by the hunter, distinct from the single ready note in the lobby. */
-  recharged(pan: number): void {
+  /** A rising pair by the hunter once its lunge is wound up all the way, distinct from the single ready note in the lobby. */
+  wound(pan: number): void {
     this.play('ready', { pan, rate: .8, loud: .8, most: .14 });
     this.play('ready', { pan, rate: 1.2, after: .1, most: .32 });
   }

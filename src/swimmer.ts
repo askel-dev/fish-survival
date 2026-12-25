@@ -26,11 +26,14 @@ export interface Kind {
   readonly grip: number;
   /** Its button: how fast it goes, for how long, and how hard it can turn meanwhile. A lunge turns that hard when it is fully curled, and only as it was curled. */
   readonly burst: { readonly speed: number; readonly lasts: number; readonly turn: number };
+  /** For one that winds its burst up while its button is held: how long the shortest lasts, and how long it takes to wind up to `burst.lasts`. */
+  readonly winds?: { readonly least: number; readonly secs: number };
   /** Its jaws open before the burst, for this long. Meanwhile it curls up the way it will go, this many times from straight to fully curled in a second. Not for one that only dashes. */
   readonly warns: number;
   readonly curls: number;
-  /** How long a burst that came to nothing leaves it slow. */
+  /** How long a burst that came to nothing leaves it slow. For one that winds up, that is all a miss costs, so it has to be enough that nobody lunges just to get about. */
   readonly spent: number;
+  /** How many bursts it has in it, or 0 if it can always do another. */
   readonly bubbles: number;
   /** Seconds to get one bubble back. */
   readonly refill: number;
@@ -53,7 +56,7 @@ export const KINDS = {
   },
   hammerhead: {
     length: 58, cruise: 62, glide: .14, turn: [4, 2.8], nimble: 10, keen: 7, gather: 3, coast: 1.7, grip: 8,
-    burst: { speed: 250, lasts: .55, turn: Math.PI / 4 / .55 }, warns: .45, curls: 5.2, spent: .5, bubbles: 1, refill: 4,
+    burst: { speed: 250, lasts: .55, turn: Math.PI / 4 / .55 }, winds: { least: .1, secs: 1 }, warns: .45, curls: 5.2, spent: 1.8, bubbles: 0, refill: 0,
     least: 22, room: 16, margin: 18, keeps: 18, tail: [2, 6],
   },
 } as const satisfies Record<string, Kind>;
@@ -79,10 +82,10 @@ const JERKS = .28;
 /** How many times quicker a dazed one comes round once the turn is over. */
 const HURRIES = 2.5;
 
-/** A hunter aims while held, then warns on release. */
+/** A hunter aims while held, and winds up its lunge meanwhile, then warns on release. */
 export type Stage = 'swim' | 'aim' | 'warn' | 'burst' | 'spent' | 'dazed';
-/** What a step brought: it began to warn or burst, a burst ran out, its button was pressed with no bubble left, or its player tries in vain to wake it. */
-export type Act = '' | 'warn' | 'burst' | 'done' | 'tired' | 'twitch';
+/** What a step brought: it is wound up all the way, it began to warn or burst, a burst ran out, its button was pressed with no bubble left, or its player tries in vain to wake it. */
+export type Act = '' | 'wound' | 'warn' | 'burst' | 'done' | 'tired' | 'twitch';
 
 /** How far round it feels for a bank it swims into, in pixels, which ways, and how far out from that it may be moved in a step to clear what sticks up. */
 const FEELS = 7, CLEARS = [0, .5, 1, 1.5, 2] as const;
@@ -102,6 +105,8 @@ export class Swimmer {
   /** Which way its lunge will bend and how much, -1 to 1: set as its jaws open, and fixed once it is off. `coil` is how much of that its body shows. */
   curl = 0;
   coil = 0;
+  /** How far its lunge is wound up, 0 to 1, from when it takes aim until that lunge is over. */
+  wound = 0;
   /** How many fish are in its belly, as far as it shows. They slow its cruise, never its burst, and stay there for as long as it goes on eating. */
   belly = 0;
   /** The share of its cruise it keeps with something in its jaws. A burst is as fast as ever. */
@@ -117,6 +122,8 @@ export class Swimmer {
   private left = 0;
   private held = false;
   private early = 0;
+  /** For one that winds up: its button went down while it couldn't answer, and still is. It begins as soon as it can. */
+  private waits = false;
   /** Its bubbles, with parts of one. */
   private air: number;
   private turnRate = 0;
@@ -143,11 +150,13 @@ export class Swimmer {
   get dazed(): number { return this.now === 'dazed' ? DAZED - this.left : -1; }
   get struck(): boolean { return this.now === 'dazed' && this.left === DAZED; }
   /** Seconds since its jaws began to open for a lunge, until that is over. */
-  get opened(): number { const { warns, burst } = this.kind; return this.now === 'warn' ? warns - this.left : this.bursting ? warns + burst.lasts - this.left : 0; }
+  get opened(): number { const { warns } = this.kind; return this.now === 'warn' ? warns - this.left : this.bursting ? warns + this.lasts - this.left : 0; }
+  /** How long its burst would last, let go of now, or does. */
+  get lasts(): number { const { burst, winds } = this.kind; return winds ? lerp(winds.least, burst.lasts, this.wound) : burst.lasts; }
   /** Its air, 0 to 1. A burst takes one part in `kind.bubbles`. */
-  get bubbles(): number { return this.air / this.kind.bubbles; }
-  /** Whether its button would do something. */
-  get ready(): boolean { return this.air >= 1; }
+  get bubbles(): number { return this.kind.bubbles ? this.air / this.kind.bubbles : 1; }
+  /** Whether it has the air for what its button does. */
+  get ready(): boolean { return !this.kind.bubbles || this.air >= 1; }
 
   /** It whizzes about like a balloon let go of: nobody steers it, and nothing gets hold of it. */
   get whizzing(): boolean { return !!this.flight; }
@@ -197,7 +206,7 @@ export class Swimmer {
   /** Keep the button held so a cancelled lunge can't start again until a fresh press. */
   cancelAim(): void {
     if (this.now === 'aim') this.begin('swim', 0);
-    this.early = 0;
+    this.early = 0; this.waits = false;
   }
 
   /** Where its nose will go if released now, curled as it is, even along a bank, and the wall that ends it, if one does. */
@@ -207,7 +216,7 @@ export class Swimmer {
       const cos = Math.cos(it.heading), sin = Math.sin(it.heading);
       path.push({ x: it.x + cos * nose, y: it.y + sin * nose });
       if (it.now !== 'aim' && it.now !== 'warn' && it.now !== 'burst') { path.wall = it.wall; return path; }
-      const way = it.heading + it.curl * it.kind.burst.turn * it.kind.burst.lasts / 2;
+      const way = it.heading + it.curl * it.kind.burst.turn * it.lasts / 2;
       it.tick(dt, { x: Math.cos(way), y: Math.sin(way), fast: false });
     }
   }
@@ -225,7 +234,7 @@ export class Swimmer {
     const { warns } = this.kind, snaps = warns > 0 && !!this.moored && this.held && !input.fast && !this.snaps;
     if (snaps) this.snaps = warns;
     // A button still down when the turn starts is not a press.
-    this.held = input.fast; this.early = 0;
+    this.held = input.fast; this.early = 0; this.waits = false;
     const from = this.moored ??= { x: this.x, y: this.y }, aim = Math.hypot(input.x, input.y) || 1;
     const gone = ((this.x - from.x) * input.x + (this.y - from.y) * input.y) / aim, pull = NUDGE * Math.max(.02, 1 - Math.max(0, gone) / TETHER) / Math.max(1, aim);
     this.swim(dt, { x: input.x * pull, y: input.y * pull, fast: false });
@@ -289,34 +298,40 @@ export class Swimmer {
     this.now = stage; this.left = lasts;
     if (stage !== 'dazed') this.wall = null;
     if (stage !== 'burst') this.curl = 0;
+    if (stage !== 'warn' && stage !== 'burst') this.wound = 0;
   }
 
   private launch(): Act {
-    this.air--;
+    if (this.kind.bubbles) this.air--;
     if (this.kind.warns) { this.begin('warn', this.kind.warns); return 'warn'; }
-    this.begin('burst', this.kind.burst.lasts);
+    this.begin('burst', this.lasts);
     return 'burst';
   }
 
   private act(dt: number, pressed: boolean): Act {
     const { kind } = this;
     if (this.now === 'aim') {
-      if (pressed) return '';
+      if (pressed) {
+        const was = this.wound;
+        if (kind.winds) this.wound = Math.min(1, was + dt / kind.winds.secs);
+        return was < 1 && this.wound === 1 ? 'wound' : '';
+      }
       this.held = false;
       return this.launch();
     }
     let did: Act = '';
-    if (this.now === 'swim' || this.now === 'spent' || this.now === 'dazed') this.air = Math.min(kind.bubbles, this.air + dt / kind.refill);
+    if (kind.bubbles && (this.now === 'swim' || this.now === 'spent' || this.now === 'dazed')) this.air = Math.min(kind.bubbles, this.air + dt / kind.refill);
     // The hair's breadth is for steps that don't add up to a whole time exactly.
     if (this.now !== 'swim' && (this.left -= dt) < 1e-6) {
-      if (this.now === 'warn') { this.begin('burst', kind.burst.lasts); did = 'burst'; }
+      if (this.now === 'warn') { this.begin('burst', this.lasts); did = 'burst'; }
       else if (this.now === 'burst') { this.begin(kind.spent ? 'spent' : 'swim', kind.spent); did = 'done'; }
       else this.begin('swim', 0);
     }
+    this.waits = !!kind.winds && pressed && (this.waits || !this.held);
     this.early = pressed && !this.held ? EARLY : Math.max(0, this.early - dt);
     this.held = pressed;
-    if (this.now !== 'swim' || !this.early) return did;
-    this.early = 0;
+    if (this.now !== 'swim' || (!this.early && !this.waits)) return did;
+    this.early = 0; this.waits = false;
     if (!this.ready) return 'tired';
     if (kind.warns && pressed) { this.begin('aim', 0); return ''; }
     // A buffered tap may already have been released.
@@ -336,7 +351,7 @@ export class Swimmer {
     const attacking = now === 'aim' || lunge;
     const pressure = attacking ? aim * (.4 + .6 * aim) : 1;
     // Pushed at a spot, it curls until its lunge would end there: half as far round as it will face by then.
-    if (now === 'warn') { const to = clamp(turn * 2 / (kind.burst.turn * kind.burst.lasts), -1, 1) * pressure; this.curl += clamp(to - this.curl, -dt * kind.curls, dt * kind.curls); }
+    if (now === 'warn') { const to = clamp(turn * 2 / (kind.burst.turn * this.lasts), -1, 1) * pressure; this.curl += clamp(to - this.curl, -dt * kind.curls, dt * kind.curls); }
     this.coil = lerp(this.coil, lunge ? this.curl : 0, ease(lunge ? 24 : 7));
     const wanted = lunge ? 0 : clamp(turn * kind.keen, -limit, limit) * pressure;
     const braking = attacking && (this.turnRate * wanted <= 0 || Math.abs(wanted) < Math.abs(this.turnRate));
@@ -423,6 +438,7 @@ export class Swimmer {
       jaws: this.jaws,
       curl: this.curl,
       coil: this.coil,
+      wound: this.wound,
       belly: this.belly,
       laden: this.laden,
       stage: this.now,
@@ -448,6 +464,7 @@ export class Swimmer {
     this.jaws = snap.jaws;
     this.curl = snap.curl;
     this.coil = snap.coil;
+    this.wound = snap.wound;
     this.belly = snap.belly;
     this.laden = snap.laden;
     this.left = snap.left;

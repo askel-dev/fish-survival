@@ -20,13 +20,13 @@ interface Profile {
   readonly tunnelVision: number;
   /** Random aim offset (radians) for the hunter. */
   readonly aimNoise: number;
-  /** Minimum preview-aim hold (seconds) before releasing a lunge. */
+  /** Shortest time (seconds) it winds up a lunge, however near the fish is. */
   readonly minAim: number;
   /** Foraging angle quantization in radians (0 = smooth analog steering). */
   readonly snapWay: number;
   /** Fish: minimum bubble fraction to spend a dash while hunter is recharging/spent/dazed. */
   readonly freeSprintBubble: number;
-  /** Hunter: extra lunge engagement distance bonus (pixels). */
+  /** Hunter: how much further off than usual it takes aim (pixels). From near it has less to wind up, and the fish less time to get out of the way. */
   readonly strikeRange: number;
   /** Hunter: blend between pure velocity lead and fish-destination intent prediction. */
   readonly intentWeight: number;
@@ -36,7 +36,7 @@ interface Profile {
   readonly avoidBeam: number;
   /** Hunter: how strongly to position between the fish and the gold fish. */
   readonly guardGold: number;
-  /** Hunter: patience before lunging at an empty fish with full bubbles. */
+  /** Hunter: patience before going for an empty fish with full bubbles. */
   readonly greedPatience: number;
   /** Hunter: probability of trying a preview-aim feint against a fish with spare bubbles. */
   readonly feintChance: number;
@@ -114,7 +114,7 @@ const PROFILES: Readonly<Record<BotLevel, Profile>> = {
     minAim: 0.14,
     snapWay: 0,
     freeSprintBubble: 0.40,
-    strikeRange: 20,
+    strikeRange: -18,
     intentWeight: 0.85,
     avoidBonk: true,
     avoidBeam: 1.25,
@@ -397,8 +397,8 @@ export class Bot {
         return steer(lead(ahead) + this.aimOffset);
       }
 
-      // If the fish turns away, or we're stuck aiming at a wall, cancel and save the bubble.
-      const maxAim = willBonk ? 0.35 : this.level === 1 ? 1.45 : this.level === 2 ? 1.2 : 0.95;
+      // If the fish gets away from all of its reach, or we're stuck aiming at a wall, cancel: a miss would leave it slow.
+      const maxAim = willBonk ? 0.35 : (h.kind.winds?.secs ?? 0) + (this.level === 1 ? 0.6 : this.level === 2 ? 0.35 : 0.2);
       if (this.aimed > maxAim || d > 175 || d < 30) return { ...still, cancel: true };
 
       if (willBonk) {
@@ -412,7 +412,7 @@ export class Bot {
 
     // Anticipate the sweeping beam before starting an aim or swimming into it.
     const incomingBeam = p.avoidBeam > 0 && beam !== null && beamSoon(beam, h, p.avoidBeam);
-    if (incomingBeam && beam !== null && !h.ready) {
+    if (incomingBeam && beam !== null && h.stage === 'spent') {
       return steer(clear(h, beam + Math.PI / 2, 40));
     }
 
@@ -423,13 +423,13 @@ export class Bot {
     const lowAir = f.bubbles <= 0.35;
     const eager = fat || lowAir;
 
-    // Gold guarding when recharging or when the fish is actively moving toward the gold fish.
+    // Gold guarding when slow after a miss or when the fish is actively moving toward the gold fish.
     const hasGold = gold !== null && shoals.has(gold) && h.fits(gold.x, gold.y);
     if (p.guardGold > 0 && hasGold && gold) {
       const fdGold = Math.hypot(gold.x - f.x, gold.y - f.y);
       const hdGold = Math.hypot(gold.x - h.x, gold.y - h.y);
       const approaching = (gold.x - f.x) * f.vx + (gold.y - f.y) * f.vy > 0;
-      if ((!h.ready && fdGold < 170 && d > 80) || (approaching && fdGold < 145 && d > 115 && !eager)) {
+      if ((h.stage === 'spent' && fdGold < 170 && d > 80) || (approaching && fdGold < 145 && d > 115 && !eager)) {
         // Hold position between fish and gold without getting close enough to scare gold off.
         const gAngle = Math.atan2(f.y - gold.y, f.x - gold.x);
         const standOff = Math.max(GOLD_SHIES + 14, Math.min(115, fdGold * 0.55));
@@ -445,7 +445,7 @@ export class Bot {
     const aim = lead(0.55);
     const maxDist = (f.speed < 25 ? 135 : 105) + p.strikeRange + (eager ? 16 * p.greedPatience : -6 * p.greedPatience);
     const maxTurn = 0.48 + (eager ? 0.1 * p.greedPatience : -0.04 * p.greedPatience);
-    const canAim = h.ready && h.stage === 'swim' && !incomingBeam && d < maxDist && Math.abs(turn(h.heading, aim)) < maxTurn;
+    const canAim = h.stage === 'swim' && !incomingBeam && d < maxDist && Math.abs(turn(h.heading, aim)) < maxTurn;
     if (canAim) {
       this.aimOffset = (this.rand() * 2 - 1) * p.aimNoise;
       // Consider a feint to bait out a dash when the fish is healthy with spare bubbles.
@@ -502,7 +502,8 @@ export class Bot {
     }
 
     const hd = Math.hypot(h.x - f.x, h.y - f.y);
-    const hunterThreat = h.ready && !h.wall && h.stage !== 'dazed';
+    // It can always lunge, but for a while after a miss and with its wits knocked out.
+    const hunterThreat = h.stage !== 'spent' && !h.wall;
     const danger = hunterThreat && hd < 110;
     const lateUrgent = p.clockAggression && (left < 12 || (target !== null && left < 22 && duel.eaten <= target));
 
@@ -554,7 +555,7 @@ export class Bot {
     const angle = Math.atan2(dy + Math.sin(meal.h) * ahead, dx + Math.cos(meal.h) * ahead);
     const reserve = p.reserveBubble && hunterThreat ? (this.level === 3 ? 0.55 : 0.5) : 0;
     const minBubble = Math.max(0.7, reserve);
-    const freeSprint = h.stage === 'dazed' || h.stage === 'spent' || !h.ready;
+    const freeSprint = !hunterThreat;
     const dash = d > (freeSprint ? 96 : 105) && (freeSprint ? f.bubbles > p.freeSprintBubble : f.bubbles > minBubble) && Math.abs(turn(f.heading, angle)) < .25;
     const steered = p.snapWay > 0 ? Math.round(angle / p.snapWay) * p.snapWay : angle;
     return steer(clear(f, steered, 30), dash);

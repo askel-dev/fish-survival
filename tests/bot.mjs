@@ -21,7 +21,7 @@ export async function testBot(load) {
     return events;
   };
   const attack = play('hunter');
-  for (const kind of ['warn', 'lunge', 'bitten', 'air']) assert.ok(attack.has(kind), kind);
+  for (const kind of ['warn', 'lunge', 'bitten']) assert.ok(attack.has(kind), kind);
   match.next();
   const swim = play('fish');
   assert.ok(swim.has('eat') && swim.has('settled'));
@@ -112,6 +112,7 @@ export async function testBot(load) {
       Object.assign(d.hunter, { x: 1150, y: 1200, heading: 0 });
       Object.assign(d.fish, { x: 1225, y: 1200, heading: Math.PI / 2 });
       d.tick(dt, idle, { x: 1, y: 0, fast: true });
+      d.hunter.wound = 1;
       for (let i = 0; i < 12; i++) d.tick(dt, idle, idle);
       assert.equal(d.hunter.stage, 'warn');
       d.lane = laneOf(d.hunter, d.fish.length, d.fish.girth);

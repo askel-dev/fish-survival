@@ -47,8 +47,8 @@ export type DuelEvent =
   | { kind: 'scrape'; who: 'fish' | 'hunter'; x: number; y: number; side: number }
   /** Its button did nothing, and now it does. */
   | { kind: 'air'; who: 'fish' | 'hunter'; x: number; y: number }
-  /** The jaws open, the lunge begins, the lunge ends without a bite. */
-  | { kind: 'warn' | 'lunge' | 'miss'; x: number; y: number }
+  /** The lunge it aims is wound up all the way, the jaws open, the lunge begins, the lunge ends without a bite. */
+  | { kind: 'wound' | 'warn' | 'lunge' | 'miss'; x: number; y: number }
   /** The lunge hits the shore or the glass. The wall in swimmer.ts records where. */
   | { kind: 'bonk'; x: number; y: number; glass: boolean }
   | { kind: 'twitch'; x: number; y: number }
@@ -170,7 +170,7 @@ export class Duel {
   }
 
   /**
-   * The light goes on, and the little fish with it. In its eyes it breaks the hammerhead's aim, which costs no bubble, and
+   * The light goes on, and the little fish with it. In its eyes it breaks the hammerhead's aim, and what it had wound up is lost, and
    * its button does nothing until it can see again. One let go of runs its course. Gives what is left of its steering.
    */
   private dazzle(dt: number, sweep: Sweep, hunter: Steering): Steering {
@@ -266,7 +266,7 @@ export class Duel {
     if (swam === 'burst') this.letGo();
     if (swam === 'burst' || swam === 'tired') this.happened.push({ kind: swam === 'burst' ? 'dash' : 'tired', who: 'fish', x: f.x, y: f.y });
     if (hunted === 'tired') this.happened.push({ kind: 'tired', who: 'hunter', x: h.x, y: h.y });
-    else if (hunted === 'twitch') this.happened.push({ kind: 'twitch', x: h.x, y: h.y });
+    else if (hunted === 'twitch' || hunted === 'wound') this.happened.push({ kind: hunted, x: h.x, y: h.y });
     else if (hunted) this.happened.push({ kind: hunted === 'done' ? 'miss' : hunted === 'burst' ? 'lunge' : 'warn', x: h.x, y: h.y });
     this.lane = h.stage === 'aim' || h.stage === 'warn' ? laneOf(h, f.length, f.girth) : null;
     this.drawn = this.lane && !f.whizzing ? pull(dt, this.lane, f) : 0;

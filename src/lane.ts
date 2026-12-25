@@ -6,13 +6,15 @@ import type { Swimmer } from './swimmer';
 
 /*
  * The lane follows the nose (`Swimmer.foresee`) and is as wide as the bite (hunt.ts).
- * While aiming, only its edges show. On release the water stirs a little beyond them.
+ * While aiming, only its edges show, and it grows as the lunge is wound up. On release the water stirs a little beyond them.
  */
 
 /** A straight piece of it: from (x, y) along `h`, `long`, and how far along the lane it begins. */
 interface Reach { x: number; y: number; h: number; long: number; from: number }
 export interface Lane {
   preview: boolean;
+  /** It is as long as it gets. */
+  full: boolean;
   /** From the nose on. One piece, unless a bank turns the lunge aside. */
   reaches: readonly Reach[];
   /** To the middle of its round end, and to either side. */
@@ -45,7 +47,7 @@ export function laneOf(s: Swimmer, prey: number, girth = 0): Lane {
     i = j;
   }
   if (!reaches.length) reaches.push({ ...path[0], h: s.heading, long: 0, from: 0 });
-  return { preview: s.stage === 'aim', reaches, long: from, wide: 2 + prey * .18 + s.length * .12 + girth, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1, wall: path.wall };
+  return { preview: s.stage === 'aim', full: s.wound === 1, reaches, long: from, wide: 2 + prey * .18 + s.length * .12 + girth, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1, wall: path.wall };
 }
 /** The place `along` the lane and `across` it, to the right or (below 0) the left. */
 export function placeIn({ reaches }: Lane, along: number, across = 0): { x: number; y: number } {
@@ -107,9 +109,9 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
   // It ends flat against a wall.
   const past = (x: number, y: number) => !!l.wall && (x - l.wall.x) * l.wall.nx + (y - l.wall.y) * l.wall.ny < 0;
   if (l.preview) {
-    // A broken line of still foam, with a dark rim so it shows over pale sand too.
+    // A broken line of still foam, with a dark rim so it shows over pale sand too. It closes once it won't grow any more.
     eachOf(l, 0, (x, y, along, _across, inside) => {
-      if (inside < 2.5 && !past(x, y) && (along >= l.long || along % DASH < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
+      if (inside < 2.5 && !past(x, y) && (l.full || along >= l.long || along % DASH < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
     });
     return;
   }
@@ -146,7 +148,7 @@ export class Shards {
   /** `lane` is what it was aiming along. Without one it gets no further than a stub. */
   add(s: Swimmer, prey: number, lane?: Lane | null): void {
     const c = Math.cos(s.heading), q = Math.sin(s.heading), nose = s.length * .5;
-    const stub = (): Lane => ({ preview: true, reaches: [{ x: s.x + c * nose, y: s.y + q * nose, h: s.heading, long: STUB, from: 0 }], long: STUB, wide: 2 + prey * .18 + s.length * .12, k: 0, age: 0, off: -1 });
+    const stub = (): Lane => ({ preview: true, full: false, reaches: [{ x: s.x + c * nose, y: s.y + q * nose, h: s.heading, long: STUB, from: 0 }], long: STUB, wide: 2 + prey * .18 + s.length * .12, k: 0, age: 0, off: -1 });
     this.broken.push({ lane: lane ?? stub(), age: 0, n: ++this.n });
   }
   tick(dt: number): void {

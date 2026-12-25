@@ -14,6 +14,7 @@ export async function testBonk(load) {
     d.shoals.schools.length = 0;
     put(d.fish, ...fish); put(d.hunter, x, y, h);
     d.tick(dt, idle, along(h, true));
+    d.hunter.wound = 1;
     const lane = laneOf(d.hunter, d.fish.length);
     for (let i = 0; i < secs / dt; i++) { d.tick(dt, idle, d.hunter.wall ? idle : along(h)); seen.push(...d.events); }
     return { d, h: d.hunter, seen, lane, kinds: seen.map(e => e.kind) };
@@ -79,15 +80,14 @@ export async function testBonk(load) {
     if (mashed.h.stage === 'dazed') assert.deepEqual([mashed.h.x, mashed.h.y, mashed.h.heading], [still.h.x, still.h.y, still.h.heading], 'it could be steered');
   }
   assert.ok(twitches >= 4 && twitches <= 12, `${twitches} twitches`);
-  // Its player has it back at once. Its bubble has been coming back all the while.
+  // Its player has it back at once.
   { const { d, h } = lunge(x1 - 90, 1110, 0, 1);
     let secs = 0;
     while (h.stage === 'dazed') { d.tick(dt, idle, idle); secs += dt; }
-    const { heading } = h, air = h.bubbles, from = [h.x, h.y];
-    assert.ok(Math.abs(air - DAZED / hammerhead.refill) < .03, `${air.toFixed(2)} of a bubble`);
+    const { heading } = h, from = [h.x, h.y];
     for (let i = 0; i < 30; i++) d.tick(dt, idle, along(heading + 1));
     assert.ok(h.heading > heading + .4 && Math.hypot(h.x - from[0], h.y - from[1]) > 8, 'slow to answer');
-    h.air = 1; d.tick(dt, idle, { ...idle, fast: true });
+    d.tick(dt, idle, { ...idle, fast: true });
     assert.equal(h.stage, 'aim', 'could not aim again'); }
 
   // The same lunge ends the same, to the last bit.
@@ -99,7 +99,8 @@ export async function testBonk(load) {
   // The turn ends meanwhile: it comes round by itself, and nothing of it is left in the next.
   { const m = new Match(), d = m.duel, h = d.hunter; d.shoals.schools.length = 0;
     put(d.fish, 1200, 1130); put(h, x1 - 90, 1110);
-    for (let i = 0; i < 60; i++) m.tick(dt, [idle, along(0, i < 1)]);
+    m.tick(dt, [idle, along(0, true)]); h.wound = 1;
+    for (let i = 1; i < 60; i++) m.tick(dt, [idle, along(0)]);
     assert.equal(h.stage, 'dazed');
     d.elapsed = TURN; m.tick(dt, [idle, idle]);
     assert.equal(d.over, 'dusk');

@@ -31,7 +31,7 @@ import { strength } from './touch';
 
 export type Side = 'fish' | 'hunter';
 export type { Holder };
-/** `air`: its bubbles, with parts of one, out of `most`. `half`: half its width, if it is rounder than its length says. `lost`: nobody steers it just now. */
+/** `air`: its bubbles, with parts of one, out of `most`. One that needs none has 0 of those, and `air` says whether it can do something. `half`: half its width, if it is rounder than its length says. `lost`: nobody steers it just now. */
 export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number; half?: number; lost?: boolean }
 /** `pull`: how far the trigger they aim with is on its way to going off, 0 to 1. `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
 export interface Now { fish: Body; hunter: Body; aiming?: Holder; pull?: number; sighted: boolean; jaws: number; left: number; eaten: number; loose?: number }
@@ -63,10 +63,10 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* ------------------------------------------------------------------ in the water */
 
-const RIM = lit(P.foam[2]), FILL = lit(P.sea[2]), EDGE = lit(LINE), LOW = lit(ink('#8fa6dc'));
+const RIM = lit(P.foam[2]), EDGE = lit(LINE), LOW = lit(ink('#8fa6dc'));
 /** The fish's dashes: strokes behind its tail, bent the way it goes. How far off the first is and how far apart they are, with water between so that they are no part of its body, how round, how far the first reaches to either side, and how much less each one after it. Nothing round and pale, which the hammerhead's eyes are. */
 const STROKE = { off: 8, apart: 7, round: 5, half: 4.4, less: .45 } as const;
-/** What an animal has left, in its wake, in its player's colour: the hunter's one bubble, or a stroke for each of the fish's dashes. */
+/** What the fish has left, in its wake, in its player's colour: a stroke for each of its dashes. */
 class Wake {
   private at: { x: number; y: number; full: boolean; burst: number }[] = [];
   private rested = 0;
@@ -80,7 +80,7 @@ class Wake {
     if (fresh) this.at = Array.from({ length: n }, () => ({ x: b.x, y: b.y, full: true, burst: 0 }));
     this.shaken = Math.max(0, this.shaken - dt);
     this.rested = has < n || this.shaken ? 0 : this.rested + dt;
-    const away = n === 1 ? b.length * .85 : STROKE.off + b.length * .52;
+    const away = STROKE.off + b.length * .52;
     this.at.forEach((o, i) => {
       const a = b.heading + Math.PI, far = away + i * STROKE.apart, near = fresh ? 1 : 1 - Math.exp(-dt * (13 - i * 1.5)), full = has >= i + 1;
       o.x = lerp(o.x, b.x + Math.cos(a) * far, near); o.y = lerp(o.y, b.y + Math.sin(a) * far, near);
@@ -88,41 +88,16 @@ class Wake {
       o.full = full;
     });
   }
-  draw(sea: Sea, b: Body, page: Page): void {
-    const hunter = b.most === 1;
-    const shrink = hunter ? 1 : clamp((1.4 - this.rested) / .3), off = this.shaken && !still.matches ? Math.sin(this.shaken * 55) * 2 : 0;
+  draw(sea: Sea, b: Body): void {
+    const shrink = clamp((1.4 - this.rested) / .3), off = this.shaken && !still.matches ? Math.sin(this.shaken * 55) * 2 : 0;
     if (!shrink) return;
     this.at.forEach(({ x, y, burst }, i) => {
-      const r = 6, air = clamp(b.air - i), ready = air === 1;
-      if (!hunter) {
-        // Each is bent towards the one before it, so that they follow the fish round a turn.
-        const to = i ? this.at[i - 1] : b, a = Math.atan2(to.y - y, to.x - x), gone = burst > 0 ? 1 - burst / .28 : 0, half = STROKE.half - i * STROKE.less;
-        if (burst > 0) stroke(sea, x - Math.cos(a) * gone * 9, y - Math.sin(a) * gone * 9, a, half + gone * 3, this.rim);
-        else stroke(sea, x + off, y, a, half * shrink, ready ? this.rim : this.shaken ? RIM : LOW, ready ? 1 : air);
-        return;
-      }
-      // The tail can leave the view, even on the first frame. Keep the one charge in sight.
-      const [px, py] = page.at(x, y), pad = 10 * page.scale;
-      x += (clamp(px, pad, page.w - pad) - px) / page.scale;
-      y += (clamp(py, pad, page.h - pad) - py) / page.scale;
-      if (burst > 0) ring(sea, x, y, r + 1 + (1 - burst / .28) * 5, 1, this.rim);
-      if (!ready) {
-        // Fill from below. Only a usable charge has a bright, solid rim and a glint.
-        for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
-          if (j * j + k * k <= r * r) sea.over(x + k + off, y + j, j >= r - air * 2 * r && j * j + k * k < (r - 1) ** 2 ? LOW : EDGE);
-        }
-        ring(sea, x + off, y, r, 6, this.shaken ? RIM : LOW);
-        return;
-      }
-      bubble(sea, x + off, y, r, this.rim);
+      const air = clamp(b.air - i), ready = air === 1;
+      // Each is bent towards the one before it, so that they follow the fish round a turn.
+      const to = i ? this.at[i - 1] : b, a = Math.atan2(to.y - y, to.x - x), gone = burst > 0 ? 1 - burst / .28 : 0, half = STROKE.half - i * STROKE.less;
+      if (burst > 0) stroke(sea, x - Math.cos(a) * gone * 9, y - Math.sin(a) * gone * 9, a, half + gone * 3, this.rim);
+      else stroke(sea, x + off, y, a, half * shrink, ready ? this.rim : this.shaken ? RIM : LOW, ready ? 1 : air);
     });
-  }
-}
-function bubble(sea: Sea, x: number, y: number, r: number, rim: Color): void {
-  const out = Math.ceil(r) + 1;
-  for (let j = -out; j <= out; j++) for (let k = -out; k <= out; k++) {
-    const d = Math.hypot(k, j);
-    if (d <= r + 1.3) sea.over(x + k, y + j, d > r + .3 ? EDGE : r >= 3 && j === -1 && (k === -1 || k === -2) ? RIM : d > r * .7 ? rim : FILL);
   }
 }
 /** A stroke across the way `a`, bent forward, reaching `half` to either side. As far as it is `full` it stands out, from the middle out, and the rest of it is a faint line. */
@@ -190,7 +165,7 @@ export type Pick = 'back' | 'on' | 'sound' | 'feel';
 type Rolling = { x: number; y: number; born: number; c: Color; fast: number; reach: number; thick: number };
 
 export class RoundUi {
-  private readonly wakes = { fish: new Wake(), hunter: new Wake() };
+  private readonly wake = new Wake();
   private seats: Seat[] = [];
   private phase: 'none' | 'meet' | 'play' | 'over' = 'none';
   /** The room the news was made to fit, in art pixels. */
@@ -367,7 +342,7 @@ export class RoundUi {
       if (holder.kind === 'bot') { s.met = true; s.token.classList.add('ready'); }
       if (swapped) s.from = { x: NaN, y: NaN };
       this.field.append(s.token, s.ring);
-      this.wakes[side].rim = lit(MINE[holder.n]);
+      if (side === 'fish') this.wake.rim = lit(MINE[holder.n]);
       return s;
     });
   }
@@ -400,7 +375,8 @@ export class RoundUi {
   go(): void {
     this.phase = 'play';
     this.root.classList.add('calm');
-    for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('moved'); this.wakes[s.side].wake(); }
+    for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('moved'); }
+    this.wake.wake();
   }
 
   /** Straight into the middle of a turn, with nothing still on its way. */
@@ -462,7 +438,7 @@ export class RoundUi {
     this.pop.animate({ translate: ['0 0', `0 ${still.matches ? 0 : -12 * this.page.u}px`] }, { duration, easing: 'steps(12)', fill: 'forwards' });
     this.pop.animate({ opacity: [1, 1, 0], offset: [0, .75, 1] }, { duration, fill: 'forwards' });
   }
-  tired(side: Side): void { this.wakes[side].shake(); }
+  tired(side: Side): void { if (side === 'fish') this.wake.shake(); }
 
   private ripple(x: number, y: number, c: Color, fast: number, reach: number, thick = 1): void { if (!still.matches) this.rings.push({ x, y, born: this.t, c, fast, reach, thick }); }
 
@@ -649,7 +625,7 @@ export class RoundUi {
     for (const l of this.later.filter(l => l.at <= t)) { this.later.splice(this.later.indexOf(l), 1); l.do(); }
     if (!this.jawCanvas.hidden) this.jaw.tick(dt);
     this.rivalry.tick(dt);
-    for (const side of ['fish', 'hunter'] as const) this.wakes[side].tick(dt, now[side]);
+    this.wake.tick(dt, now.fish);
     this.rings = this.rings.filter(r => (t - r.born) * r.fast < r.reach);
     // What was eaten swims into the number, and only then does it count there.
     for (const s of this.streaks.filter(s => t - s.born > .55)) {
@@ -827,7 +803,7 @@ export class RoundUi {
       }
     }
     if (this.phase !== 'play' && this.phase !== 'meet') return;
-    if (this.phase === 'play') { this.wakes.fish.draw(sea, now.fish, this.page); this.wakes.hunter.draw(sea, now.hunter, this.page); }
+    if (this.phase === 'play') this.wake.draw(sea, now.fish);
     drawJaws(sea, now.hunter, now.jaws, now.jaws > .9 && !still.matches ? Math.sin(t * 60) * .04 : 0);
     if (this.snap > 0) { const b = now.hunter, d = b.length * .5 + 10; ring(sea, b.x + Math.cos(b.heading) * d, b.y + Math.sin(b.heading) * d, 4 + (.3 - this.snap) * 30, 5, RIM); }
   }

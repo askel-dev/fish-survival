@@ -82,7 +82,7 @@ export async function testPicture() {
       const ui = new RoundUi(document.body), seen = [], faces = [];
       ui.fit({ at: (x, y) => [x * 2, y * 2], scale: 2, u: 2, w: 960, h: 540 });
       const fish = { x: 300, y: 120, heading: 0, length: 22, air: 4, most: 4 };
-      const hunter = { x: 45, y: 225, heading: 0, length: 58, air: 1, most: 1 };
+      const hunter = { x: 45, y: 225, heading: 0, length: 58, air: 1, most: 0 };
       const now = { fish, hunter, sighted: true, jaws: 0, left: 60, eaten: 0 };
       for (const [kind, brand] of [['left', 'xbox'], ['right', 'xbox'], ['pad', 'xbox'], ['pad', 'playstation'], ['pad', 'nintendo']]) {
         const aiming = { n: 1, kind, brand };

@@ -175,7 +175,7 @@ export async function testSeats(load) {
           const [fast, cancel] = squeeze(value, h.stage === 'aim', buttons, h.stage === 'swim' && h.ready);
           if (cancel) h.cancelAim();
           const act = h.tick(1 / 60, { x: 0, y: 0, fast });
-          if (act) acts.push(act);
+          if (act && act !== 'wound') acts.push(act);
         }
       };
       const fresh = () => { squeeze(0, false); h = shark(); acts = []; };
@@ -188,12 +188,12 @@ export async function testSeats(load) {
       // Eased back, not let go: it aims again, and goes off again.
       acts = []; hold(.4, .1); assert.deepEqual([h.stage, acts], ['aim', []], 'easing back did not make it ready again');
       hold(.9, 1 / 60); assert.deepEqual(acts, ['warn']);
-      // Eased back while it is busy, it waits without complaint, and aims as soon as there is a bubble.
-      hold(.4, .1); until(.4, () => h.stage === 'aim'); assert.deepEqual(acts, ['warn', 'burst', 'done'], 'waiting for a bubble complained, or lunged by itself');
+      // Eased back while it is busy, it waits without complaint, and aims as soon as it can.
+      hold(.4, .1); until(.4, () => h.stage === 'aim'); assert.deepEqual(acts, ['warn', 'burst', 'done'], 'waiting complained, or lunged by itself');
       hold(0, .1); assert.equal(h.stage, 'swim');
-      // Pressed with no bubble it says so once, and then waits as well.
-      fresh(); hold(1, .1); until(0, () => h.stage === 'swim'); acts = []; hold(.4, .5); assert.deepEqual(acts, ['tired']);
-      until(.4, () => h.stage === 'aim'); assert.deepEqual(acts, ['tired']);
+      // Pressed while it is slow after a lunge it waits as well.
+      fresh(); hold(1, .1); until(0, () => h.stage === 'spent'); acts = []; hold(.4, .5); assert.deepEqual([h.stage, acts], ['spent', []]);
+      until(.4, () => h.stage === 'aim'); assert.deepEqual(acts, []);
       // Straight to the stop is one lunge.
       fresh(); hold(1, .1); assert.deepEqual(acts, ['warn']);
       // Cancelled, it has to be let go.

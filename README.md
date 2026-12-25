@@ -30,13 +30,13 @@ Then the jaws open on one of seven spots round the island, from the wreck to the
 
 M turns the sound off and on. If a controller comes loose, the game waits until you plug it in or pick up something else.
 
-As the hammerhead, the right trigger works like a gun’s: a light pull shows where you’d lunge, and squeezing past the edge does it. Ease back to aim again, or let go to cancel. What you feel depends on the controller and browser: plain rumble on most, the triggers too on an Xbox controller, and on a DualSense in Chrome or Edge a waveform in each grip and a trigger that pushes back. The fish’s trigger gets stiffer with every bubble you spend. The hammerhead’s has a wall that snaps as you break through it. For that, click the shaking controller on the joining screen once and pick yours; the browser remembers it. Its light then has your colour, and beats red with the fish’s heart. To turn what you feel down or off, pause and press Y / △.
+As the hammerhead, the right trigger works like a gun’s: a light pull winds up a lunge and shows how far it would go, and squeezing past the edge does it. Ease back to aim again, or let go to cancel. What you feel depends on the controller and browser: plain rumble on most, the triggers too on an Xbox controller, and on a DualSense in Chrome or Edge a waveform in each grip and a trigger that pushes back. The fish’s trigger gets stiffer with every bubble you spend. The hammerhead shakes harder the further you wind it up, and its trigger has a wall that snaps as you break through it. For that, click the shaking controller on the joining screen once and pick yours; the browser remembers it. Its light then has your colour, and beats red with the fish’s heart. To turn what you feel down or off, pause and press Y / △.
 
 Catch five ordinary fish in one spot and the schools scatter and avoid it for the rest of the turn. The hammerhead can swim and lunge right over the coral.
 
 One gold fish at a time swims in, worth five. It is slow to swallow: a dash lets go of it, and a bite knocks it loose. It shies from the hammerhead, who can chase it off or lie in wait by it.
 
-With a button or key, hold to aim and release to attack. As the jaws open, push to either side to curl the lunge that way. It is fixed once it goes. Press Back, the left trigger or the left bumper while aiming to cancel and keep your bubble. Both players can see the outline. When the ripples start, dash sideways to escape the pull.
+With a button or key, hold to aim and release to attack. The longer you hold, for up to a second, the further the lunge goes, and the outline shows how far. A miss leaves you slow for a while. As the jaws open, push to either side to curl the lunge that way. It is fixed once it goes. Press Back, the left trigger or the left bumper while aiming to cancel, or to bluff. Both players can see the outline. When the ripples start, dash sideways to escape the pull.
 
 ## Alone
 
