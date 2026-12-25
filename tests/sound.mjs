@@ -258,6 +258,17 @@ export async function testSound(load) {
     s.announce('Jackpot!');
     assert.notEqual(c.sources.at(-1), spoken);
     next();
+    // He starts on the wrong spot and is cut off in it. The right one is called over nothing.
+    s.call('Lagoon of Doom!', true);
+    const fooled = c.sources.at(-1);
+    c.pass(.1); s.falter();
+    assert.ok(fooled.stopped <= c.currentTime + .04, 'he finishes the wrong name');
+    s.call('Lights Out!');
+    const called = c.sources.at(-1);
+    assert.ok(called !== fooled && called.started > c.currentTime, 'he does not call the right one');
+    c.pass(.2); s.call('Rock Bottom!');
+    assert.ok(called.stopped <= c.currentTime + .04 && c.sources.at(-1) !== called, 'he calls two at once');
+    next();
     assert.equal(c.nodes.filter(n => n.normalize === false).length, 1, 'built a second room');
     assert.equal(c.joined(), withRoom, 'left a callout connected');
     assert.equal(spoken.to.size, 0);
@@ -339,6 +350,30 @@ export async function testSound(load) {
     s.muted = false; await wait(0);
     assert.equal(c.state, 'running');
     assert.ok(!new Sound().muted, 'forgot that it was unmuted');
+
+    // The rings climb in pitch, using one cached note. Muting also covers the reveal.
+    next();
+    const beforeLap = c.sources.length;
+    for (let left = 10; left > 0; left--) { s.chase('hop', -.4, left); c.pass(.18); }
+    const lapNotes = c.sources.slice(beforeLap);
+    assert.equal(lapNotes.length, 10);
+    for (const [i, note] of lapNotes.entries()) {
+      assert.equal(note.buffer, lapNotes[0].buffer);
+      if (i) assert.ok(note.playbackRate.value > lapNotes[i - 1].playbackRate.value);
+    }
+    for (const cue of ['off', 'lurk', 'bolt', 'land', 'sink', 'creak', 'bell', 'school', 'roll']) s.chase(cue, .6);
+    const lap = c.sources.slice(beforeLap);
+    assert.equal(new Set(lap.map(v => v.buffer)).size, 10);
+    for (const sound of lap) {
+      const samples = sound.buffer.getChannelData(0);
+      assert.ok(samples.every(Number.isFinite) && samples.some(v => Math.abs(v) > .1));
+      assert.ok(sound.stopped - sound.started < 1);
+    }
+    s.muted = true;
+    const mutedCount = c.sources.length;
+    s.chase('land', 0);
+    assert.equal(c.sources.length, mutedCount);
+    s.muted = false;
 
     assert.ok(Math.abs(biteRate(22) / biteRate(56) - 1.75) < .03, 'big and small mouths sound too much alike');
   } finally {

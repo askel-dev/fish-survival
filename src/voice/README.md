@@ -106,3 +106,17 @@ Many of the lines above are said here too. These are only said here.
 | Plot twist! | plot-twist.mp3 |
 | Bring it! | bring-it.mp3 |
 | Bye-bye. | bye-bye.mp3 |
+
+## Destinations
+
+Called as the two dive before a match. When the fish only pretends to stop, he is cut off in the middle of a word. The words for each spot, and where they are cut, are in `src/spots.ts`: a new take needs a new `half`.
+
+| Line | File |
+| --- | --- |
+| Home Sweet Home! | home-sweet-home.mp3 |
+| Shipwrecked! | shipwrecked.mp3 |
+| Tree’s Company! | trees-company.mp3 |
+| Lights Out! | lights-out.mp3 |
+| Coral Quarrel! | coral-quarrel.mp3 |
+| Lagoon of Doom! | lagoon-of-doom.mp3 |
+| Rock Bottom! | rock-bottom.mp3 |
