@@ -139,7 +139,7 @@ export const TAKES: Readonly<Record<Heard, readonly Take[]>> = {
 export type Tune = 'join' | 'first' | 'second' | 'third' | 'last' | 'result';
 /** The music: one for joining, three that take turns for a first turn, one for the turn that decides and one for the result. They loop as they are. */
 export const TUNES: Readonly<Record<Tune, string>> = {
-  join: 'music-starfishario.ogg', first: 'music-stage-1.ogg', second: 'music-underwater-arena.ogg', third: 'music-stage-2.ogg', last: 'music-boss-fight.ogg', result: 'music-riverside-ride.ogg',
+  join: 'music-menu-title-6-sporty.ogg', first: 'music-stage-1.ogg', second: 'music-underwater-arena.ogg', third: 'music-stage-2.ogg', last: 'music-boss-fight.ogg', result: 'music-riverside-ride.ogg',
 };
 /** What the opening film sounds like, from tools/sounds/film.mjs: music and noises in one, since both are cut to the picture. */
 export const SCORE = 'music-film.mp3';

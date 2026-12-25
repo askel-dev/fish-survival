@@ -6,6 +6,7 @@ import { Sound } from '../src/sound';
  */
 const FROM: Readonly<Record<string, string>> = {
   'stage-1': 'Juhani Junkala, CC0', 'stage-2': 'Juhani Junkala, CC0', 'boss-fight': 'Juhani Junkala, CC0', 'stage-select': 'Juhani Junkala, CC0',
+  'menu-title-6-sporty': 'Juhani Junkala, CC0', 'retro-sports-stage-3': 'Juhani Junkala, CC0', 'level-1': 'Juhani Junkala, CC0', 'title-screen': 'Juhani Junkala, CC0',
   'riverside-ride': 'Matthew Pablo, CC BY 3.0', 'underwater-arena': 'jdee, CC BY 3.0',
   'starfishario': 'iamoneabe, CC0', 'two-left-socks': 'congusbongus, CC0', 'underwater-theme': 'Cleyton Kauffman, CC0',
   'summer-resort': 'Wolfgang_, CC BY 3.0', 'blueberries': 'Viktor Kraus, CC BY 3.0', 'curious-critters': 'Matthew Pablo, CC BY 3.0',
