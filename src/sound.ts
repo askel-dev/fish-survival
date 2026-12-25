@@ -1,4 +1,6 @@
+import { chaseBuffer, type ChaseSound } from './chase-sound';
 import { clamp, lerp } from './grid';
+import { SPOTS } from './spots';
 
 /*
  * Everything there is to hear, from public/sounds: recordings, and Nibblet's sounds, which tools/sounds/nibblet.mjs plays on
@@ -167,6 +169,8 @@ export const LOSES = .075;
 const SPRINGS = { reef: .59, glass: .89 }, SINGS = .45;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
+const CHASE_LEVEL = { roll: .23, creak: .37, school: .32, bell: .32, off: .31, hop: .29, lurk: .24, bolt: .33, land: .82, sink: .43 };
+const CHASE_NOTES = [0, 9, 7, 4, 2, 0, -3, -5, -8, -10, -12];
 const LEVEL: Readonly<Record<Heard, number>> = {
   sea: .042, eat: .42, gulp: .52, spit: .48, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4, tick: .34, drum: .62, hit: 1, lost: .4, pop: .8, whizz: .8, pfft: .7, burp: .42, bonk: 1, splat: 1, boing: .62, dizzy: .2, dazzled: .24,
 };
@@ -181,7 +185,10 @@ interface How { pan?: number; rate?: number; loud?: number; after?: number; most
 const KEY = 'fish-survival-muted';
 /** Works wherever the game is put, also in a folder of a site. */
 // Optional dry takes, e.g. src/voice/just-missed-it.mp3. Missing lines stay text-only.
+const voiceFile = (line: string) => './voice/' + line.toLowerCase().replaceAll('’', '').replace(/[^a-z]+/g, '-').replace(/-$/, '') + '.mp3';
 const lines = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' });
+/** What he calls before a match. */
+const CALLS = SPOTS.map(s => voiceFile(s.call)).filter(file => file in lines);
 const HOME = `${import.meta.env?.BASE_URL ?? './'}sounds/`;
 /** A sound that waited longer than this for the browser to allow it is old news. */
 const FRESH = .4;
@@ -418,6 +425,48 @@ export class Sound {
     this.play('dusk', { front: true, after: out ? HUSH : 0 });
   }
 
+  private lapBus!: GainNode;
+  private onChart = false;
+  /** Keep the match track loading behind the roll. Cut the surf and music until the splash. */
+  chart(on: boolean): void {
+    this.onChart = on;
+    const c = this.ctx;
+    if (c) this.attempt(() => {
+      this.dip.gain.cancelScheduledValues(c.currentTime);
+      this.dip.gain.setTargetAtTime(on ? 0 : 1, c.currentTime, on ? .04 : .28);
+      this.tide(c, .05);
+    });
+  }
+
+  cutLap(): void {
+    const c = this.ctx;
+    if (c) this.attempt(() => {
+      const g = this.lapBus.gain;
+      g.cancelScheduledValues(c.currentTime);
+      g.setTargetAtTime(0, c.currentTime, .005);
+    });
+  }
+  private readonly lap = new Map<ChaseSound, Clip>();
+  /** Each pass moves up one pentatonic step. Start lower on longer laps so the last note always leads into the same chord. */
+  chase(what: ChaseSound, pan: number, left = 0): void {
+    const c = this.ctx;
+    if (!c || !this.heard) return;
+    this.attempt(() => {
+      if (what === 'land' || what === 'off') {
+        this.lapBus.gain.cancelScheduledValues(c.currentTime);
+        this.lapBus.gain.setValueAtTime(1, c.currentTime);
+      }
+      let clip = this.lap.get(what);
+      if (!clip) {
+        clip = trimmed(chaseBuffer(c, what));
+        this.lap.set(what, clip);
+      }
+      const rate = what === 'hop' ? 2 ** ((CHASE_NOTES[left] ?? -12) / 12) : 1;
+      const build = what === 'roll' ? .45 + .65 * left : 1;
+      this.startClip(c, clip, CHASE_LEVEL[what] * build, { pan: pan * .65, rate }, this.lapBus);
+    });
+  }
+
   /** The clock of the last seconds, louder the later it is (`k`, 0 to 1), and light between two seconds. The growl still drowns it. */
   tick(k = 1, whole = true): void { this.play('tick', { loud: lerp(.6, 1, k) * (whole ? 1 : .75) }); }
   /** The drum under it. */
@@ -496,8 +545,8 @@ export class Sound {
       if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, what as Heard));
       else if (what === 'sea') this.attempt(() => this.flood(c));
     }
-    // Give the title and film priority. A turn always opens with a few quiet seconds.
-    if (c && this.tune && this.tune !== 'join' && this.tune !== 'result') for (const file of Object.keys(lines)) {
+    // Give the title and film priority. A turn always opens with a few quiet seconds. Where they play is called before the first.
+    if (c && this.tune) for (const file of this.tune === 'join' || this.tune === 'result' ? CALLS : Object.keys(lines)) {
       if (!this.bytes.has(file)) this.bytes.set(file, this.fetch(file));
       if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, 'voice'));
     }
@@ -627,13 +676,19 @@ export class Sound {
     return !!this.spoken && !!this.ctx && this.spoken.end > this.ctx.currentTime;
   }
 
-  announce(line: string): void {
-    const key = line.toLowerCase().replaceAll('’', '').replace(/[^a-z]+/g, '-').replace(/-$/, '');
-    const clip = this.clips.get(`./voice/${key}.mp3`);
+  /** He calls a spot, over whatever he was still saying. `soon`: at once, rather than after the splash. */
+  call(line: string, soon = false): void { this.falter(); this.announce(line, soon ? 0 : .14); }
+  /** He stops in the middle of a word. */
+  falter(): void { if (this.speaking) this.attempt(() => { this.stop(this.spoken!, .03); this.spoken = null; }); }
+
+  snap(pan: number): void { this.play('jaw', { pan, loud: .7 }); }
+
+  announce(line: string, after = .14): void {
+    const clip = this.clips.get(voiceFile(line));
     const c = this.ctx;
     if (!clip || !c || !this.heard) return;
     this.attempt(() => {
-      this.spoken = this.startClip(c, clip, .78, { after: .14 }, this.announcerBus(c));
+      this.spoken = this.startClip(c, clip, .78, { after }, this.announcerBus(c));
     });
   }
 
@@ -723,7 +778,7 @@ export class Sound {
   /** Quieter and duller at night, and further off the closer danger is. */
   private tide(c: BaseAudioContext, over: number): void {
     const { night, danger } = this;
-    this.wash.gain.setTargetAtTime(lerp(1, .55, night) * lerp(1, .25, danger), c.currentTime, over);
+    this.wash.gain.setTargetAtTime(this.onChart ? 0 : lerp(1, .55, night) * lerp(1, .25, danger), c.currentTime, over);
     this.veil.frequency.setTargetAtTime(lerp(3200, 1400, night) * lerp(1, .6, danger), c.currentTime, over);
     this.was = { night, danger, at: c.currentTime };
   }
@@ -733,7 +788,8 @@ export class Sound {
     const low = (f: number) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = .5; return b; };
     this.effects = gain(1); this.front = gain(1); this.hush = gain(1); this.master = gain(1); this.wash = gain(0);
     this.veil = low(3200); this.muffle = low(12000);
-    this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(1);
+    this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(this.onChart ? 0 : 1);
+    this.lapBus = gain(1); this.lapBus.connect(this.effects);
     const water = low(9000), limiter = c.createDynamicsCompressor(), back = gain(LIFT), ceiling = c.createWaveShaper();
     // It only works when several sounds meet.
     limiter.threshold.value = -LIMIT; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = .002; limiter.release.value = .12;

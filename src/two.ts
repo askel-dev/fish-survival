@@ -4,7 +4,7 @@ import { GRIPS, LIGHTS, SLACK, airGrip, chargeGrip } from './dualsense';
 import { Balloon } from './balloon-art';
 import { Bot } from './bot';
 import { bubbles } from './bubbles';
-import { Chart, viewOf } from './chart';
+import { Chart, viewOf, type Cue } from './chart';
 import { drawHammerhead, hammerheadGlows, lies } from './cast';
 import { Dazed, thud } from './dazed';
 import { Match, TURN, type DuelEvent, type Ending, type Who } from './duel';
@@ -13,6 +13,7 @@ import { Gaze } from './gaze';
 import { FINAL, hurryAt } from './countdown';
 import { clamp, lerp } from './grid';
 import { warmTerrain } from './ground';
+import { ink } from './kit';
 import { Tear, laneGlows, ripples } from './lane';
 import { Lens, glitter } from './lens';
 import { envAt } from './light';
@@ -143,7 +144,7 @@ function resize(): void {
     const box = island(), s = Math.max(innerWidth / box.w, innerHeight / box.h);
     view = screen.fit(box.w, box.h, 1 / s, 1);
     corner = { x: box.x, y: box.y };
-    chart.fit(everywhere(), { ...corner, s }, { x, y, s: scale / dpr });
+    chart.fit(SPOTS, everywhere(), { ...corner, s }, { x, y, s: scale / dpr }, u);
   }
   if (!joining) return;
   backdrop.fit(innerWidth / u, innerHeight / u);
@@ -212,6 +213,7 @@ function begin(): void {
     const { kind, brand } = all.find(s => s.id === seat)!;
     return { n, seat, kind, brand };
   };
+  chart.defenders.clear();
   hands = [hold(1), hold(2)];
   choose();
   match = new Match(hands[0].seat === start.fish ? 0 : 1, 31, arena);
@@ -224,9 +226,12 @@ function find(): void {
   seats.still();
   go('chart');
   resize();
+  sound.chart(true);
   chart.open(SPOTS.indexOf(spot));
   lens.rise(chart.dives, calmer.matches);
 }
+/** What of the chase is felt, and how hard. */
+const HUNTED: Readonly<Record<Exclude<Cue['what'], 'cut' | 'roll'>, readonly [Feel, number]>> = { off: ['dash', .7], hop: ['clock', 1], lurk: ['heart', 1], bolt: ['dash', .8], land: ['ready', 1], sink: ['bump', .7], dive: ['dash', 1] };
 /** It goes down there, and what is on the page then is where the first turn opens. */
 function seek(dt: number): void {
   if (!busy) {
@@ -234,12 +239,25 @@ function seek(dt: number): void {
     chart.tick(dt);
     if (!chart.diving) lens.roam(dt, calmer.matches);
   }
-  for (const { what, k, pan } of chart.cues.splice(0)) {
+  for (const { what, k, pan, left } of chart.cues.splice(0)) {
+    if (what === 'roll') { sound.chase('roll', 0, k); continue; }
+    if (what === 'cut') { sound.cutLap(); continue; }
+    if (what === 'land') {
+      if (chart.finish === 'catch') sound.snap(pan);
+      if (spot.id === 'wreck') sound.chase('creak', pan);
+      if (spot.id === 'light') sound.chase('bell', pan);
+      if (spot.id === 'lagoon') sound.chase('school', pan);
+      sound.call(spot.call);
+    }
+    // He falls for it too, until the fish is off again.
+    if (what === 'lurk' && chart.decoy) sound.call(chart.decoy.call, true);
+    if (what === 'bolt') sound.falter();
     if (what === 'dive') lens.dive(!!spot.sweep, calmer.matches);
-    if (what === 'hop') sound.tick(k, false); else if (what === 'land') sound.ready(); else sound.dash(90, pan);
-    for (const h of hands) seats.feel(h.seat, what === 'hop' ? 'clock' : what === 'land' ? 'ready' : 'dash', what === 'hop' ? lerp(.3, .8, k) : 1, pan * .8);
+    else sound.chase(what, pan, left);
+    const [felt, hard] = HUNTED[what];
+    for (const h of hands) seats.feel(h.seat, felt, what === 'hop' ? lerp(.3, .8, k) : hard, pan * .8);
   }
-  if (chart.over) { chart.close(); go('meet'); resize(); open(false); draw(); return; }
+  if (chart.over) { sound.chart(false); chart.close(); go('meet'); resize(); open(false); draw(); return; }
   // Who lives there shows only once it is settled where that is.
   if (chart.diving) { match!.duel.drift(dt, STILL, STILL); stir(dt); ui.tick(0, nowOf()); draw(); return; }
   document.documentElement.classList.remove('night');
@@ -295,6 +313,7 @@ function on(): void {
   if (m.done) {
     ended!.left = remains();
     go('result');
+    if (typeof m.winner === 'number') chart.defenders.set(spot.id, ink(COLOURS[hands[m.winner].n]));
     ui.result(m.counts, m.wins, hands, m.run);
     return;
   }
