@@ -443,6 +443,7 @@ function tell(e: DuelEvent): void {
   // It crunches as it is caught, and is felt and counted once it is down.
   if (e.kind === 'mouthful') { sound.eat(e.size, duel.fish.length, pan); feel('fish', 'eat', 1, ahead(duel.fish), 1); return; }
   if (e.kind === 'gulp') { balloon.glad(); sound.gulp(duel.fish.length, pan); feel('fish', 'meal', 1, ahead(duel.fish)); ui.eat(e.x, e.y, duel.eaten, e.n); return; }
+  if (e.kind === 'dazzled') return;
   if (e.kind === 'twitch') { feel('hunter', 'tired'); sound.tired(pan); return; }
   if (e.kind === 'spit') { sound.spit(duel.fish.length, pan); return; }
   if (e.kind === 'snap') { feel('hunter', 'strike'); sound.eat(duel.fish.length, duel.hunter.length, pan); return; }

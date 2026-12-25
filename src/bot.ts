@@ -3,10 +3,13 @@ import { clamp } from './grid';
 import { covers } from './lane';
 import type { Steering } from './player';
 import type { Fish } from './shoal';
+import { lightAt } from './sweep';
 import type { Swimmer } from './swimmer';
 
 /** Seconds between looks at the reef. Hold the stick and button between decisions. */
 const REACT = { hunter: .14, fish: .4 };
+/** Pixels further the fish goes for a meal in the lighthouse's light. */
+const GLITTERS = 60;
 type Input = Steering & { cancel?: boolean };
 const still: Input = { x: 0, y: 0, fast: false };
 const steer = (angle: number, fast = false, push = 1): Input => ({ x: Math.cos(angle) * push, y: Math.sin(angle) * push, fast });
@@ -45,7 +48,7 @@ export class Bot {
     return this.input;
   }
 
-  private hunt({ fish: f, hunter: h, lane }: Duel): Input {
+  private hunt({ fish: f, hunter: h, lane, beam, blind }: Duel): Input {
     const x = f.x - h.x, y = f.y - h.y, d = Math.hypot(x, y);
     const lead = (seconds: number) => Math.atan2(y + f.vy * seconds, x + f.vx * seconds);
     if (h.bursting || h.wall) return still;
@@ -61,6 +64,8 @@ export class Bot {
       return steer(lead(ahead), true, .75);
     }
     this.aimed = 0;
+    // Blinded, it swims against the light, across it, so that it is out of it soonest.
+    if (blind && beam !== null) return steer(clear(h, beam + Math.PI / 2, 40));
     // Get clear of a fish under the belly, then circle back. Hold off a little while recharging.
     if (d < 42) return steer(clear(h, h.heading, 55));
     const aim = lead(.55);
@@ -68,7 +73,7 @@ export class Bot {
     return steer(clear(h, lead(Math.min(1.6, d / 120)), 32), false, d < 90 ? .32 : 1);
   }
 
-  private feed({ fish: f, hunter: h, shoals, gold, mouth, lane }: Duel): Input {
+  private feed({ fish: f, hunter: h, shoals, gold, mouth, lane, beam }: Duel): Input {
     if (f.whizzing) return still;
     // Choose the open side of a lunge once, so a moving outline won't turn the fish back into it.
     if (h.stage !== 'warn' && !h.bursting) this.dodge = undefined;
@@ -91,7 +96,7 @@ export class Bot {
       const dx = prey.x - f.x, dy = prey.y - f.y, d = Math.hypot(dx, dy);
       const angle = Math.abs(turn(f.heading, Math.atan2(dy, dx)));
       const risk = danger && Math.hypot(prey.x - h.x, prey.y - h.y) < 85 ? 70 : 0;
-      const cost = d + 22 * angle + risk - (prey === gold ? 50 : 0) - (prey === this.meal ? 20 : 0);
+      const cost = d + 22 * angle + risk - (prey === gold ? 50 : 0) - (prey === this.meal ? 20 : 0) - (beam !== null && lightAt(beam, prey.x, prey.y) > 0 ? GLITTERS : 0);
       if (cost < best && f.fits(prey.x, prey.y)) { best = cost; meal = prey; }
     }
     this.meal = meal;

@@ -9,6 +9,7 @@ import * as life from './nature-reef';
 import { MORE_CLEAR, more, sunkAt } from './scene-more';
 import type { Bed } from './scene-more';
 import type { Lamp, Thing } from './things';
+import { cottage, dinghy, jetty } from './light-scenery';
 interface Foot { x0: number; y0: number; x1: number; y1: number }
 const things: Thing[] = [], beds: Bed[] = [];
 export const lamps: Lamp[] = [];
@@ -37,6 +38,15 @@ const grow = (s: Sprite, x: number, y: number, extra: Partial<Thing> = {}): void
 /** What lies flat on the ground: whatever stands on it is drawn over it, so it is sorted by its back edge, `deep` pixels up from its front one. */
 const lying = (deep: number): Partial<Thing> => ({ over: -deep });
 
+/**
+ * Rocks in the sea round the lighthouse: where, how wide, and which. Each touches the shore, or stands so far off it and any
+ * other that a hammerhead gets by: at least 45 pixels. In a gap narrower than that both animals get stuck.
+ */
+const LIGHT_ROCKS: readonly (readonly [x: number, y: number, w: number, k: number])[] = [
+  [1836, 1160, 26, 2], [1832, 1190, 18, 5], [1812, 1217, 20, 7], [1687, 1202, 24, 4], [1682, 1160, 15, 6], [1702, 1134, 20, 8],
+  [1902, 1112, 22, 3], [1612, 1098, 20, 1],
+];
+
 /* ------------------------------------------------------------------ by hand */
 const far = (x: number, y: number, [px, py]: Pt, r: number): boolean => (x - px) ** 2 + ((y - py) * 1.3) ** 2 > r * r;
 
@@ -46,6 +56,11 @@ function setDown(): void {
   // The islets.
   stand(built.lighthouse(), ...at.lighthouse, { tall: true, mirror: true });
   lamps.push({ x: at.lighthouse[0], y: at.lighthouse[1] - 66, r: 40 }, { x: at.lighthouse[0], y: at.lighthouse[1], r: 60 });
+  stand(cottage(), 1722, 1196, { mirror: false });
+  lamps.push({ x: 1722, y: 1196, r: 34 });
+  stand(jetty(), 1738, 1228, { over: -40, noShadow: true });
+  stand(dinghy(), 1757, 1252, { rides: 1.3, noShadow: true });
+  for (const [x, y, w, k] of LIGHT_ROCKS) { stand(nature.rock(k, w, 'sea'), x, y, { mirror: true }); block(x, y, w * .8, w * .4); }
   stand(nature.pine(9, 1.1), ...at.lonePine, { tall: true, sway: 2 });
   for (const [x, y, k] of [[1794, 500, 1], [1822, 482, 2], [1778, 484, 4]] as const) stand(life.palm(k), x, y, { tall: true, sway: 1.8, bare: true });
 }

@@ -13,10 +13,10 @@ export const LEAST = { w: 545, h: 300 }, MOST = { w: 700, h: 380 };
 export interface Start { readonly x: number; readonly y: number; readonly heading: number }
 /** The middles of what lies in the water: the sun that goes down, the count beside it, and the last seconds. */
 export interface Signs { readonly sun: Pt; readonly count: Pt; readonly finale: Pt }
-/** The water a turn is played in. Without `starts` both begin near two of its corners, however big it is. */
-export interface Arena extends Bounds { readonly starts?: { readonly fish: Start; readonly hunter: Start } }
+/** The water a turn is played in. Without `starts` both begin near two of its corners, however big it is. `sweep`: the lighthouse's light goes round in it (sweep.ts). */
+export interface Arena extends Bounds { readonly starts?: { readonly fish: Start; readonly hunter: Start }; readonly sweep?: boolean }
 /** `name` is for screen readers. */
-export interface Spot { readonly id: string; readonly name: string; readonly at: Pt; readonly signs: Signs; readonly starts?: Arena['starts'] }
+export interface Spot { readonly id: string; readonly name: string; readonly at: Pt; readonly signs: Signs; readonly starts?: Arena['starts']; readonly sweep?: true }
 
 const start = (x: number, y: number, heading: number): Start => ({ x, y, heading }), EAST = 0, WEST = Math.PI;
 
@@ -25,14 +25,14 @@ export const SPOTS: readonly Spot[] = [
   HOME_SPOT,
   { id: 'wreck', name: 'The wreck', at: [790, 1165], signs: { sun: [690, 1268], count: [782, 1269], finale: [770, 1200] }, starts: { fish: start(955, 1110, WEST), hunter: start(563, 1262, EAST) } },
   { id: 'pine', name: 'The lone pine', at: [352, 1030], signs: { sun: [470, 1085], count: [562, 1086], finale: [440, 985] }, starts: { fish: start(455, 915, WEST), hunter: start(125, 1130, EAST) } },
-  { id: 'light', name: 'The lighthouse', at: [1740, 1160], signs: { sun: [1530, 1262], count: [1622, 1263], finale: [1925, 1160] }, starts: { fish: start(1900, 1060, WEST), hunter: start(1510, 1130, EAST) } },
+  { id: 'light', name: 'The lighthouse', at: [1740, 1160], signs: { sun: [1530, 1262], count: [1622, 1263], finale: [1925, 1160] }, starts: { fish: start(1900, 1060, WEST), hunter: start(1510, 1130, EAST) }, sweep: true },
   { id: 'key', name: 'The coral ring', at: [1770, 505], signs: { sun: [1545, 540], count: [1637, 541], finale: [1980, 470] }, starts: { fish: start(1950, 430, WEST), hunter: start(1545, 395, EAST) } },
   { id: 'lagoon', name: 'The lagoon', at: [1655, 795], signs: { sun: [1790, 850], count: [1882, 851], finale: [1680, 770] }, starts: { fish: start(1500, 790, EAST), hunter: start(1880, 745, WEST) } },
   { id: 'north', name: 'The north rocks', at: [1000, 240], signs: { sun: [800, 132], count: [892, 133], finale: [860, 235] }, starts: { fish: start(1150, 130, WEST), hunter: start(790, 330, EAST) } },
 ];
 
 /** The `w` by `h` of water round a spot's middle. */
-export const arenaOf = ({ at: [x, y], starts }: Spot, w: number, h: number): Arena => ({ x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, starts });
+export const arenaOf = ({ at: [x, y], starts, sweep }: Spot, w: number, h: number): Arena => ({ x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2, starts, sweep });
 
 /** Deals the spots out of a shuffled pack: each comes once before any comes again, and none twice running. */
 export function dealer(random: () => number = Math.random): () => Spot {

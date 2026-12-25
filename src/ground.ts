@@ -195,10 +195,15 @@ function bedColor(x: number, y: number, z: number, reef: number, coast: number):
 const shingly = octave(rolling(24, 17)), woods = mix(0, [.7, rolling(74, 15, 1.3)], [.3, rolling(20, 16, 1.3)]), ragged = octave(grain(6, 6));
 const low = (m: number): boolean => m !== M.Grass && m !== M.Moss && m !== M.Face, high = (m: number): boolean => m === M.Grass || m === M.Moss;
 
+/** The lighthouse's islet: bare rock the sea washes over, `edge` pixels of it, with turf on top. */
+const LIGHT_ISLET = { x0: 1650, y0: 1080, x1: 1870, y1: 1260, edge: 15 } as const;
+const onLightIslet = (x: number, y: number): boolean => x > LIGHT_ISLET.x0 && x < LIGHT_ISLET.x1 && y > LIGHT_ISLET.y0 && y < LIGHT_ISLET.y1;
+
 /** What a spot on land is made of, before the banks' faces are cut into it. */
 function landAt(x: number, y: number, coast: number, pond: number, level: number): M {
   if (pond > 0) return M.Pond;
   if (pond > -3.4) return M.Mud;
+  if (onLightIslet(x, y)) return coast < LIGHT_ISLET.edge + beachEdge(x, y) * 8 ? M.Rock : M.Grass;
   if (level === 0 && coast < beachWidth(x, y)) return y < 640 && x > 460 && x < 1530 && shingly(x, y) > .3 ? M.Rock : M.Sand;
   return level > 0 && woods(x, y) > .42 ? M.Moss : M.Grass;
 }

@@ -26,6 +26,7 @@ import { testSound } from './sound.mjs';
 import { testSpill } from './spill.mjs';
 import { testSpots } from './spots.mjs';
 import { testSurvival } from './survival.mjs';
+import { testSweep } from './sweep.mjs';
 import { testTitle } from './title.mjs';
 import { testUi } from './ui.mjs';
 import assert from 'node:assert/strict';
@@ -56,6 +57,7 @@ try {
   await testDuel(load);
   await testBot(load);
   await testSpots(load);
+  await testSweep(load);
   await testBonk(load);
   await testGaze(load);
   await testGoggle(load);

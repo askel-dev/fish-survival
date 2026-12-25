@@ -49,6 +49,8 @@ export interface School {
   /** Seconds it has been on its way. */
   leg: number;
   fright: number;
+  /** Seconds it still swims along with the lighthouse's light, or below 0 those until that can draw it in again (sweep.ts). */
+  lured?: number;
   fish: Fish[];
 }
 /** Whoever eats them: all a school needs to know of it. */
@@ -73,6 +75,8 @@ const GAITS: Readonly<Record<MannerKind, Gait>> = {
 };
 /** How far off a fish starts to give way to something big, and to something that eats fish; how hard it makes off from that. */
 const BERTH = 24, HUNTED = 46, HASTE = 1.7;
+/** How much of its usual room a school that swims in the lighthouse's light takes up. */
+const PACKED = .35;
 const clear = (deep: number): number => (deep < 26 ? deep : Math.round(26 + (deep - 26) * .45));
 const BRED = 3, BRED_LONG = 44;
 const OPENING_LENGTH = 18, OPENING_RADIUS = 260;
@@ -373,6 +377,8 @@ export class Shoals {
       s.face += clamp(turnTo(s.face, s.h), -.4, .4) * dt;
       const c = Math.cos(s.h), q = Math.sin(s.h), fc = Math.cos(s.face), fq = Math.sin(s.face), nx = s.x + c * s.v * dt, ny = s.y + q * s.v * dt * .86, there = depthOf(nx, ny);
       if (there > (big > 24 ? 20 : 12) || there >= depthOf(s.x, s.y)) { s.x = nx; s.y = ny; } else { s.v *= .9; if (!s.balk) this.aimFor(s, s.h + Math.PI, 30); }
+      // What the light draws in keeps close, and comes to water that has been fished out too.
+      const lured = (s.lured ?? 0) > 0, pack = lured ? PACKED : 1;
       for (const f of s.fish) {
         if (player && f.hunt) {
           const rushing = f.hunt.striking;
@@ -410,12 +416,12 @@ export class Shoals {
           this.move(f, dt);
           if (f.t <= 0) { f.mood = 'swim'; f.dash = 0; }
         } else if (f.mood === 'swim') {
-          let tx = s.x + f.ox * fc - f.oy * fq + Math.sin(t * .7 + f.ox) * 2, ty = s.y + (f.ox * fq + f.oy * fc) * .85 + Math.cos(t * .6 + f.oy) * 2, vx = c * s.v, vy = q * s.v;
+          let tx = s.x + (f.ox * fc - f.oy * fq) * pack + Math.sin(t * .7 + f.ox) * 2, ty = s.y + (f.ox * fq + f.oy * fc) * .85 * pack + Math.cos(t * .6 + f.oy) * 2, vx = c * s.v, vy = q * s.v;
           if (depthOf(tx, ty) < 13) { tx = lerp(tx, s.x, .65); ty = lerp(ty, s.y, .65); }
           // Something big coming by: it gives way, more the nearer it is.
           let px = 0, py = 0, near = 0;
           for (const b of this.looms) {
-            if ((b.bare && s.visitor) || b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
+            if ((b.bare && (s.visitor || lured)) || b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
             const dx = f.x - b.x, dy = (f.y - b.y) / .86, berth = b.hunter ? HUNTED : BERTH, room = b.r + berth;
             if (Math.abs(dx) > room || Math.abs(dy) > room) continue;
             const d = Math.hypot(dx, dy) || 1, k = clamp((room - d) / berth) * (b.hunter ? HASTE : 1);
