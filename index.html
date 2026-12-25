@@ -5,18 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#103652">
   <link rel="icon" href="./fish.svg">
-  <meta name="description" content="A game for two on one computer: one is the fish, the other the hammerhead. Then you swap.">
-  <title>Fish Survival</title>
+  <meta name="description" content="Play against a friend or a bot. One is the fish, the other the hammerhead. Then you swap.">
+  <title>Sorry I Ate You</title>
   <!-- A game for two needs keys or controllers. With only a touchscreen it is the game for one. -->
-  <script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) location.replace('one.html' + location.search);</script>
-  <script type="module" crossorigin src="./assets/index-C53bqmnI.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/input-DnYxHYMG.js">
-  <link rel="stylesheet" crossorigin href="./assets/input-DkKf7CRm.css">
-  <link rel="stylesheet" crossorigin href="./assets/index-Bm3q0V1_.css">
+  <script>if (matchMedia('(hover: none) and (pointer: coarse)').matches) location.replace('one.html' + location.search);</script>
+  <script type="module" crossorigin src="./assets/index-CJA9tIgv.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/screen-Db6wMehb.js">
+  <link rel="modulepreload" crossorigin href="./assets/input-CDi3KbZw.js">
+  <link rel="stylesheet" crossorigin href="./assets/screen-Acw7C3_F.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-CS2O1clM.css">
 </head>
 <body>
   <canvas id="sea" aria-label="The home reef from above, with an orange fish and a hammerhead"></canvas>
+  <h1 class="unseen">Sorry I Ate You</h1>
+  <div id="title"></div>
+  <nav id="modes" aria-label="Choose a game" hidden></nav>
   <div id="round"></div>
-  <div id="lobby"></div>
+  <div id="lobby"></div>
 </body>
 </html>
