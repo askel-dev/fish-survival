@@ -1,6 +1,6 @@
 import './round.css';
 import { Countdown, FINAL, LAST, type Tick } from './countdown';
-import { arrow, controller, keyboard, robot, tick as done } from './devices';
+import { arrow } from './devices';
 import { TURN, type Ending } from './duel';
 import { shining } from './glow';
 import { clamp, hash, lerp, smooth, TAU } from './grid';
@@ -9,9 +9,12 @@ import { ink, lit, type Color } from './kit';
 import { lettering } from './lettering';
 import { COLOURS } from './lobby';
 import { P } from './palette';
-import pill from './pill-on.svg?raw';
-import { mapped, picture, prompt, shaking, shakingName, speaker, type Brand } from './prompts';
+import { prompt, shaking, shakingName, speaker } from './prompts';
+import { BOARD, Rivalry, type Choice, type Cue, type Result } from './rivalry';
 import { JAW, jawAt } from './shark-above';
+import {
+  CROWN, FRY, GOLD, Ink, LINE, MARKS, MOON, ON, backOf, bite, cancelButton, cancelKey, cancelMark, cap, crown, crownAt, device, el, glyph, goOf, moon, numeral, plain, tag, token, type Holder,
+} from './signs';
 import { LOSES } from './sound';
 import { strength } from './touch';
 
@@ -24,8 +27,7 @@ import { strength } from './touch';
  */
 
 export type Side = 'fish' | 'hunter';
-/** Who steers: which player, and what they hold. */
-export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand }
+export type { Holder };
 /** `air`: its bubbles, with parts of one, out of `most`. `half`: half its width, if it is rounder than its length says. `lost`: nobody steers it just now. */
 export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number; half?: number; lost?: boolean }
 /** `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
@@ -40,7 +42,7 @@ export interface Page { at(x: number, y: number): readonly [number, number]; rea
 /** The two signs, in the dark bay where nothing grows. All of both is in view in the smallest window: x 928 to 1472, y 1015 to 1315. */
 const SUN = { x: 1096, y: 1269, r: 33 }, COUNT = { x: 1188, y: 1270, tall: 58 };
 /** How high the number is that ends a turn, how high one of two digits is on the moon, and half that moon. */
-const BIG = 84, SNUG = 62, MOON = 82;
+const BIG = 84, SNUG = 62;
 /** The last seconds, written in the water in the middle of it all, under whatever swims. */
 const FINALE = { x: 1200, y: 1140, tall: 130 };
 /** Seconds the sun takes to go down on a win: as long as the last fish takes to reach the number, and the crown to land on it. */
@@ -50,124 +52,11 @@ export const hourAt = (left: number): number => { const u = 1 - clamp(left / TUR
 /** Between two turns the night goes by, `k` of it from 0 to 1, from the hour the turn ended at. Never back: it is the next day. */
 export const nextDay = (from: number, k: number): number => (k >= 1 ? 15 : lerp(from, 39, smooth(k)));
 const MINE = { 1: ink(COLOURS[1]), 2: ink(COLOURS[2]) } as const;
-const LINE = P.sea[8], GOLD = P.gold[3];
 /** What is lost: the rim of the number and what is in it, and the fish on their way out. */
 const SORE = ink('#ffa0a4'), RED = ink('#ff3348');
 /** How near each other the two are when a button that has been tried is shown again. */
 const TELLS = 170;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-
-/* ------------------------------------------------------------------ numbers and small pictures */
-
-type Stroke = readonly (readonly [number, number])[];
-/** The digits of the big round letters (lettering.ts), 30 high. */
-const DIGITS: readonly (readonly [wide: number, strokes: readonly Stroke[]])[] = [
-  [18, [[[9, 0], [2, 5], [0, 15], [2, 25], [9, 30], [16, 25], [18, 15], [16, 5], [9, 0]]]],
-  [11, [[[2, 6], [9, 0]], [[9, 0], [9, 15], [9, 30]]]],
-  [18, [[[1, 8], [4, 1], [11, 0], [17, 5], [15, 13], [8, 21], [1, 30]], [[1, 30], [9, 30], [18, 30]]]],
-  [17, [[[1, 4], [8, 0], [16, 4], [14, 12], [7, 14]], [[7, 14], [16, 17], [17, 25], [9, 30], [0, 27]]]],
-  [19, [[[12, 0], [6, 10], [0, 21]], [[0, 21], [9, 21], [19, 21]], [[14, 11], [14, 20], [14, 30]]]],
-  [17, [[[16, 0], [9, 0], [3, 0]], [[3, 0], [2, 7], [2, 13]], [[2, 13], [9, 11], [17, 15], [17, 24], [10, 30], [0, 28]]]],
-  [17, [[[14, 0], [5, 6], [0, 18], [3, 27], [10, 30], [17, 25], [16, 17], [9, 14], [1, 19]]]],
-  [18, [[[0, 0], [9, 0], [18, 0]], [[18, 0], [11, 14], [7, 30]]]],
-  [18, [[[9, 14], [2, 9], [3, 2], [9, 0], [15, 2], [16, 9], [9, 14], [1, 20], [2, 28], [9, 30], [16, 28], [17, 20], [9, 14]]]],
-  [18, [[[17, 11], [9, 16], [2, 13], [1, 5], [8, 0], [15, 3], [18, 12], [13, 24], [4, 30]]]],
-];
-/** What each pixel of a number is: clear, the dark line round it, its rim, or inside. */
-const enum Ink { None, Line, Rim, In }
-interface Glyph { w: number; h: number; px: Uint8Array }
-const glyphs = new Map<string, Glyph>();
-function glyph(n: number, tall: number): Glyph {
-  const id = `${n} ${tall}`, made = glyphs.get(id);
-  if (made) return made;
-  const k = tall / 30, brush = tall * .135, edge = Math.ceil(brush) + 2, dots: [number, number][] = [];
-  let along = edge;
-  for (const d of String(n)) {
-    const [wide, strokes] = DIGITS[+d];
-    for (const s of strokes) sweep(s, (x, y) => dots.push([along + x * k, edge + y * k]));
-    along += wide * k + brush * 2 + tall * .07;
-  }
-  const w = Math.ceil(along - brush * 2 - tall * .07) + edge + 1, h = tall + edge * 2 + 1, on = new Uint8Array(w * h), px = new Uint8Array(w * h);
-  for (const [x, y] of dots) for (let j = Math.ceil(y - brush); j <= y + brush; j++) for (let i = Math.ceil(x - brush); i <= x + brush; i++) if ((i - x) ** 2 + (j - y) ** 2 <= brush * brush) on[j * w + i] = 1;
-  const near = (x: number, y: number, want: 0 | 1, r: number) => {
-    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.abs(i) + Math.abs(j) <= r && x + i >= 0 && y + j >= 0 && x + i < w && y + j < h && on[(y + j) * w + x + i] === want) return true;
-    return false;
-  };
-  const rim = tall > 40 ? 2 : 1;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) px[y * w + x] = on[y * w + x] ? (near(x, y, 0, rim) ? Ink.Rim : Ink.In) : near(x, y, 1, 2) ? Ink.Line : Ink.None;
-  const out = { w, h, px };
-  glyphs.set(id, out);
-  return out;
-}
-/** Walks a smooth curve through the points, as lettering.ts does. */
-function sweep(points: Stroke, visit: (x: number, y: number) => void): void {
-  const at = (i: number) => points[clamp(i, 0, points.length - 1)];
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
-    const on = (k: 0 | 1, t: number) => .5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3);
-    for (let s = 0; s <= 60; s++) visit(on(0, s / 60), on(1, s / 60));
-  }
-}
-/** A number for the page, lit from the upper left like the big words. */
-function numeral(n: number, tall: number, face: Color = P.foam[2], low: Color = P.foam[0], line: Color = LINE): HTMLCanvasElement {
-  const { w, h, px } = glyph(n, tall), at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : px[y * w + x]);
-  const el = picture(w, h, String(n), (x, y) => { const p = at(x, y); return p === Ink.None ? 0 : p === Ink.Line ? line : at(x, y + 2) < Ink.Rim || at(x + 1, y + 1) < Ink.Rim ? low : face; });
-  el.className = 'numeral';
-  return el;
-}
-
-const CROWN = ['#.....#.....#', '##...###...##', '###.#####.###', '#############', '#############', '#############'], FRY = ['.....###.....', '##.#######...', '############.', '.############', '############.', '##.#######...', '.....###.....'];
-/** P, 1 and 2 of Nibblet Line, for the sea. */
-const LETTER_P = ['......', '#####.', '##..##', '##..##', '##..##', '#####.', '##....', '##....', '##....'], ONE_ = ['.....', '..##.', '.###.', '####.', '..##.', '..##.', '..##.', '..##.', '#####'], TWO_ = ['......', '.####.', '##..##', '....##', '..###.', '.##...', '##....', '##...#', '######'];
-const MARKS = {
-  1: LETTER_P.map((row, i) => row + '.' + ONE_[i]),
-  2: LETTER_P.map((row, i) => row + '.' + TWO_[i]),
-  bot: ['.....###.....', '......#......', '..#########..', '.###########.', '##.........##', '##..#...#..##', '##..#...#..##', '.###########.', '..#########..'],
-};
-const JAWS = ['.#############.', '###############', '#.#.#.#.#.#.#.#', '#.#...#.#...#.#', '#.............#', '#...#.....#...#', '#.#.#.#.#.#.#.#', '###############', '.#############.'];
-const AGAIN = ['....#####..#.', '..#########.#', '.###.....####', '.##.....#####', '##...........', '##...........', '##.........##', '.##.......##.', '.###.....###.', '..#########..', '....#####....'];
-const ON = ['##.......', '####.....', '######...', '########.', '#########', '########.', '######...', '####.....', '##.......'];
-const crownAt = (x: number, y: number): Color => (y === 5 ? P.gold[2] : y === 4 && x % 3 === 0 ? P.red[3] : x % 6 < 2 ? P.gold[4] : GOLD);
-const crown = () => mapped(CROWN, '', crownAt);
-const plain = (rows: readonly string[], name: string) => mapped(rows, name, () => P.foam[2]);
-/** How far the jaws in the picture stand apart, for the orange fish to fit between them. */
-const GAPE = 5, PREY = ink('#fd7d2b');
-/** What the hunter's button is for: a bite seen from the side, teeth over and under, and the fish between them. */
-const bite = () => picture(17, 16, 'Bite the orange fish', (x, y) => {
-  const jaw = (i: number, j: number) => (j < 4 || j > 4 + GAPE) && JAWS[j < 4 ? j : j - GAPE]?.[i] === '#', fry = (i: number, j: number) => FRY[j - 3]?.[13 - i] === '#', i = x - 1, j = y - 1;
-  if (jaw(i, j)) return j < 2 || j > 6 + GAPE ? P.pink[2] : P.birch[4];
-  if (fry(i, j)) return i === 4 && j === 5 ? LINE : PREY;
-  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => jaw(i + a, j + b) || fry(i + a, j + b)) ? LINE : 0;
-});
-/** The moon: night has come, and the fish is still there. */
-const moon = () => picture(MOON * 2 + 1, MOON * 2 + 1, '', (x, y) => {
-  const i = x - MOON, j = y - MOON, d = Math.hypot(i, j), sea = (cx: number, cy: number, r: number) => Math.hypot(i - cx * MOON, j - cy * MOON) < r * MOON + Math.sin(x * .7) * .6;
-  if (d > MOON) return 0;
-  if (d > MOON - 2) return LINE;
-  return Math.hypot(i + 6, j + 6) > MOON - 1 ? P.birch[2] : sea(-.5, -.52, .18) || sea(.56, .42, .2) || sea(.46, -.64, .1) || sea(-.56, .5, .12) ? P.cream[3] : P.birch[4];
-});
-
-const el = (className: string, ...inside: (Node | string)[]): HTMLElement => { const e = document.createElement('div'); e.className = className; e.append(...inside); return e; };
-const cap = (code: string, face: Node | string) => { const k = document.createElement('kbd'); k.dataset.key = code; k.append(face); return k; };
-const device = (h: Holder) => (h.kind === 'bot' ? robot() : h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
-const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
-const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('Backspace', '⌫'));
-const cancelKey = (h: Holder) => `${h.n}-${h.kind}-${h.brand}`;
-function cancelButton(h: Holder): HTMLElement {
-  if (h.kind !== 'pad') return backOf(h);
-  const button = el('shoulder', { xbox: 'LT', playstation: 'L2', nintendo: 'ZL' }[h.brand]);
-  button.role = 'img'; button.ariaLabel = 'Left trigger';
-  return button;
-}
-const cancelMark = () => mapped(['##.....##', '###...###', '.###.###.', '..#####..', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'], 'Cancel attack', () => P.pink[2]);
-const tag = (n: 1 | 2, bot = false) => { const t = el('tag', bot ? 'Bot' : `P${n}`); t.style.setProperty('--mine', COLOURS[n]); return t; };
-/** What a player holds in a pill of their colour, as on the joining screen. */
-function token(h: Holder): HTMLElement {
-  const t = el('token', el('holds', device(h)), tag(h.n, h.kind === 'bot'), el('yes', done()));
-  t.style.setProperty('--mine', COLOURS[h.n]);
-  t.style.setProperty('--pill', `url("data:image/svg+xml,${encodeURIComponent(pill.replaceAll('#ffbe70', COLOURS[h.n]))}")`);
-  return t;
-}
 
 /* ------------------------------------------------------------------ in the water */
 
@@ -299,7 +188,6 @@ const SHUT = .34, OPEN = .86;
 /** `met`: they have moved. `tried`: they have used their button this turn. */
 interface Seat { holder: Holder; side: Side; token: HTMLElement; ring: HTMLElement; x: number; y: number; from: { x: number; y: number } | null; met: boolean; tried: boolean }
 /** What a click on the page asks for. */
-type Choice = 'again' | 'back';
 export type Pick = 'back' | 'on' | 'sound' | 'feel';
 type Rolling = { x: number; y: number; born: number; c: Color; fast: number; reach: number; thick: number };
 
@@ -346,6 +234,9 @@ export class RoundUi {
   onpick: (what: Pick) => void = () => {};
   /** Another second of the last ones has gone, or half of one. */
   onbeat: (beat: Tick) => void = () => {};
+  /** Something happens on the board between two matches. */
+  oncue: (cue: Cue) => void = () => {};
+  private readonly rivalry = new Rivalry(cue => this.oncue(cue));
 
   constructor(parent: HTMLElement) {
     this.field.append(this.pop, this.cancel);
@@ -415,8 +306,7 @@ export class RoundUi {
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
     this.seats = []; this.later = []; this.rings = []; this.streaks = []; this.lost = [];
     this.phase = 'none'; this.size = null;
-    this.voting = false;
-    this.ballots.clear();
+    this.rivalry.close();
     this.root.classList.remove('stopped', 'calm');
     this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = true;
     this.news.className = 'news'; this.news.replaceChildren();
@@ -593,74 +483,30 @@ export class RoundUi {
     this.after(.5, () => { this.veil.hidden = true; });
   }
 
-  voting = false;
-  private readonly ballots = new Map<1 | 2, { choice?: Choice; again: HTMLButtonElement; back: HTMLButtonElement }>();
+  /* The board between two matches (rivalry.ts). */
+  get voting(): boolean { return this.rivalry.voting; }
+  get agreed(): Choice | undefined { return this.rivalry.agreed; }
+  /** What both have agreed on, once they have seen that they have. */
+  get decided(): Choice | undefined { return this.rivalry.decided; }
+  /** Where the announcer has his say, over the board. */
+  get stage(): HTMLElement { return this.rivalry.stage; }
+  vote(n: 1 | 2, choice: Choice): void { this.rivalry.vote(n, choice); }
+  /** Somebody can't wait. */
+  hurry(): void { this.rivalry.finish(); }
+  /** Which way that player pushes, on every frame. */
+  push(n: 1 | 2, x: number, y: number): void { this.rivalry.push(n, x, y); }
 
-  vote(n: 1 | 2, choice: Choice): void {
-    const ballot = this.ballots.get(n);
-    if (!this.voting || !ballot) return;
-    ballot.choice = ballot.choice === choice ? undefined : choice;
-    ballot.again.ariaPressed = String(ballot.choice === 'again');
-    ballot.back.ariaPressed = String(ballot.choice === 'back');
-  }
-
-  get agreed(): Choice | undefined {
-    let answer: Choice | undefined;
-    for (const { choice } of this.ballots.values()) {
-      if (!choice || (answer && choice !== answer)) return;
-      answer = choice;
-    }
-    return answer;
-  }
-
-  private option(h: Holder, choice: Choice): HTMLButtonElement {
-    const button = document.createElement('button');
-    button.type = 'button'; button.tabIndex = -1;
-    button.className = choice;
-    button.ariaLabel = `P${h.n} ${choice === 'again' ? 'play again' : 'return to lobby'}`;
-    button.ariaPressed = 'false';
-    button.style.setProperty('--mine', COLOURS[h.n]);
-    button.append(choice === 'again' ? goOf(h) : backOf(h), el('check', done()));
-    button.onclick = () => this.vote(h.n, choice);
-    return button;
-  }
-
-  /** Keep each player's wins, catch and controls in the same column, whichever animal went first. */
-  result(counts: readonly [number, number], wins: readonly [number, number], holders: readonly [Holder, Holder]): void {
+  /** Who won, and what that does to the score between the two. */
+  result(...how: Result): void {
     this.phase = 'over';
     this.shown = false;
     this.lift(false);
     this.veil.hidden = this.news.hidden = false;
     this.veil.classList.remove('lift');
     this.root.classList.remove('calm');
-    this.voting = false;
-    this.ballots.clear();
-    const most = Math.max(...counts), draw = counts[0] === counts[1];
-    const board = el('board'), choices = el('votes wait');
-    const tall = Math.max(...wins) > 99 ? 20 : 32;
-    holders.forEach((h, i) => {
-      const won = !draw && counts[i] === most, name = tag(h.n, h.kind === 'bot');
-      const score = numeral(wins[i], tall), fish = won ? numeral(counts[i], 14, P.gold[4], P.gold[2]) : numeral(counts[i], 14);
-      score.ariaLabel = `${name.textContent} wins: ${wins[i]}`;
-      fish.ariaLabel = `${name.textContent} fish: ${counts[i]}${won ? ', match winner' : ''}`;
-      if (won) {
-        name.append(el('crown', crown()));
-        score.classList.add('won');
-      }
-      board.append(el('standing', name, score, fish));
-      if (h.kind === 'bot') return;
-      const again = this.option(h, 'again'), back = this.option(h, 'back');
-      this.ballots.set(h.n, { again, back });
-      choices.append(el('ballot', again, back));
-    });
-    const dash = plain(['#############', '#############', '#############'], 'Series wins');
-    const catchIcon = mapped(FRY, draw ? 'Match drawn' : 'Fish eaten', (x, y) => x === 9 && y === 2 ? LINE : PREY);
-    board.prepend(el('middle', dash, catchIcon));
-    choices.prepend(el('actions', plain(AGAIN, 'Play again'), prompt('back')));
     this.news.className = 'news result';
-    this.grow(190, 186);
-    this.news.replaceChildren(board, choices);
-    this.after(.6, () => { choices.classList.remove('wait'); this.voting = true; });
+    this.grow(...BOARD);
+    this.news.replaceChildren(...this.rivalry.open(...how));
   }
   /** What is read from the sofa is as large as the page has room for, up to three times, each art pixel still a whole number of the screen's. */
   private grow(wide: number, high: number): void {
@@ -719,6 +565,7 @@ export class RoundUi {
     const { t } = this;
     for (const l of this.later.filter(l => l.at <= t)) { this.later.splice(this.later.indexOf(l), 1); l.do(); }
     if (!this.jawCanvas.hidden) this.jaw.tick(dt);
+    this.rivalry.tick(dt);
     for (const side of ['fish', 'hunter'] as const) this.wakes[side].tick(dt, now[side]);
     this.rings = this.rings.filter(r => (t - r.born) * r.fast < r.reach);
     // What was eaten swims into the number, and only then does it count there.

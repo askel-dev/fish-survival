@@ -452,6 +452,26 @@ export class Sound {
   join(): void { this.play('join', { front: true }); }
   ready(): void { this.play('ready', { front: true }); }
 
+  /* The board between two matches (rivalry.ts), with one player on either side. */
+  /** Another fish is counted, `k` of the way to the last: higher and higher. */
+  counted(k: number, pan: number): void { this.play('eat', { pan, rate: lerp(.85, 1.9, clamp(k)), loud: .8, most: .2 }); }
+  /** The point comes down, and the music ducks. */
+  point(pan: number): void {
+    const c = this.ctx;
+    this.play('hit', { pan: pan * .5, front: true });
+    if (c && this.heard) this.attempt(() => this.dive(c, .25, .01, .35, .25));
+  }
+  /** One number runs into the other: a tap from whoever is behind, a real knock from whoever leads. */
+  knock(hard: number, pan: number): void {
+    this.play('bonk', { pan, rate: lerp(1.7, 1, hard), loud: lerp(.3, .7, hard), most: lerp(.16, .4, hard) });
+    if (hard > .5) this.play('boing', { pan, after: .12, rate: 1.25, loud: .5 });
+  }
+  /** Both at once. */
+  clash(): void { this.play('hit', { front: true, rate: 1.25, loud: .7 }); this.play('bonk', { rate: .85, loud: .6 }); }
+  hop(pan: number): void { this.play('join', { pan, rate: lerp(1.2, 1.45, Math.random()), loud: .55 }); }
+  /** A fire goes out. */
+  doused(pan: number): void { this.play('pfft', { pan, rate: 1.15, loud: .8 }); }
+
   /** Plays another of the TAKES from now on. For the page where they are chosen. */
   choose(what: Heard, which: number): void {
     this.chosen[what] = TAKES[what][which];

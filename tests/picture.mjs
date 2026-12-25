@@ -106,12 +106,29 @@ export async function testPicture() {
       }
       ui.result([5, 8], [0, 1], [human, bot]);
       if (document.querySelector('.result [data-key="Enter"], .result [data-key="Backspace"]')) throw Error('asked the bot for a rematch');
-      ui.tick(1, now);
+      ui.tick(9, now);
       ui.vote(1, 'again');
       if (ui.agreed !== 'again') throw Error('waiting for the bot to vote');
       ui.clear(); ui.tick(0, now);
-      ui.result([34, 27], [2, 1], [human, { n: 2, kind: 'right', brand: 'xbox' }]);
-      ui.tick(1, now);
+      const cues = [], friend = { n: 2, kind: 'right', brand: 'xbox' }, heard = kind => cues.filter(c => c.kind === kind);
+      const wins = () => [...document.querySelectorAll('.score .numeral')].map(n => n.ariaLabel).join(), leads = () => document.querySelector('.board > .crown').ariaLabel;
+      ui.oncue = c => cues.push(c);
+      // The board opens on the score as it was, and nobody is asked before the point is in. Somebody in a hurry gets all of it at once.
+      ui.result([34, 27], [2, 1], [human, friend], { who: 0, n: 1, ended: 1 });
+      if (wins() !== 'P1 wins: 1,P2 wins: 1' || leads() !== 'Nobody leads') throw Error('gave the result away: ' + wins() + leads());
+      ui.vote(1, 'again');
+      if (ui.voting || ui.agreed) throw Error('asked before the point was in');
+      ui.hurry();
+      if (!ui.voting || wins() !== 'P1 wins: 2,P2 wins: 1' || leads() !== 'P1 leads' || heard('point').length !== 1) throw Error('hurried past the result: ' + wins() + leads());
+      // Towards the other is a ram, once for each push. Whoever leads hits harder, and both at once meet in the middle.
+      const push = (n, x, y = 0) => { ui.push(n, 0, 0); ui.push(n, x, y); }, rest = () => { for (let i = 0; i < 60; i++) ui.tick(1 / 60, now); };
+      push(1, 1); ui.push(1, 1, 0); rest(); push(2, -1); rest();
+      const [one, two] = heard('shove');
+      if (heard('shove').length !== 2 || one.who !== 0 || two.who !== 1 || one.hard <= two.hard) throw Error('shoves: ' + JSON.stringify(heard('shove')));
+      push(1, 1); push(2, -1); rest();
+      if (heard('shove').length !== 2 || heard('clash').length !== 1) throw Error('did not meet in the middle');
+      push(2, 0, -1); rest();
+      if (heard('hop').length !== 1) throw Error('did not hop');
       const press = key => document.querySelector('.votes [data-key="' + key + '"]').closest('button').click();
       if (ui.agreed) throw Error('kept the last vote');
       press('Space');
@@ -124,6 +141,23 @@ export async function testPicture() {
       if (ui.agreed) throw Error('could not withdraw a vote');
       press('Space'); press('Enter');
       if (ui.agreed !== 'again') throw Error('did not agree on rematch');
+      // Both see that they agree, and from then on it stands.
+      ui.tick(1 / 60, now);
+      if (ui.decided) throw Error('left before they saw it');
+      ui.vote(1, 'back'); rest();
+      if (ui.decided !== 'again') throw Error('changed their mind too late');
+      // Level, nobody has the crown. Three on end burn, until the other wins.
+      ui.clear(); ui.tick(0, now);
+      if (ui.decided || ui.voting) throw Error('kept the last answer');
+      ui.result([3, 5], [3, 3], [human, friend], { who: 1, n: 1, ended: 3 });
+      if (leads() !== 'P1 leads' || document.querySelectorAll('.fire:not([hidden])').length !== 1) throw Error('no fire to put out');
+      ui.hurry();
+      if (leads() !== 'Nobody leads' || heard('doused').length !== 1) throw Error('the crown or the fire stayed');
+      ui.clear(); ui.tick(0, now);
+      ui.result([4, 4], [3, 3], [human, friend], { who: 1, n: 1, ended: 3 });
+      ui.tick(9, now);
+      if (wins() !== 'P1 wins: 3,P2 wins: 3' || document.querySelector('.fire:not([hidden])')) throw Error('a draw changed the score');
+      ui.oncue = () => {};
       return seen;
     });
     assert.deepEqual(keys, ['KeyQ', 'Backspace', 'LT', 'L2', 'ZL']);

@@ -294,6 +294,8 @@ export class Duel {
 /** One of the two players, whichever animal they are just now. */
 export type Who = 0 | 1;
 const other = (who: Who): Who => (who ? 0 : 1);
+/** `n` matches won on end by `who`, which put an end to `ended` of the other's. */
+export interface Run { readonly who: Who; readonly n: number; readonly ended: number }
 
 /** Two turns, each player once the fish and once the hunter. Most eaten wins, and the second turn is over as soon as that is settled. */
 export class Match {
@@ -301,6 +303,9 @@ export class Match {
   private second = false;
   private readonly victories: [number, number] = [0, 0];
   get wins(): readonly [number, number] { return this.victories; }
+  private streak: Run | null = null;
+  /** Who is winning them on end. A draw changes nothing. */
+  get run(): Run | null { return this.streak; }
   /** What the first fish ate, once its turn is over. */
   private set = 0;
 
@@ -331,7 +336,10 @@ export class Match {
     if (this.done) return;
     this.current.tick(dt, steering[this.fish], steering[this.hunter]);
     const winner = this.winner;
-    if (winner !== null && winner !== 'draw') this.victories[winner]++;
+    if (winner === null || winner === 'draw') return;
+    this.victories[winner]++;
+    const was = this.streak;
+    this.streak = was?.who === winner ? { who: winner, n: was.n + 1, ended: 0 } : { who: winner, n: 1, ended: was?.n ?? 0 };
   }
 
   /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, and the other player is the fish first. */

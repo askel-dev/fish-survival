@@ -248,9 +248,7 @@ function on(): void {
   if (m.done) {
     ended!.left = remains();
     go('result');
-    // Who beat the count has felt it already.
-    if (ended!.how !== 'won' && m.winner !== 'draw') seats.feel(hands[m.winner!].seat, 'won');
-    ui.result(m.counts, m.wins, hands);
+    ui.result(m.counts, m.wins, hands, m.run);
     return;
   }
   // The other turn is there already, unless somebody was in a hurry.
@@ -428,6 +426,20 @@ ui.onbeat = ({ k, whole }) => {
   sound.tick(k, whole); sound.drum(k, whole);
   for (const side of ['fish', 'hunter'] as const) feel(side, 'clock', whole ? lerp(.6, 1, k) : .45);
 };
+/** The board between two matches: P1 is heard on the left and P2 on the right, and each feels what the other does to them. */
+ui.oncue = cue => {
+  const at = (who: Who) => (who ? .7 : -.7), them = (who: Who) => hands[who ? 0 : 1].seat;
+  if (cue.kind === 'count') sound.counted(cue.k, at(cue.who));
+  else if (cue.kind === 'point') { sound.point(at(cue.who)); seats.feel(hands[cue.who].seat, 'won'); seats.feel(them(cue.who), 'bump'); }
+  else if (cue.kind === 'doused') sound.doused(at(cue.who));
+  else if (cue.kind === 'crown') { if (cue.who === null) sound.knock(.6, 0); else { sound.ready(); seats.feel(hands[cue.who].seat, 'ready'); } }
+  else if (cue.kind === 'shove') { sound.knock(cue.hard, at(cue.who ? 0 : 1)); seats.feel(them(cue.who), 'bump', lerp(.4, 1, cue.hard), cue.who ? .8 : -.8); seats.feel(hands[cue.who].seat, 'join'); }
+  else if (cue.kind === 'clash') { sound.clash(); for (const h of hands) seats.feel(h.seat, 'bump'); }
+  else if (cue.kind === 'hop') { sound.hop(at(cue.who)); seats.feel(hands[cue.who].seat, 'join', .6); }
+  else if (cue.kind === 'vote') { if (cue.on) sound.join(); else sound.tired(at(cue.who)); seats.feel(hands[cue.who].seat, 'join'); }
+  else if (cue.kind === 'nag') { sound.tick(.6, false); seats.feel(hands[cue.who].seat, 'clock', .6); }
+  else if (cue.kind === 'say') announcer.tease(cue.what, ui.stage);
+};
 /** The more it shakes out, the harder: `k`, up to 1. */
 const bite = (k = 1): void => { feel('hunter', 'bite', k); feel('fish', 'bitten', k); };
 /** Seconds the wall under the hammerhead's trigger stands on after the fish has left the outline: one that came and went at its edge would only rattle. */
@@ -501,16 +513,16 @@ function swim(dt: number): void {
     // They go back to their places while nobody sees it: behind the jaws, or down in the dark.
     if (!m.done && m.duel.over && (ended!.how === 'caught' ? since > HIDDEN : sunk === 1)) m.next();
     if (since > NEWS[ended!.how] || (since > READ && asked())) on();
-  } else if (!busy && ui.voting) {
+  } else if (!busy) {
+    for (const { n, seat, kind } of hands) if (kind !== 'bot') { const { x, y } = seats.steering(seat); ui.push(n, x, y); }
     // Read both before acting, in case they swap choices on the same frame.
-    for (const { n, seat, kind } of hands) {
+    if (ui.voting) for (const { n, seat, kind } of hands) {
       if (kind === 'bot') continue;
       if (seats.pressed(seat, 'back')) ui.vote(n, 'back');
       else if (seats.pressed(seat, 'go')) ui.vote(n, 'again');
-    }
-    const choice = ui.agreed;
-    if (choice === 'again') again();
-    else if (choice === 'back') back();
+    } else if (asked()) ui.hurry();
+    if (ui.decided === 'again') again();
+    else if (ui.decided === 'back') back();
   }
 }
 

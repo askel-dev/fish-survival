@@ -457,7 +457,17 @@ export async function testDuel(load) {
   assert.deepEqual(m.wins, [1, 1], 'count a completed match once');
   m.next(); play(m, 3); m.next(); play(m, 4);
   assert.deepEqual(m.wins, [2, 1], 'wins follow the player across role swaps');
-  assert.deepEqual(new Match().wins, [0, 0]);
+  assert.deepEqual([new Match().wins, new Match().run], [[0, 0], null], 'the next two start from nothing');
+
+  // Wins on end belong to a player, not an animal. A draw leaves them, and losing says how many that put an end to.
+  const series = new Match(), bout = (zero, one) => { if (series.done) series.next(); const first = series.fish; play(series, first ? one : zero); series.next(); play(series, first ? zero : one); return series.run; };
+  assert.deepEqual(bout(3, 3), null);
+  assert.deepEqual(bout(5, 2), { who: 0, n: 1, ended: 0 });
+  assert.deepEqual(bout(5, 2), { who: 0, n: 2, ended: 0 });
+  assert.deepEqual(bout(4, 4), { who: 0, n: 2, ended: 0 });
+  assert.deepEqual(bout(5, 2), { who: 0, n: 3, ended: 0 });
+  assert.deepEqual(bout(1, 6), { who: 1, n: 1, ended: 3 });
+  assert.deepEqual([bout(1, 6), series.wins], [{ who: 1, n: 2, ended: 0 }, [3, 2]]);
 
   // The second turn is over the moment its fish has one more than the first, and not at as many. The first has nothing to beat.
   const against = (mark, eaten) => { const m = new Match(); m.duel.count = 99; m.tick(dt, [idle, idle]); assert.ok(!m.duel.over, 'won the first turn'); play(m, mark); m.next(); m.duel.count = eaten; m.tick(dt, [idle, idle]); return m; };

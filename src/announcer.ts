@@ -1,5 +1,6 @@
 import { clamp } from './grid';
-import { quip } from './quip';
+import { quip, type Mood } from './quip';
+import type { Jab } from './rivalry';
 
 const calls = {
   miss: ['Just missed it.', 'Too slow!', 'All water.', 'Airball.', 'So close.', 'Nice dodge!', 'By a fin!', 'Slippery!'],
@@ -10,6 +11,18 @@ const calls = {
   tiny: ['Real brave.', 'Bite size.', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Was that necessary?', 'A whole crumb!', 'Picking on plankton?'],
 };
 type Moment = keyof typeof calls;
+/** What he says between two matches: lines of the same voice that mean something else there, and how they look. */
+export const JABS: Readonly<Record<Jab, { readonly mood: Mood; readonly lines: readonly string[] }>> = {
+  close: { mood: 'miss', lines: ['So close.', 'By a fin!', 'Just missed it.'] },
+  win: { mood: 'spree', lines: ['Too slow!', 'No crumbs.', 'Nailed it.', 'Solid hit.', 'Ouch.'] },
+  rout: { mood: 'bonk', lines: ['Picking on plankton?', 'Was that necessary?', 'Poor guy.', 'Big bully.', 'Tiny snack.'] },
+  streak: { mood: 'spree', lines: ['Still hungry?', 'Relax.', 'Save some.', 'Pace yourself.'] },
+  upset: { mood: 'gulp', lines: ['Payday!', 'Lunch is cancelled.', 'Worth it.'] },
+  level: { mood: 'spill', lines: ['Refund.', 'Still there.'] },
+  draw: { mood: 'miss', lines: ['Airball.', 'All water.'] },
+  dare: { mood: 'tiny', lines: ['Real brave.', 'Still hungry?', 'Use your head.'] },
+  leave: { mood: 'spill', lines: ['Check, please.', 'To go!'] },
+};
 type Point = { x: number; y: number };
 /** Art pixels a line may be wide before it breaks in two, and those kept clear beside it. */
 const ROOM = 145, ASIDE = 14;
@@ -17,7 +30,7 @@ const chance = { miss: .28, bonk: .45, spree: .8, gulp: .75, spill: .65, tiny: .
 
 /** Keep the decks across lives and role swaps. Only time spent playing counts. */
 export class Commentary {
-  private decks = new Map<Moment, string[]>();
+  private decks = new Map<Moment | Jab, string[]>();
   private last = '';
   private wait = 3;
   private now = 0;
@@ -44,18 +57,23 @@ export class Commentary {
 
   pick(kind: Moment): string | undefined {
     if (this.wait > 0 || this.random() >= chance[kind]) return;
+    this.wait = 13 + this.random() * 7;
+    return this.draw(kind, calls[kind]);
+  }
+  /** Between two matches he always has something to say. */
+  jab(kind: Jab): string { return this.draw(kind, JABS[kind].lines); }
+
+  private draw(kind: Moment | Jab, lines: readonly string[]): string {
     let deck = this.decks.get(kind);
     if (!deck?.length) {
-      deck = [...calls[kind]];
+      deck = [...lines];
       this.decks.set(kind, deck);
       // Keep the last line out of the first draw when refilling.
       const i = deck.indexOf(this.last);
       if (i >= 0) deck.push(...deck.splice(i, 1));
     }
     const n = deck.length - Number(deck.at(-1) === this.last);
-    this.last = deck.splice(Math.floor(this.random() * n), 1)[0];
-    this.wait = 13 + this.random() * 7;
-    return this.last;
+    return this.last = deck.splice(Math.floor(this.random() * n), 1)[0];
   }
 }
 
@@ -80,6 +98,7 @@ export class Announcer extends Commentary {
     const x = (at.x - camera.x) / camera.w, y = (at.y - camera.y) / camera.h;
     const gap = Math.min(.25, 55 / camera.h);
     const { tag } = this, u = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 2;
+    if (tag.parentNode !== document.body) document.body.append(tag);
     tag.dataset.kind = kind;
     tag.replaceChildren(...quip(line, kind, Math.min(ROOM, innerWidth / u - 2 * ASIDE)));
     // On whole screen pixels, or its own would come out uneven. What flies off it has room at the sides.
@@ -87,6 +106,18 @@ export class Announcer extends Commentary {
     const side = Math.min(ASIDE * u, Math.max(0, (innerWidth - w) / 2));
     tag.style.left = snap(Math.max(side, Math.min(innerWidth - side - w, x * innerWidth - w / 2)));
     tag.style.top = snap(clamp(y < .2 + gap ? y + gap : y - gap, .2, .84) * innerHeight - h / 2);
+    this.speak(line);
+  }
+
+  /** In a row of its own on the board (rivalry.ts), as large as the rest of that. */
+  tease(kind: Jab, stage: HTMLElement): void {
+    const line = this.jab(kind), { mood } = JABS[kind], { tag } = this;
+    tag.dataset.kind = mood;
+    tag.style.left = tag.style.top = '';
+    // One that is still there is said over: its letters start again.
+    tag.replaceChildren();
+    stage.append(tag);
+    tag.replaceChildren(...quip(line, mood, Infinity));
     this.speak(line);
   }
 }

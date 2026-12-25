@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 export async function testAnnouncer(load) {
-  const { Commentary } = await load('announcer');
+  const { Commentary, JABS } = await load('announcer');
   const mic = new Commentary(() => 0);
   assert.equal(mic.pick('miss'), undefined);
   mic.tick(3);
@@ -24,6 +24,13 @@ export async function testAnnouncer(load) {
     }
   }
   assert.equal(all.size, 48);
+  // Between two matches he only says what he has a voice for, always something, and never the same twice running.
+  const taunts = new Commentary();
+  for (const [kind, { lines }] of Object.entries(JABS)) {
+    for (const line of lines) assert.ok(all.has(line), `nobody has recorded ${line}`);
+    let last;
+    for (let i = 0; i < 12; i++) { const line = taunts.jab(kind); assert.ok(lines.includes(line) && line !== last, `${kind}: ${line} twice`); last = line; }
+  }
   // Every line can be set in the big letters, and in two rows it fits a narrow phone and is gone before its tag is.
   const { GLYPHS, HIGH, across, letterPixels, rowsOf } = await load('quip');
   for (const [c, rows] of Object.entries(GLYPHS)) assert.ok(rows.length === HIGH && rows.every(r => r.length === rows[0].length), `ragged letter ${c}`);

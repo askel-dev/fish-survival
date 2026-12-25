@@ -107,23 +107,43 @@
 /* The number that won, on the moon, is twice as big as in the rows. */
 .round .dusk .crown { top: calc(-9 * var(--u)); left: calc(50% - 7.5 * var(--u)); scale: 2; }
 @keyframes round-crown { from { translate: 0 calc(-20 * var(--u)); opacity: 0; } }
-/* Results. The middle column holds the units and the two actions. */
+/* The board between two matches (rivalry.ts). The middle column holds the units and the two actions. */
+.round .stage { position: relative; height: calc(30 * var(--u)); width: 100%; }
+.round .stage .callout { position: absolute; left: 50%; top: 0; translate: -50% 0; }
 .round .board, .round .votes { display: grid; grid-template-columns: calc(74 * var(--u)) calc(30 * var(--u)) calc(74 * var(--u)); }
+.round .board { position: relative; }
 .round .standing, .round .middle, .round .ballot, .round .actions { display: grid; place-items: center; }
 .round .middle, .round .actions { grid-column: 2; grid-row: 1; }
-.round .standing, .round .middle { grid-template-rows: calc(24 * var(--u)) calc(54 * var(--u)) calc(26 * var(--u)); }
+.round .standing, .round .middle { grid-template-rows: calc(22 * var(--u)) calc(56 * var(--u)) calc(24 * var(--u)); }
 .round .middle > :first-child { grid-row: 2; }
-.round .standing .tag { position: relative; }
-.round .standing .crown { top: calc(-10 * var(--u)); left: 50%; margin-left: calc(-7.5 * var(--u)); }
-.round .standing .won { animation: round-won .5s steps(2) 3; }
-@keyframes round-won { 50% { translate: 0 calc(-2 * var(--u)); } }
-.round .votes { margin-top: calc(9 * var(--u)); pointer-events: auto; }
+.round .middle > :last-child { grid-row: 3; }
+.round .score { position: relative; display: grid; place-items: center; width: 100%; height: 100%; }
+/* Whoever hits is in front. */
+.round .score.up { z-index: 1; }
+.round .score .numeral { grid-area: 1 / 1; }
+.round .fire { position: absolute; left: 50%; bottom: calc(5 * var(--u)); translate: -50% 0; }
+/* What to ram the other with, behind the number it moves. */
+.round .tip { position: absolute; top: 50%; translate: 0 -50%; transition: opacity .2s; }
+.round .tip > * { animation: round-shove 1.1s steps(1) infinite; }
+.round .tip.gone { opacity: 0; }
+.round .standing:nth-child(2) .tip { right: calc(50% + var(--clear) * var(--u)); --way: 1; }
+.round .standing:nth-child(3) .tip { left: calc(50% + var(--clear) * var(--u)); --way: -1; }
+@keyframes round-shove { 0%, 60% { translate: 0 0; } 61%, 80% { translate: calc(var(--way) * 3 * var(--u)) 0; } 81%, 100% { translate: 0 0; } }
+/* The crown is whoever's leads. Level, it hangs between them. */
+.round .board > .crown { top: calc(-8 * var(--u)); margin-left: calc(-7.5 * var(--u)); z-index: 2; animation: none; }
+.round .board > .loose { top: calc(9 * var(--u)); }
+.round .loose > * { animation: round-loose-crown 1.4s steps(1) infinite; }
+@keyframes round-loose-crown { 0%, 100% { translate: 0 0; rotate: -8deg; } 25% { translate: 0 calc(-1 * var(--u)); rotate: 0deg; } 50% { translate: 0 calc(-2 * var(--u)); rotate: 8deg; } 75% { translate: 0 calc(-1 * var(--u)); rotate: 0deg; } }
+.round .votes { margin-top: calc(6 * var(--u)); pointer-events: auto; }
 .round .votes.wait { visibility: hidden; }
 .round .ballot, .round .actions { grid-auto-rows: calc(30 * var(--u)); }
 .round .ballot button { width: calc(70 * var(--u)); min-height: calc(26 * var(--u)); padding-inline: calc(4 * var(--u)); }
 .round .ballot + .ballot button { flex-direction: row-reverse; }
+/* The other has answered and waits. */
+.round .awaited button > :first-child { animation: round-nudge .7s steps(1) infinite; }
 .round .check { display: grid; place-items: center; width: calc(14 * var(--u)); height: calc(14 * var(--u)); box-sizing: border-box; border: var(--u) solid var(--mine); border-radius: 50%; }
 .round .check canvas { visibility: hidden; }
+.round .ballot [aria-pressed=true] { border-image-source: var(--pill); }
 .round [aria-pressed=true] .check { background: var(--mine); }
 .round [aria-pressed=true] .check canvas { visibility: visible; filter: brightness(.2); }
 .round .picks { display: flex; gap: calc(10 * var(--u)); margin-top: calc(8 * var(--u)); pointer-events: auto; }
@@ -143,6 +163,6 @@
 .round .gulp { z-index: 4; }
 
 @media (prefers-reduced-motion: reduce) {
-  .round .nudge, .round .now .go > :first-child, .round .token > *, .round .token .holds > canvas, .round .standing .won, .round .crown, .round .news > *, .round .dark { animation: none; }
+  .round .nudge, .round .now .go > :first-child, .round .token > *, .round .token .holds > canvas, .round .tip > *, .round .awaited button > :first-child, .round .loose > *, .round .crown, .round .news > *, .round .dark { animation: none; }
   .round .dive { display: none; }
 }

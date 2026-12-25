@@ -122,7 +122,7 @@ export interface Stand {
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const unit = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 3;
-const pillOf = (n: 1 | 2) => `url("data:image/svg+xml,${encodeURIComponent(pill.replaceAll('#ffbe70', COLOURS[n]))}")`;
+export const pillOf = (n: 1 | 2) => `url("data:image/svg+xml,${encodeURIComponent(pill.replaceAll('#ffbe70', COLOURS[n]))}")`;
 
 const cap = (key: string, text: string) => { const k = document.createElement('kbd'); k.dataset.key = key; k.textContent = text; return k; };
 const thing = ({ kind, brand }: Seat) => (kind === 'pad' ? controller(brand) : keyboard(kind));

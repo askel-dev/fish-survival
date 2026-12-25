@@ -186,8 +186,9 @@ const MOMENTS: readonly Moment[] = [
     tick: (_, was) => { now.left = Math.max(.6, began - s); hour = hourAt(now.left); roam(s + 6); lunge(s - 5, was - 5); } },
   { name: 'Nightfall', lasts: 4, face: () => icon(['...####.', '..###...', '.###....', '.###....', '.###....', '..###...', '...####.'], P.birch[4]), enter: () => { set(1, 9, 2); },
     tick: (_, was) => { now.left = Math.max(0, began - s); hour = hourAt(now.left); roam(s + 12); if (s > began) pace = { fish: 30, hunter: 10 }; if (at(began, was)) ui.end('dusk', 2, 9); } },
-  { name: 'Won by two', lasts: 6, holds: true, face: () => icon(['############.#', '############.#', '.............', '#######......', '#######......'], P.gold[4]), enter: () => { if (!playing) { set(0, 9, 2); ui.end('dusk', 2, 9); } target = loop(8); ui.result({ 1: 7, 2: 9 }, [ONE, TWO]); }, tick: () => { roam(s + 16); pace = { fish: 30, hunter: 20 }; } },
-  { name: 'A draw', lasts: 6, holds: true, face: () => icon(['#########', '#########', '.........', '#########', '#########']), enter: () => { set(18, 7, 2); ui.end('caught', 2, 7); s = 1.2; frozen = true; }, tick: (_, was) => { if (at(1.6, was)) ui.result({ 1: 7, 2: 7 }, [ONE, TWO]); } },
+  { name: 'Won by two', lasts: 6, holds: true, face: () => icon(['############.#', '############.#', '.............', '#######......', '#######......'], P.gold[4]), enter: () => { if (!playing) { set(0, 9, 2); ui.end('dusk', 2, 9); } target = loop(8); ui.result([7, 9], [1, 2], [ONE, TWO], { who: 1, n: 1, ended: 0 }); }, tick: () => { roam(s + 16); pace = { fish: 30, hunter: 20 }; } },
+  { name: 'A draw', lasts: 6, holds: true, face: () => icon(['#########', '#########', '.........', '#########', '#########']), enter: () => { set(18, 7, 2); ui.end('caught', 2, 7); s = 1.2; frozen = true; }, tick: (_, was) => { if (at(1.6, was)) ui.result([7, 7], [2, 2], [ONE, TWO]); } },
+  { name: 'Three on end', lasts: 8, holds: true, face: () => icon(['....#....', '...##....', '..###.#..', '.####.##.', '.#######.', '#########', '#########', '.#######.', '..#####..'], P.red[4]), enter: () => { set(0, 14, 2); ui.end('dusk', 2, 14); ui.result([5, 14], [1, 3], [ONE, TWO], { who: 1, n: 3, ended: 0 }); }, tick: () => { roam(s + 16); pace = { fish: 30, hunter: 20 }; } },
   { name: 'Paused', lasts: 6, holds: true, face: () => icon(['##..##', '##..##', '##..##', '##..##', '##..##', '##..##']), enter: () => { set(31, 4, 2); frozen = true; ui.pause(holders); } },
   { name: 'A controller pulled out', lasts: 6, holds: true, face: () => { const c = controller('xbox'); c.style.zoom = '.36'; return c; }, enter: () => { set(31, 4, 2); frozen = true; ui.pause(holders, TWO, [TWO, { n: 2, kind: 'right', brand: 'xbox' }]); } },
 ];
@@ -195,7 +196,7 @@ const MOMENTS: readonly Moment[] = [
 const MATCH = [0, 1, 2, 3, 4, 5, 6, 7];
 let moment = 0, playing = true;
 
-const KEYS = '123456789pu';
+const KEYS = '123456789tpu';
 const nav = $('nav'), picks = MOMENTS.map((m, i) => {
   const b = document.createElement('button');
   b.append(m.face()); b.ariaLabel = b.title = `${m.name} (${KEYS[i].toUpperCase()})`;
