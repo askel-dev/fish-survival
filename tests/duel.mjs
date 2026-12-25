@@ -471,6 +471,20 @@ export async function testDuel(load) {
   assert.deepEqual(bout(1, 6), { who: 1, n: 1, ended: 3 });
   assert.deepEqual([bout(1, 6), series.wins], [{ who: 1, n: 2, ended: 0 }, [3, 2]]);
 
+  // All the fish can eat has a dark line round it, keeps its colours however deep it is, and still shows after dark. What is too big for it has none of that, nor has any where nobody asks for it. One with a light of its own keeps that at night.
+  {
+    const { Duel: Sea } = await load('duel'), { aboveOf } = await load('fish-above'), { species } = await load('species'), sea = new Sea(), long = KINDS.orange.length, all = sea.shoals.schools.flatMap(s => s.fish), glows = aboveOf(species.find(s => s.genome.variant === 'moonfish'), 14);
+    all[0].above = glows; all[1].deep = 90; all[1].above = { ...all[2].above, len: long - 1, lights: null };
+    const drawn = (dark, picks) => { const seen = []; sea.shoals.draw({ env: { dark }, sees: () => true, fishShade() {}, halo() {}, foam() {}, under() {}, fish: f => seen.push(f) }, 0, null, picks); return new Map(all.map(f => [f, seen.find(s => s.x === f.x && s.y === f.y)])); };
+    const day = drawn(0, long), night = drawn(1, long), plain = drawn(0), food = all.filter(f => f.above.len < long), big = all.filter(f => f.above.len >= long), dim = c => (c & 255) + (c >> 8 & 255) + (c >> 16 & 255) < 180;
+    assert.ok(food.length > 40 && big.length > 3 && glows.lights, `${food.length} to eat, ${big.length} too big`);
+    assert.ok(food.every(f => { const s = day.get(f); return dim(s.art.outline) && s.down <= 8 && s.deep <= 8 && s.shine > 0; }), 'what it can eat does not stand out');
+    assert.ok(big.every(f => !day.get(f).art.outline && !night.get(f).art.outline && day.get(f).down === Math.round(f.deep)), 'what is too big for it looks like food');
+    assert.ok([...plain.values()].every(s => !s.art.outline && s.shine === undefined), 'marked without being asked');
+    assert.ok(food.every(f => !f.above.lights === !!night.get(f).art.outline && !f.above.lights === night.get(f).shine > 0), 'one that shines lost its light');
+    assert.equal(day.get(all[1]).art, drawn(0, long).get(all[1]).art, 'made again each frame');
+  }
+
   // The second turn is over the moment its fish has one more than the first, and not at as many. The first has nothing to beat.
   const against = (mark, eaten) => { const m = new Match(); m.duel.count = 99; m.tick(dt, [idle, idle]); assert.ok(!m.duel.over, 'won the first turn'); play(m, mark); m.next(); m.duel.count = eaten; m.tick(dt, [idle, idle]); return m; };
   for (const mark of [0, 7]) {

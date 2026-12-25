@@ -284,7 +284,7 @@ export class Backdrop {
         const sx = cx + shark.x, sy = cy + shark.y, fx = cx + fish.x, fy = cy + fish.y;
         v.fishShade(sx, sy, shark.h, 64 * shark.size, 26 * shark.size, 40);
         for (const c of crumbs) if (c.wet > 0) for (let j = 0; j < c.big; j++) for (let i = 0; i < c.big; i++) v.under(cx + c.x + i, cy + c.y + j, sunk(c.c, c.wet / 3), Math.round(4 + c.wet * 30));
-        if (reeling) dazed.draw(v, reeling, antics.t, env.night, calm); else if (!this.above) hunter((x, y, c) => v.under(sx + x, sy + y, c, Math.round(shark.deep), true));
+        if (reeling) dazed.draw(v, reeling, antics.t, env.night > .5, calm); else if (!this.above) hunter((x, y, c) => v.under(sx + x, sy + y, c, Math.round(shark.deep), true));
         const art = this.art(fish.size), put: Put = (x, y, c) => v.under(fx + x, fy + y, sunk(c, fish.by), Math.round(fish.deep), true), taken = this.titled ? undefined : this.stands.find(s => s.side === 'fish');
         v.fishShade(fx, fy, fish.h, art.len, art.wide, 12);
         drawAbove(art, fish.h, other.beat, other.bend, put, 0, other.stroke);

@@ -1083,11 +1083,11 @@ function draw(bare = false): void {
     x, y, t, env, glows, reefFade: .18, sweep,
     under(v) {
       if (!bare) ui.under({ under: (x, y, c, deep) => v.under(x, y, c, deep), over() {} });
-      shoals.draw(v, 0, duel.gold);
+      shoals.draw(v, 0, duel.gold, f.length);
       bubbles(v, t, false);
       if (sunk < 1) {
         dazed.left(v, calmer.matches);
-        if (h.wall && !sunk) dazed.draw(v, h, t, env.night, calmer.matches);
+        if (h.wall && !sunk) dazed.draw(v, h, t, true, calmer.matches);
         else { drawHammerhead(v, shark); gaze.draw(v, shark, calmer.matches); }
         if (mouth && !sunk) drawMouthful(v, f.snout, mouth.fish, mouth.left);
         if (duel.over !== 'caught') balloon.draw(v, f, Math.round(lerp(5, 90, sunk)), calmer.matches);

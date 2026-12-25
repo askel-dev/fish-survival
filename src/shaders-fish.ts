@@ -147,7 +147,7 @@ export const sharkVertex = COMMON + VERTEX + `
 layout(location = 0) in vec4 a0; layout(location = 1) in vec4 a1; layout(location = 2) in vec4 a2; layout(location = 3) in vec4 a3;
 flat out vec4 b0; flat out vec4 b1; flat out vec4 b2; flat out vec4 b3;
 void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; gl_Position = boxed(ivec2(a0.xy) - ${SHARK.reach + 1}, ivec2(a0.xy) + ${SHARK.reach + 2}); }`;
-/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank, its turn, and gold/shine flag, `b3` its charge and how much of its line shines. */
+/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank, its turn, and gold/shine flag, `b3` its charge and whether it is a player's. */
 export const sharkFragment = COMMON + WET_OUT + `
 flat in vec4 b0; flat in vec4 b1; flat in vec4 b2; flat in vec4 b3;
 uniform sampler2D low;
@@ -211,10 +211,10 @@ void main() {
     line = true; to -= dot(ROUND[k], vec2(${f(LIGHT[0])}, ${f(LIGHT[1])}));
   }
   if (line) {
-    // Dark all round, but pale where the light hits it. A fresh charge lights up that side, and for a moment all of it. After dark a player's shines.
-    if (hash(int(d.x), int(d.y)) < b3.y) o = mix(${tint(RIM.night)}, ${tint(RIM.charged)}, charge) * SHINES;
-    else if (to > 0.) o = gold ? GEDGE : charge > 0. ? mix(${tint(RIM.night)}, ${tint(RIM.charged)}, charge) * SHINES : ${tint(RIM.lit)};
-    else o = charge > .6 ? ${tint(RIM.charged)} * SHINES : gold ? ${tint(RIM.gold)} : ${tint(RIM.dark)};
+    // A player's shines all the way round, and brighter with a charge. Any other is dark, but pale where the light hits it.
+    if (b3.y > 0.) o = mix(${tint(RIM.night)}, ${tint(RIM.charged)}, charge) * SHINES;
+    else if (to > 0.) o = gold ? GEDGE : ${tint(RIM.lit)};
+    else o = gold ? ${tint(RIM.gold)} : ${tint(RIM.dark)};
   }
   else if (o.a == 0.) discard;
   // Its charge is in its side fins: more of them the more there is.

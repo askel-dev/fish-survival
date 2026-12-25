@@ -21,6 +21,8 @@ const BLINKS = 4.3, BLINK = .11;
 /** Seconds they stay shut once the light has gone, those a shake of the head takes, how often it goes to and fro meanwhile, and how far, in radians. */
 const DAZZLED = .25, SHAKES = .42, TOS = 3, FAR = .17;
 
+/** How big they are squeezed shut: enough for a > and a < to be read from across the room, in lids as pale as its teeth. */
+const SQUEEZED = 5.2;
 /** Rays round each eye while the light is in them: how far off they begin, how long the least of them is, how much more every other has, and how fast they flicker. */
 const RAYS = { from: 7, least: 5, more: 5, beats: 6 } as const;
 
@@ -80,7 +82,7 @@ export class Gaze {
   /** Draws them. They shine after dark, as its jaws do, but less of that comes up the deeper it is. `still` is for whoever wants less motion: they don't go round. `over` puts them over the jaws, while those are open. */
   draw(v: Painter, s: Hammerhead, still = false, over = false): void {
     if (!v.sees(s.x, s.y, SHARK.reach + 4)) return;
-    const { x, y, h, deep, gold } = s, r = 4.25 + this.big * .85, out = Math.ceil(r + 1), c = Math.cos(h), q = Math.sin(h), lid = (gold ? GOLD_BACK : BACK)[3];
+    const { x, y, h, deep, gold } = s, r = this.shut ? SQUEEZED : 4.25 + this.big * .85, out = Math.ceil(r + 1), c = Math.cos(h), q = Math.sin(h), lid = (gold ? GOLD_BACK : BACK)[3];
     for (const side of [-1, 1]) {
       const [X, Y] = this.eye(s, side);
       const turn = still ? 0 : this.dizzy * side, room = r - 2.6, lx = Math.round((this.x * Math.cos(turn) - this.y * Math.sin(turn)) * room), ly = Math.round((this.x * Math.sin(turn) + this.y * Math.cos(turn)) * room);
@@ -88,14 +90,14 @@ export class Gaze {
         const d = Math.hypot(i, j);
         if (d > r + 1) continue;
         // Squeezed shut it is all lid, with a crease in it: > and <.
-        const fold = this.shut && Math.abs(Math.abs(i * c + j * q) * .8 - side * (j * c - i * q) - 1.6) < .8;
+        const fold = this.shut && Math.abs(Math.abs(i * c + j * q) * .8 - side * (j * c - i * q) - 1.4) < 1;
         // The lid comes down from behind, with a dark line along it.
         const p = i - lx, n = j - ly, near = Math.hypot(p, n), shut = -(i * c + j * q) / r - 1 + this.lid * 2;
-        const at: Color = d > r ? PUPIL : this.shut ? (fold ? PUPIL : lid) : shut > 0 ? (shut < .24 ? PUPIL : lid) : p === 0 && Math.abs(n) < 3 ? PUPIL : p === -1 && n === -2 ? GLINT : near < 2.9 ? IRIS : i + j > r * .8 ? SHADE : BALL;
+        const at: Color = d > r ? PUPIL : this.shut ? (fold ? PUPIL : PALE) : shut > 0 ? (shut < .24 ? PUPIL : lid) : p === 0 && Math.abs(n) < 3 ? PUPIL : p === -1 && n === -2 ? GLINT : near < 2.9 ? IRIS : i + j > r * .8 ? SHADE : BALL;
         if (over) v.foam(x + X + i, y + Y + j, lit(at)); else v.under(x + X + i, y + Y + j, deep > HIGH ? shining(at, 1) : lit(at), deep, true);
       }
     }
   }
 }
-const BALL = ink('#fff0c0'), SHADE = ink('#dcb87c'), IRIS = ink('#ffab1f'), PUPIL = ink('#120c1c'), GLINT = P.foam[2];
+const PALE = P.birch[4], BALL = ink('#fff0c0'), SHADE = ink('#dcb87c'), IRIS = ink('#ffab1f'), PUPIL = ink('#120c1c'), GLINT = P.foam[2];
 const FLASH = lit(P.foam[2]), RAY = lit(P.gold[4]);

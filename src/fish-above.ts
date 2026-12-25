@@ -24,7 +24,7 @@ export interface Above {
   early: number;
   /** A line of its darkest tone along the foot, on fish big enough to spare the pixels. */
   edged: boolean;
-  /** The colour of a line round all of it, for a player's: it can be told from the reef, and glints and foam give way to it. */
+  /** The colour of a line round all of it, for a player's and for what that can eat (shoal.ts): it can be told from the reef, and glints and foam give way to it. While it has one it doesn't shine after dark. */
   outline?: Color;
   /** How strongly its skin shows, by its size, and whether that is scales or blotches. */
   grain: number;
