@@ -349,7 +349,7 @@ export function paintGround(tile: Tile, i: number): Color {
 /* ------------------------------------------------------------------ the tiles there are */
 
 // A sparse cache shared by the camera and simulation. The current frame's tiles stay pinned.
-const CACHE_TILES = 768; // 9 MiB at 32 x 32, plus any excess needed by a single frame.
+let most = 768; // 9 MiB at 32 x 32, plus any excess needed by a single frame, and more once more is asked for at a time (`warmTerrain`).
 const held = new Map<number, Tile>();
 const cols = (WORLD.x1 - WORLD.x0) / TILE;
 const key = (x: number, y: number) => Math.floor((y - WORLD.y0) / TILE) * cols + Math.floor((x - WORLD.x0) / TILE);
@@ -364,7 +364,7 @@ export function beginTerrainFrame(): void { frames++; }
 /** Lets go of the tile that has gone unread the longest, if the cache is full. */
 function makeRoom(): Tile | undefined {
   let oldest: Tile | undefined;
-  if (held.size >= CACHE_TILES) for (const tile of held.values()) if (tile.used < frames && (!oldest || tile.used < oldest.used)) oldest = tile;
+  if (held.size >= most) for (const tile of held.values()) if (tile.used < frames && (!oldest || tile.used < oldest.used)) oldest = tile;
   if (oldest) held.delete(key(oldest.x0, oldest.y0));
   return oldest;
 }
@@ -458,6 +458,8 @@ export function warmTerrain(x: number, y: number, w: number, h: number): void {
   const here = [x, y, x + w, y + h].map(cornerOf).join();
   if (here === warmed) return;
   warmed = here;
+  // Room for all of it: or the first of it would be gone before the last had come.
+  most = Math.max(most, Math.ceil((w + AHEAD * 2) / TILE + 1) * Math.ceil((h + AHEAD * 2) / TILE + 1));
   // Nearest first.
   for (const by of [TILE, AHEAD]) missing(by, (tx, ty) => { order(tx, ty); return false; });
 }

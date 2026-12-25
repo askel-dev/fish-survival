@@ -4,9 +4,10 @@ import { GRIPS, LIGHTS, SLACK, airGrip, chargeGrip } from './dualsense';
 import { Balloon } from './balloon-art';
 import { Bot } from './bot';
 import { bubbles } from './bubbles';
+import { Chart, viewOf } from './chart';
 import { drawHammerhead, hammerheadGlows, lies } from './cast';
 import { Dazed, thud } from './dazed';
-import { ARENA, Match, TURN, type DuelEvent, type Ending, type Who } from './duel';
+import { Match, TURN, type DuelEvent, type Ending, type Who } from './duel';
 import { Film } from './film';
 import { Gaze } from './gaze';
 import { FINAL, hurryAt } from './countdown';
@@ -25,18 +26,19 @@ import { RoundUi, SETS, hourAt, nextDay, type Holder, type Now } from './round';
 import { Screen } from './screen';
 import { Seats, type SeatId } from './seats';
 import { Sound, type Tune } from './sound';
-import { KINDS, type Bounds, type Swimmer } from './swimmer';
+import { HOME_SPOT, LEAST, MOST, SPOTS, arenaOf, dealer, type Arena, type Spot } from './spots';
+import { KINDS, type Swimmer } from './swimmer';
 import { Modes } from './modes';
 import { Title } from './title';
 import { turnStrength } from './touch';
 
 /*
- * The game for two on one computer: the title, the joining screen, then a match of two turns in one still view of the home reef.
+ * The game for two on one computer: the title, the joining screen, then a match of two turns in one still view of one spot of the sea (spots.ts).
  * The rules are in duel.ts, what the players are shown is in title.ts, lobby.ts and round.ts; this holds them together.
  */
 
-/** The title, and who plays. Then where a match is: the film before it, both finding their animal, a turn, the news of how it ended, and of who won. */
-type Phase = 'title' | 'modes' | 'lobby' | 'film' | 'meet' | 'play' | 'over' | 'result';
+/** The title, and who plays. Then where a match is: the film before it, the island from above, both finding their animal, a turn, the news of how it ended, and of who won. */
+type Phase = 'title' | 'modes' | 'lobby' | 'film' | 'chart' | 'meet' | 'play' | 'over' | 'result';
 interface Hands extends Holder { readonly seat: SeatId }
 /** Seconds the news of a turn stays, by how it ended, and after how many a player may have it go. */
 const NEWS = { caught: 2.3, dusk: 2.8, won: SETS + 2.3 } as const, READ = 1.5, CALM = .6;
@@ -46,15 +48,13 @@ const NIGHT = 1.5;
 const SEEN = .9, SWAP = 2;
 /** Seconds after a bite at which nothing shows between the jaws (jaw.ts), and those the animals take to sink out of sight at dusk, and to rise. */
 const HIDDEN = .36, SINK = .7;
-/** The least of the reef that is in view, and the most of it that is played in. */
-const LEAST = { w: 545, h: 300 }, MOST = { w: 700, h: 380 };
-const MIDDLE = { x: (ARENA.x0 + ARENA.x1) / 2, y: (ARENA.y0 + ARENA.y1) / 2 };
 const NOON = envAt(13), STILL: Steering = { x: 0, y: 0, fast: false };
 
 const $ = <T extends Element>(s: string) => document.querySelector<T>(s)!;
 const canvas = $<HTMLCanvasElement>('#sea'), screen = new Screen(canvas), seats = new Seats(), sound = new Sound();
 const announcer = new Announcer(line => sound.announce(line));
 const lobby = new Lobby($('#lobby'), seats), ui = new RoundUi($('#round')), film = new Film();
+const chart = new Chart($('#round'), canvas);
 /** Whoever comes back from the game for one has seen the title. */
 const seen = location.hash === '#join' || location.hash === '#modes';
 const modes = new Modes($('#modes'), seats);
@@ -64,7 +64,12 @@ const balloon = new Balloon(KINDS.orange.length);
 
 let phase: Phase = location.hash === '#join' ? 'lobby' : seen ? 'modes' : 'title', since = 0, t = 0;
 let view: Painter, u = 3, corner = { x: 0, y: 0 };
-let match: Match | null = null, arena: Bounds = ARENA;
+let match: Match | null = null;
+/** Where it is played. */
+let spot: Spot = HOME_SPOT, arena: Arena = arenaOf(spot, LEAST.w, LEAST.h);
+const deal = dealer();
+/** In a development build `?spot=light` has every match there. */
+const only = import.meta.env.DEV ? SPOTS.find(s => s.id === new URLSearchParams(location.search).get('spot')) : undefined;
 /** Who P1 and P2 are, and what they hold. */
 let hands: [Hands, Hands];
 let bot: Bot | null = null;
@@ -104,12 +109,21 @@ function scaleFor(w: number, h: number): { scale: number; even: boolean } {
   const dpr = devicePixelRatio || 1, most = Math.min(innerWidth * dpr / w, innerHeight * dpr / h) + 1e-6, whole = Math.floor(most);
   return whole / most > .8 ? { scale: whole, even: true } : { scale: most, even: false };
 }
-/** What of the reef a match is played in: as much as shows, so that the edge of the page is the edge of the water. */
-function choose(): Bounds {
+/** How much of a spot a match is played in: as much as shows, so that the edge of the page is the edge of the water. */
+function room(): readonly [w: number, h: number] {
   const dpr = devicePixelRatio || 1, { scale } = scaleFor(LEAST.w, LEAST.h);
-  const wide = clamp(innerWidth * dpr / scale, LEAST.w, MOST.w) / 2, high = clamp(innerHeight * dpr / scale, LEAST.h, MOST.h) / 2;
-  return { x0: MIDDLE.x - wide, y0: MIDDLE.y - high, x1: MIDDLE.x + wide, y1: MIDDLE.y + high };
+  return [clamp(innerWidth * dpr / scale, LEAST.w, MOST.w), clamp(innerHeight * dpr / scale, LEAST.h, MOST.h)];
 }
+/** Another spot for the next match. */
+function choose(): void {
+  spot = only ?? deal();
+  arena = arenaOf(spot, ...room());
+  ui.signs = spot.signs;
+  canvas.ariaLabel = `${spot.name} from above, with an orange fish and a hammerhead`;
+}
+/** All the spots, as large as they would be in this window, and the part of the island they are in. */
+const everywhere = (): Arena[] => SPOTS.map(s => arenaOf(s, ...room()));
+const island = () => viewOf(everywhere(), innerWidth / innerHeight);
 /** The title and the joining screen are as coarse as the game for one. A match shows the whole of its arena, whatever becomes of the window. */
 function resize(): void {
   const dpr = devicePixelRatio || 1, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr), joining = ashore();
@@ -118,11 +132,18 @@ function resize(): void {
   const fine = Math.ceil(scale), more = fine / scale;
   view = screen.fit(Math.round(w * more), Math.round(h * more), dpr * more, fine);
   canvas.style.imageRendering = even ? '' : 'auto';
-  const at = joining ? HERE : MIDDLE, x = Math.round(at.x - view.w / 2), y = Math.round(at.y - view.h / 2);
+  const at = joining ? HERE : { x: spot.at[0], y: spot.at[1] }, x = Math.round(at.x - view.w / 2), y = Math.round(at.y - view.h / 2);
   corner = { x, y };
   u = joining ? scale / dpr : Math.max(2, Math.round(scale) / dpr);
   document.documentElement.style.setProperty('--u', `${u}px`);
   ui.fit({ at: (ax, ay) => [(ax - x) * scale / dpr, (ay - y) * scale / dpr], scale: scale / dpr, u, w: innerWidth, h: innerHeight });
+  if (phase === 'chart') {
+    // The whole island, one of the canvas's pixels to an art pixel, and made to fit by the browser.
+    const box = island(), s = Math.max(innerWidth / box.w, innerHeight / box.h);
+    view = screen.fit(box.w, box.h, 1 / s, 1);
+    corner = { x: box.x, y: box.y };
+    chart.fit(everywhere(), { ...corner, s }, { x, y, s: scale / dpr });
+  }
   if (!joining) return;
   backdrop.fit(innerWidth / u, innerHeight / u);
   backdrop.button = title.fit(innerWidth / u, innerHeight / u, u);
@@ -191,14 +212,36 @@ function begin(): void {
     return { n, seat, kind, brand };
   };
   hands = [hold(1), hold(2)];
-  arena = choose();
+  choose();
   match = new Match(hands[0].seat === start.fish ? 0 : 1, 31, arena);
   begun++;
-  turnTo(() => { lobby.close(); if (film.ready) roll(); else face(); });
+  turnTo(() => { lobby.close(); if (film.ready) roll(); else find(); });
 }
-/** The jaws part on the first turn. */
-function face(): void { film.close(); seats.still(); go('meet'); resize(); open(false); }
-/** The jaws part on the film, which is only for two who have just joined: a rematch goes straight in. */
+/** The jaws part on the island from above, and a frame finds the spot of the match. */
+function find(): void {
+  film.close();
+  seats.still();
+  go('chart');
+  resize();
+  chart.open(SPOTS.indexOf(spot));
+}
+/** It goes down there, and what is on the page then is where the first turn opens. */
+function seek(dt: number): void {
+  if (!busy) {
+    if (!chart.diving && since > SEEN && asked()) chart.hurry();
+    chart.tick(dt);
+  }
+  for (const { what, k, pan } of chart.cues.splice(0)) {
+    if (what === 'hop') sound.tick(k, false); else if (what === 'land') sound.ready(); else sound.dash(90, pan);
+    for (const h of hands) seats.feel(h.seat, what === 'hop' ? 'clock' : what === 'land' ? 'ready' : 'dash', what === 'hop' ? lerp(.3, .8, k) : 1, pan * .8);
+  }
+  if (chart.over) { chart.close(); go('meet'); resize(); open(false); draw(); return; }
+  // Who lives there shows only once it is settled where that is.
+  if (chart.diving) { match!.duel.drift(dt, STILL, STILL); stir(dt); ui.tick(0, nowOf()); draw(); return; }
+  document.documentElement.classList.remove('night');
+  view.paint({ ...corner, t, env: envAt(hourAt(TURN)), glows: [], reefFade: .18, under() {}, surface() {}, over() {} });
+}
+/** The jaws part on the film, which is only for two who have just joined: a rematch goes straight to the island. */
 function roll(): void {
   const bill = (who: Who) => ({ n: hands[who].n, colour: COLOURS[hands[who].n], bot: hands[who].kind === 'bot' });
   go('film');
@@ -222,7 +265,7 @@ function watch(dt: number): void {
       if (film.hum) seats.hum(h.seat, ...film.hum);
     }
   }
-  if (film.over || seats.paused || either('back')) { seats.still(); turnTo(face); }
+  if (film.over || seats.paused || either('back')) { seats.still(); turnTo(find); }
 }
 /** A turn opens, and waits until both have found their animal. */
 function open(swapped: boolean): void {
@@ -256,7 +299,7 @@ function on(): void {
   ui.carry(m.mark!, hands[m.hunter].n);
   open(true);
 }
-const again = (): void => turnTo(() => { ended = null; ui.clear(); match!.next(); begun++; open(false); });
+const again = (): void => turnTo(() => { ended = null; ui.clear(); choose(); match!.next(arena); begun++; find(); });
 const back = (): void => turnTo(() => {
   if (paused) pause(false);
   match = null; bot = null; missing = null; ended = null;
@@ -369,7 +412,7 @@ function tell(e: DuelEvent): void {
     const lost = duel.events.find(o => o.kind === 'spilt')?.out.length ?? 0, hard = clamp(lost / 5);
     bite(lerp(.6, 1, hard));
     crawl = lerp(.06, .2, hard); shake = lerp(2, 7, hard); scare = lerp(.4, 1, hard);
-    const side = clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1), puffs = 8 + 2 * Math.min(lost, 8);
+    const side = clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1), puffs = 8 + 2 * Math.min(lost, 8);
     sound.eat(duel.hunter.length, duel.hunter.length, side);
     sound.bitten(lost, side);
     if (duel.fish.flight) { sound.whizz(duel.fish.flight.lasts, crawl * (1 - CRAWLS), side); feel('fish', 'whizz', lerp(.45, 1, clamp(lost / 10))); }
@@ -383,14 +426,14 @@ function tell(e: DuelEvent): void {
     // It has the last laugh.
     balloon.glad(1.1);
     feel('hunter', 'bonk'); feel('fish', 'haha');
-    sound.bonk(e.glass, clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1));
+    sound.bonk(e.glass, clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1));
     return;
   }
   if (e.kind === 'spilt') { ui.spilt(e.out, duel.eaten); return; }
-  if (e.kind === 'settled') { ui.settled(e.x, e.y); balloon.burp(duel.fish, e.n, calmer.matches); sound.burp(e.n, clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1)); return; }
+  if (e.kind === 'settled') { ui.settled(e.x, e.y); balloon.burp(duel.fish, e.n, calmer.matches); sound.burp(e.n, clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1)); return; }
   if (e.kind === 'bump') { feel(e.who, 'bump', e.k, e.side); return; }
   if (e.kind === 'scrape') { feel(e.who, 'scrape', 1, e.side); return; }
-  const pan = clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1);
+  const pan = clamp((e.x - spot.at[0]) / ((arena.x1 - arena.x0) / 2), -1, 1);
   if (e.kind === 'air') {
     feel(e.who, 'air');
     if (e.who === 'hunter') { flash = FLASH; sound.recharged(pan); }
@@ -634,11 +677,12 @@ function join(dt: number): void {
   }
   backdrop.draw(view, NOON);
   title.asks(backdrop.asks);
-  // The reef of the match is made ready meanwhile, and the film before it. That begins before anything moves, and goes on once the name has landed.
+  // The whole island is made ready meanwhile, and the film before it. That begins before anything moves, and goes on once the name has landed.
   if (making && !backdrop.settled) return;
   making = true;
   film.prepare();
-  warmTerrain(MIDDLE.x - MOST.w / 2, MIDDLE.y - MOST.h / 2, MOST.w, MOST.h);
+  const { x, y, w, h } = island();
+  warmTerrain(x, y, w, h);
 }
 /** How near the hammerhead is to the fish, 0 to 1, for all that is heard. */
 const threat = (): number => { const { fish: f, hunter: h } = match!.duel; return h.wall ? 0 : clamp(1 - Math.hypot(f.x - h.x, f.y - h.y) / 170); };
@@ -646,9 +690,10 @@ function frame(dt: number): void {
   t += dt;
   shake = Math.max(0, shake - dt * 16); scare = Math.max(0, scare - dt / SCARES);
   // Before and after a turn it plays on deep down, and comes up as the turn begins.
-  sound.music(tune(), phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
+  sound.music(tune(), phase === 'chart' || phase === 'meet' || phase === 'over', phase === 'play' ? { danger: Math.max(threat(), scare), hurry: hurryAt(match!.duel.left) } : undefined);
   if (ashore()) { join(dt); return; }
   if (phase === 'film') { watch(dt); return; }
+  if (phase === 'chart') { since += dt; seek(dt); calm = either('go') ? 0 : calm + dt; return; }
   if (!waits()) { since += dt; swim(dt); ui.tick(dt, nowOf()); }
   calm = either('go') ? 0 : calm + dt;
   sound.sea(envAt(hour()).night, phase === 'play' ? threat() : 0);

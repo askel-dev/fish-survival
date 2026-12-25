@@ -5,7 +5,8 @@ import { GULP as SWALLOWS, LADEN } from './mouthful';
 import type { Steering } from './player';
 import { Prize, WORTH } from './prize';
 import { Shoals, type Fish } from './shoal';
-import { KINDS, Swimmer, type Bounds } from './swimmer';
+import type { Arena } from './spots';
+import { KINDS, Swimmer } from './swimmer';
 
 /** The still view of the home reef a turn is played in, unless the page asks for one of its own size about the same middle. */
 export const ARENA = { x0: 900, y0: 1000, x1: 1500, y1: 1330 } as const;
@@ -86,7 +87,7 @@ export class Duel {
   private t = 0;
 
   /** The same `seed` gives both turns of a match the same sea to start from. One more than `mark` wins. */
-  constructor(seed = 31, private readonly arena: Bounds = ARENA, private readonly mark = Infinity) {
+  constructor(seed = 31, private readonly arena: Arena = ARENA, private readonly mark = Infinity) {
     this.place();
     this.prize = new Prize(this.shoals, arena, seed, (x, y) => this.hunter.fits(x, y) && !this.shoals.depleted(x, y));
     this.shoals.reseed(seed);
@@ -95,11 +96,12 @@ export class Duel {
 
   /** Both where a turn opens and as they are then. */
   private place(): void {
-    const { arena, arena: { x0, y0, x1, y1 } } = this;
+    const { arena, arena: { x0, y0, x1, y1, starts } } = this;
     // Far enough apart that both have time to look round first, though the hunter can lunge at once.
-    this.fish = new Swimmer(KINDS.orange, arena, x1 - 110, y0 + 95, Math.PI);
+    const { fish, hunter } = starts ?? { fish: { x: x1 - 110, y: y0 + 95, heading: Math.PI }, hunter: { x: x0 + 45, y: y1 - 45, heading: 0 } };
+    this.fish = new Swimmer(KINDS.orange, arena, fish.x, fish.y, fish.heading);
     this.lane = null;
-    this.hunter = new Swimmer(KINDS.hammerhead, arena, x0 + 45, y1 - 45, 0);
+    this.hunter = new Swimmer(KINDS.hammerhead, arena, hunter.x, hunter.y, hunter.heading);
   }
 
   /** What happened in the last tick only. */
@@ -310,7 +312,7 @@ export class Match {
   private set = 0;
 
   /** `first` is the fish in the first turn. */
-  constructor(private first: Who = 0, private seed = 31, private readonly arena: Bounds = ARENA) { this.current = new Duel(seed, arena); }
+  constructor(private first: Who = 0, private seed = 31, private arena: Arena = ARENA) { this.current = new Duel(seed, arena); }
 
   get duel(): Duel { return this.current; }
   get turn(): 1 | 2 { return this.second ? 2 : 1; }
@@ -342,10 +344,10 @@ export class Match {
     this.streak = was?.who === winner ? { who: winner, n: was.n + 1, ended: 0 } : { who: winner, n: 1, ended: was?.n ?? 0 };
   }
 
-  /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, and the other player is the fish first. */
-  next(): void {
+  /** After a turn: the sides swap, in the same sea. After a match: another, in another sea, at another place if one is given, and the other player is the fish first. */
+  next(arena = this.arena): void {
     if (!this.current.over) return;
-    if (this.second) { this.first = other(this.first); this.seed++; this.set = 0; }
+    if (this.second) { this.first = other(this.first); this.seed++; this.set = 0; this.arena = arena; }
     else this.set = this.current.eaten;
     this.second = !this.second;
     this.current = new Duel(this.seed, this.arena, this.mark ?? undefined);
