@@ -7,6 +7,7 @@ import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
 import type { Glow, Painter } from './painter';
 import { Hunt, bites, level, type HuntCue } from './hunt';
+import { ink } from './kit';
 import { GOLD_HALO, drawThinGleam, golden, isGold, isMouthful, isThin } from './mouthful';
 import { STRIKES } from './strike';
 import { START_LENGTH, type Player } from './player';
@@ -80,6 +81,14 @@ const BERTH = 24, HUNTED = 46, HASTE = 1.7;
 /** How much of its usual room a school that swims in the lighthouse's light takes up. */
 const PACKED = .35;
 const clear = (deep: number): number => (deep < 26 ? deep : Math.round(26 + (deep - 26) * .45));
+/** What a player can eat has a dark line round it, and is drawn no deeper than this: the water takes less of its colour, and its shadow tells how deep it is. After dark, when no line shows, this much of it shines. */
+const LINE = ink('#1b1a38'), HIGH = 8, SHINES = .35;
+const lined = new WeakMap<Above, Above>();
+function withLine(a: Above): Above {
+  let to = lined.get(a);
+  if (!to) lined.set(a, to = { ...a, outline: LINE });
+  return to;
+}
 const BRED = 3, BRED_LONG = 44;
 const OPENING_LENGTH = 18, OPENING_RADIUS = 260;
 const turnTo = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -628,8 +637,8 @@ export class Shoals {
     }
   }
 
-  /** Those that are gold for the `eater` are drawn so, and so is the `prize`. They keep that colour however deep they are. */
-  draw(v: Painter, eater = 0, prize: Fish | null = null): void {
+  /** Those that are gold for the `eater` are drawn so, and so is the `prize`. They keep that colour however deep they are. With `picks`, how long somebody is, all they can eat stands out, and what is too big for them doesn't. */
+  draw(v: Painter, eater = 0, prize: Fish | null = null, picks = 0): void {
     const { dark } = v.env;
     // All the shadows first, so none falls on a fish.
     for (const s of this.schools) for (const f of s.fish) {
@@ -646,9 +655,11 @@ export class Shoals {
       }
       if (!v.sees(x, y, above.radius)) continue;
       const stroke = clamp(f.v / (s.sp.speed * 1.5) + .4 * Math.abs(f.bend), .2, 1.35);
-      const big = f === prize || isGold(f, eater), thin = big && isThin(above), shown = big ? Math.min(12, clear(deep)) : clear(deep);
+      const big = f === prize || isGold(f, eater), thin = big && isThin(above), food = above.len < picks, down = food ? Math.min(HIGH, deep) : deep, shown = big && !food ? Math.min(12, clear(deep)) : clear(down), art = big ? golden(above) : above;
       if (thin) drawThinGleam(v, f, shown, this.now);
-      v.fish({ art: big ? golden(above) : above, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down: deep, deep: shown, shine: big ? (thin ? .8 : .55) : undefined });
+      // One with a light of its own needs neither once that is on.
+      const marked = food && !(dark && above.lights);
+      v.fish({ art: marked ? withLine(art) : art, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down, deep: shown, shine: big ? (thin ? .8 : .55) : marked ? SHINES : undefined });
       if (f === prize) v.halo(x, y, GOLD_HALO, 1.2); else if (big && dark) v.halo(x, y, GOLD_HALO, thin ? .65 : .4);
     }
   }

@@ -41,6 +41,13 @@ export async function testGaze(load) {
     for (let i = 0; i < 40; i++) g.tick(dt, at, { x: 90, y: 0 }, 'calm');
     assert.ok(g.lid < .3 && Math.abs(g.big) < .05, 'they never opened');
   }
+  // Squeezed shut they are pale on its dark head, with a dark fold across each, whichever way it swims and whatever the colour of its back.
+  for (const h of [0, 1.1, 2.6, -1.9]) for (const gold of [false, true]) {
+    const inks = [], tone = c => (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11;
+    after(.5, null, 'dazzled').draw({ sees: () => true, under: (x, y, c) => inks.push(tone(c)), foam() {} }, { x: 100, y: 100, h, beat: 0, bend: 0, deep: 9, gold });
+    const pale = inks.filter(t => t > 190).length / inks.length, dark = inks.filter(t => t < 40).length / inks.length;
+    assert.ok(pale > .3 && dark > .3 && pale + dark > .99, `shut eyes don’t stand out: ${pale.toFixed(2)} pale, ${dark.toFixed(2)} dark`);
+  }
   // The light glares in both for as long, and otherwise there is nothing of it. Held still, it doesn't flicker.
   {
     const shark = { x: 100, y: 100, h: 0, beat: 0, bend: 0, deep: 9 }, seen = (g, still) => { const dots = []; g.glare({ foam: (x, y) => dots.push(`${x},${y}`) }, shark, still); return dots; };

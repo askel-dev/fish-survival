@@ -63,6 +63,8 @@
 .round .ring > :nth-child(4) { left: var(--out); top: calc(-9 * var(--u)); }
 .round .ring > .go { display: flex; align-items: center; gap: calc(3 * var(--u)); right: auto; left: calc(13 * var(--u)); top: calc(var(--off) + 4 * var(--u)); }
 /* The hunter's key is down while they aim. With the fish in the outline it comes up by itself, over and over, and the bite grows: let go. */
+/* What the fish's button spends, as in its wake (round.ts). */
+.round .dash { width: calc(15 * var(--u)); height: calc(11 * var(--u)); background: url(./dash.svg) 0 0 / 100% 100%; }
 .round .held .go > :first-child { translate: 0 calc(2 * var(--u)); filter: brightness(1.25); }
 .round .now .go > :first-child { animation: round-let-go .5s steps(1) infinite; }
 .round .now .go > :last-child { scale: 1.5; transform-origin: left; margin-left: calc(2 * var(--u)); }

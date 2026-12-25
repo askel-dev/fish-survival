@@ -89,7 +89,7 @@ export class Dazed {
   }
 
   /** The animal itself, instead of `drawHammerhead`. `t` is the clock, and `calm` leaves out what shakes and spins. Its face comes with `face`. */
-  draw(v: Painter, s: Reeling, t: number, night: number, calm: boolean): void {
+  draw(v: Painter, s: Reeling, t: number, shines: boolean, calm: boolean): void {
     const { wall, dazed: age } = s;
     if (!wall) return;
     const { px, R, S } = this, side = 2 * R + 1, k = folded(age, wall.glass, calm), fold = clamp((1 - k) / .6), free = age - HOLD;
@@ -131,7 +131,7 @@ export class Dazed {
       this.eyes(at, front, age, fold, wakes, t, wide, calm);
     }
     // A dark line round it all, or after dark a light one.
-    this.line = night > .5 ? shining(STIRRED, 1) : INK; this.X = Math.round(s.x); this.Y = Math.round(s.y);
+    this.line = shines ? shining(STIRRED, 1) : INK; this.X = Math.round(s.x); this.Y = Math.round(s.y);
     this.lay(0, (x, y, c) => v.under(x, y, c, 1, true));
   }
   /** Its face, over everything that swims. `tint` is what becomes of its colours, for one that is about to go under. */

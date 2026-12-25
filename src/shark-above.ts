@@ -9,7 +9,7 @@ const HALF = SHARK.long;
 export const BACK = [ink('#0c1424'), ink('#1c2a3a'), ink('#30434e'), ink('#5c7478')], EDGE: Color = ink('#b4cbbd'), EYE: Color = ink('#e8f2d8');
 /** The same hammerhead in gold, once the solo fish has outgrown it. */
 export const GOLD_BACK = [ink('#9a4e16'), ink('#d98824'), ink('#f8be3a'), ink('#ffe878')], GOLD_EDGE: Color = ink('#fff8cc'), GOLD_EYE: Color = ink('#1c2434');
-/** The line round it: its own dark, but pale where the light hits it. One that a player steers shines after dark, all the way round, and its charge lights it up and its side fins. */
+/** The line round it: its own dark, but pale where the light hits it. One that a player steers shines all the way round, by day too, or it is lost in the water, and its charge lights that up and its side fins. */
 export const RIM = { dark: BACK[0], gold: ink('#5c2f1c'), lit: ink('#8fc7c4'), night: ink('#7fd4e6'), charged: ink('#f0fff9'), fins: ink('#28f9ef') } as const;
 /** Half its width `u` along it: broad behind the head, and thin to nothing at the tail. */
 const girth = (u: number): number => (u > .34 ? 7.4 - (u - .34) * 5.4 : 7.4 - 5.6 * smooth(clamp((.34 - u) / 1.2)));

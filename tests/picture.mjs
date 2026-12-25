@@ -50,7 +50,11 @@ async function clears(hour) {
   };
   // What foam leaves as it is, but for land and the like, where there is none anyway: that has to be them, nearly all of what they change.
   const sea = picture(false), foamy = picture(false, true), kept = (a, b) => [...a.keys()].filter(k => a[k] === b[k] && sea[k] !== foamy[k]), beasts = picture(true), shown = kept(beasts, picture(true, true)), calm = picture(true, false, false, 9, []);
+  // The line round the one a player steers is pale on the side away from the light too, where any other's is dark, and by day as well.
+  const alone = charge => { view.paint({ x: X, y: Y, t: 3, env: envAt(hour), glows: [], under(v) { drawHammerhead(v, { x: X + 70, y: Y + 70, h: 0, beat: 1, bend: 0, deep: 9, charge }); }, surface() {}, over() {} }); const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return new Uint32Array(px.buffer); };
+  const wild = alone(), steered = alone(0), light = c => (c & 255) * .3 + (c >> 8 & 255) * .59 + (c >> 16 & 255) * .11, line = [...wild.keys()].filter(k => wild[k] !== steered[k] && light(wild[k]) < 100);
   return {
+    line: line.length, pale: line.filter(k => light(steered[k]) > light(wild[k]) + 40).length,
     shown: shown.length, changed: beasts.filter((c, k) => c !== sea[k]).length, stirred: shown.filter(k => calm[k] !== beasts[k]).length,
     high: kept(beasts, picture(true, true, true)).length, low: kept(picture(true, false, false, 90), picture(true, true, false, 90)).length, error: gl.getError(),
   };
@@ -102,6 +106,17 @@ export async function testPicture() {
         seen.push(cancel.querySelector('kbd')?.dataset.key ?? cancel.textContent);
         ui.cancelled(); ui.tick(1 / 60, now); ui.tick(1 / 60, { ...now, aiming });
         if (!cancel.hidden) throw Error('showed a learned cancel key');
+      }
+      // The fish's dashes are strokes behind its tail, one for each it has left, with water between them, and never wider than its fins.
+      for (const air of [4, 3, 1]) {
+        ui.clear(); ui.tick(0, now); ui.meet({ n: 2, kind: 'right', brand: 'xbox' }, { n: 1, kind: 'left', brand: 'xbox' }); ui.go();
+        const at = { ...now, fish: { ...fish, air } }, dots = new Map();
+        for (let i = 0; i < 40; i++) ui.tick(1 / 60, at);
+        ui.over({ under() {}, over: (x, y, c) => { if (Math.hypot(x - fish.x, y - fish.y) < 60) dots.set(Math.round(x) + ',' + Math.round(y), c); } });
+        const inks = [...dots.values()], most = c => inks.filter(i => i === c).length, mine = [...new Set(inks)].filter(c => (c & 255) > 200).sort((a, b) => most(b) - most(a))[0];
+        const row = Array.from({ length: 60 }, (_, i) => dots.get(`${fish.x - 60 + i},${fish.y}`) === mine), strokes = row.filter((on, i) => on && !row[i - 1]).length;
+        const wide = Math.max(...[...dots.keys()].map(k => Math.abs(+k.split(',')[1] - fish.y)));
+        if (strokes !== air || wide > 7) throw Error(`${strokes} strokes for ${air} dashes, ${wide} to either side`);
       }
       // Aiming with a button, that is what is shown: it is let go of, and a trigger is squeezed.
       if (new Set(faces.slice(0, 2)).size !== 1 || faces[0] !== 'A,Bite the orange fish' || faces[2] !== 'Cross,Bite the orange fish') throw Error('aims with ' + faces);
@@ -203,7 +218,8 @@ export async function testPicture() {
         if (hour === 22) assert.ok(shining >= 10 && dull <= 2, `at night ${shining} of 12 warnings shine, and ${dull} of 12 that shouldn't`);
       }),
       ...[13, 22].map(async hour => {
-        const page = await browser.page(home + 'blank'), { shown, changed, stirred, high, low, error } = await page.run(clears, hour);
+        const page = await browser.page(home + 'blank'), { line, pale, shown, changed, stirred, high, low, error } = await page.run(clears, hour);
+        assert.ok(line > 60 && pale > line * .95, `the line round the hammerhead: ${pale} of ${line} paler`);
         assert.deepEqual(page.errors, []);
         assert.equal(error, 0);
         // After dark they light up what is round them, so more than them changes.
@@ -417,10 +433,10 @@ export async function testPicture() {
       await step([0, 0], [0]); await step(); // join
       await step([1, 0]); await step(); // pick right side (fish)
       await step([0, -1]); await step(); // up -> start vs bot
-      // Wait for match (skip film once if it opens).
-      let skipped = false;
+      // Wait for match. The film takes no button that was down as it opened, so press a little later, and again if need be.
+      let films = 0;
       for (const end = performance.now() + 25e3; performance.now() < end && !['meet', 'play'].includes(window.two.phase);) {
-        if (window.two.phase === 'film' && !skipped) { skipped = true; await step([0, 0], [1]); }
+        if (window.two.phase === 'film' && films++ % 12 === 6) await step([0, 0], [1]);
         await step();
       }
       await step(); // Neutral frame after match opens so settle() clears stale state.

@@ -1075,11 +1075,11 @@ function draw(): void {
     x: corner.x + Math.round(Math.sin(t * 71) * jolt), y: corner.y + Math.round(Math.cos(t * 83) * jolt * .7), t, env, glows, reefFade: .18, sweep,
     under(v) {
       ui.under({ under: (x, y, c, deep) => v.under(x, y, c, deep), over() {} });
-      shoals.draw(v, 0, duel.gold);
+      shoals.draw(v, 0, duel.gold, f.length);
       bubbles(v, t, false);
       if (sunk < 1) {
         dazed.left(v, calmer.matches);
-        if (h.wall && !sunk) dazed.draw(v, h, t, env.night, calmer.matches);
+        if (h.wall && !sunk) dazed.draw(v, h, t, true, calmer.matches);
         else { drawHammerhead(v, shark); gaze.draw(v, shark, calmer.matches); }
         if (mouth && !sunk) drawMouthful(v, f.snout, mouth.fish, mouth.left);
         if (duel.over !== 'caught') balloon.draw(v, f, Math.round(lerp(5, 90, sunk)), calmer.matches);

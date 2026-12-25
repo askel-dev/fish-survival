@@ -66,7 +66,9 @@ const still = matchMedia('(prefers-reduced-motion: reduce)');
 /* ------------------------------------------------------------------ in the water */
 
 const RIM = lit(P.foam[2]), FILL = lit(P.sea[2]), EDGE = lit(LINE), LOW = lit(ink('#8fa6dc'));
-/** One animal's dashes as bubbles in its wake (breath.ts), rimmed in its player's colour. */
+/** The fish's dashes: strokes behind its tail, bent the way it goes. How far off the first is and how far apart they are, with water between so that they are no part of its body, how round, how far the first reaches to either side, and how much less each one after it. Nothing round and pale, which the hammerhead's eyes are. */
+const STROKE = { off: 8, apart: 7, round: 5, half: 4.4, less: .45 } as const;
+/** What an animal has left, in its wake, in its player's colour: the hunter's one bubble, or a stroke for each of the fish's dashes. */
 class Wake {
   private at: { x: number; y: number; full: boolean; burst: number }[] = [];
   private rested = 0;
@@ -80,10 +82,10 @@ class Wake {
     if (fresh) this.at = Array.from({ length: n }, () => ({ x: b.x, y: b.y, full: true, burst: 0 }));
     this.shaken = Math.max(0, this.shaken - dt);
     this.rested = has < n || this.shaken ? 0 : this.rested + dt;
-    const away = n === 1 ? b.length * .85 : 13 + b.length * .52;
+    const away = n === 1 ? b.length * .85 : STROKE.off + b.length * .52;
     this.at.forEach((o, i) => {
-      const a = b.heading + Math.PI + (i - (n - 1) / 2) * Math.min(.5, 13 / away), near = fresh ? 1 : 1 - Math.exp(-dt * (13 - i * 1.5)), full = has >= i + 1;
-      o.x = lerp(o.x, b.x + Math.cos(a) * away, near); o.y = lerp(o.y, b.y + Math.sin(a) * away, near);
+      const a = b.heading + Math.PI, far = away + i * STROKE.apart, near = fresh ? 1 : 1 - Math.exp(-dt * (13 - i * 1.5)), full = has >= i + 1;
+      o.x = lerp(o.x, b.x + Math.cos(a) * far, near); o.y = lerp(o.y, b.y + Math.sin(a) * far, near);
       o.burst = o.full && !full ? .28 : Math.max(0, o.burst - dt);
       o.full = full;
     });
@@ -93,15 +95,20 @@ class Wake {
     const shrink = hunter ? 1 : clamp((1.4 - this.rested) / .3), off = this.shaken && !still.matches ? Math.sin(this.shaken * 55) * 2 : 0;
     if (!shrink) return;
     this.at.forEach(({ x, y, burst }, i) => {
-      const r = hunter ? 6 : 4 * shrink, air = clamp(b.air - i), ready = air === 1;
-      if (hunter) {
-        // The tail can leave the view, even on the first frame. Keep the one charge in sight.
-        const [px, py] = page.at(x, y), pad = 10 * page.scale;
-        x += (clamp(px, pad, page.w - pad) - px) / page.scale;
-        y += (clamp(py, pad, page.h - pad) - py) / page.scale;
+      const r = 6, air = clamp(b.air - i), ready = air === 1;
+      if (!hunter) {
+        // Each is bent towards the one before it, so that they follow the fish round a turn.
+        const to = i ? this.at[i - 1] : b, a = Math.atan2(to.y - y, to.x - x), gone = burst > 0 ? 1 - burst / .28 : 0, half = STROKE.half - i * STROKE.less;
+        if (burst > 0) stroke(sea, x - Math.cos(a) * gone * 9, y - Math.sin(a) * gone * 9, a, half + gone * 3, this.rim);
+        else stroke(sea, x + off, y, a, half * shrink, ready ? this.rim : this.shaken ? RIM : LOW, ready ? 1 : air);
+        return;
       }
+      // The tail can leave the view, even on the first frame. Keep the one charge in sight.
+      const [px, py] = page.at(x, y), pad = 10 * page.scale;
+      x += (clamp(px, pad, page.w - pad) - px) / page.scale;
+      y += (clamp(py, pad, page.h - pad) - py) / page.scale;
       if (burst > 0) ring(sea, x, y, r + 1 + (1 - burst / .28) * 5, 1, this.rim);
-      if (hunter && !ready) {
+      if (!ready) {
         // Fill from below. Only a usable charge has a bright, solid rim and a glint.
         for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
           if (j * j + k * k <= r * r) sea.over(x + k + off, y + j, j >= r - air * 2 * r && j * j + k * k < (r - 1) ** 2 ? LOW : EDGE);
@@ -109,8 +116,7 @@ class Wake {
         ring(sea, x + off, y, r, 6, this.shaken ? RIM : LOW);
         return;
       }
-      if (!ready && burst <= 0) ring(sea, x + off, y, r, 6, this.shaken ? RIM : LOW);
-      if (air > 0) bubble(sea, x + off, y, ready ? r : Math.max(1, Math.round(r * air)), ready ? this.rim : LOW);
+      bubble(sea, x + off, y, r, this.rim);
     });
   }
 }
@@ -119,6 +125,17 @@ function bubble(sea: Sea, x: number, y: number, r: number, rim: Color): void {
   for (let j = -out; j <= out; j++) for (let k = -out; k <= out; k++) {
     const d = Math.hypot(k, j);
     if (d <= r + 1.3) sea.over(x + k, y + j, d > r + .3 ? EDGE : r >= 3 && j === -1 && (k === -1 || k === -2) ? RIM : d > r * .7 ? rim : FILL);
+  }
+}
+/** A stroke across the way `a`, bent forward, reaching `half` to either side. As far as it is `full` it stands out, from the middle out, and the rest of it is a faint line. */
+function stroke(sea: Sea, x: number, y: number, a: number, half: number, c: Color, full = 1): void {
+  const cos = Math.cos(a), sin = Math.sin(a), R = STROKE.round, out = Math.ceil(half) + 3;
+  for (let j = -out; j <= out; j++) for (let k = -out; k <= out; k++) {
+    const along = k * cos + j * sin, side = Math.abs(j * cos - k * sin), d = Math.abs(Math.hypot(along + R, side) - R);
+    if (along < -R || side > half + 1) continue;
+    const on = side <= half;
+    if (side > half * full + (full < 1 ? 0 : 1)) { if (on && d < .5) sea.over(x + k, y + j, LOW); }
+    else if (d < 1.9) sea.over(x + k, y + j, d < .95 && on ? c : EDGE);
   }
 }
 /** Four dashes round a circle, each `long` tenths of a quarter. */
@@ -381,7 +398,7 @@ export class RoundUi {
   private ringOf(h: Holder, side: Side): HTMLElement {
     if (h.kind === 'bot' || h.remote) return el('ring gone');
     const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [cap('KeyI', 'I'), cap('KeyJ', 'J'), cap('KeyK', 'K'), cap('KeyL', 'L')];
-    const go = side === 'fish' ? el('go', goOf(h), el('bubble')) : el('go', huntOf(h), bite());
+    const go = side === 'fish' ? el('go', goOf(h), el('dash')) : el('go', huntOf(h), bite());
     const keys = el(`ring ${h.kind === 'pad' ? 'stick' : 'caps'} ${side}`, ...ways, go);
     keys.role = 'img'; keys.ariaLabel = `Player ${h.n} steers the ${side === 'fish' ? 'orange fish' : 'hammerhead'}`;
     return keys;

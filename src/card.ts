@@ -136,7 +136,7 @@ export class Card implements Painter {
   hammerhead({ x, y, h, beat, bend, deep, gold, charge }: Hammerhead): void {
     const { sharks, ovals } = this.drawn, at = sharks.next();
     const gleam = gold ? (shining(0, this.env.dark * .5) >>> 24 || 1) : 0;
-    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.next(), ovals.n, gleam, charge ?? 0, charge === undefined ? 0 : clamp((this.env.night - .25) / .5), 0, 0], at);
+    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.next(), ovals.n, gleam, charge ?? 0, +(charge !== undefined), 0, 0], at);
     this.run('shark', sharks);
   }
   halo(x: number, y: number, { rgb, r, k }: Halo, by = 1): void {
