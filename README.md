@@ -81,7 +81,7 @@ For two (`index.html`):
 - `src/seats.ts` keeps the two players’ controls apart, and `src/lobby.ts` is the joining screen.
 - `src/bot.ts` steers the computer opponent in both roles.
 - `src/duel.ts` has the rules of a turn and a match, and `src/swimmer.ts` moves both animals.
-- `src/spots.ts` lists the spots a match can be played at: the middle, where both begin and where the signs lie. To add one, add it there, and the tests tell whether it is fair. `src/chart.ts` finds the spot on the island from above. In a development build, `/?spot=light#join` has every match at the lighthouse.
+- `src/spots.ts` lists the spots a match can be played at: the middle, where both begin, where the signs lie, and `wide` where land stands in the middle and it takes a bigger view to have as much room. To add one, add it there, and the tests tell whether it is fair. `src/chart.ts` finds the spot on the island from above. In a development build, `/?spot=light#join` has every match at the lighthouse.
 - `src/sweep.ts` has the rules of the light that goes round the lighthouse during a turn: where it points, which schools swim along in it and when the hammerhead is blinded. `src/lens.ts` turns it while the island is seen from above and makes the fish in it glitter, `src/shaders-light.ts` draws it, and `tools/sounds/dazzle.mjs` makes the noise it blinds with.
 - `src/balloon.ts` makes the orange fish a balloon: how round it gets on what it has eaten, and how it whizzes off when a bite lets that out. `src/balloon-art.ts` draws it, with what it has eaten showing through its skin, and `tools/sounds/balloon.mjs` makes its noises.
 - `src/prize.ts` brings in the gold fish both are after, and moves it about.

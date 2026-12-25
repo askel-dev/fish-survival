@@ -105,30 +105,33 @@ const asked = (): boolean => either('go') && calm > CALM;
 
 /* ------------------------------------------------------------------ the page */
 
-/** Screen pixels to an art pixel so that `w` by `h` of the reef are in view: a whole number, unless that would leave much of the page unused. */
-function scaleFor(w: number, h: number): { scale: number; even: boolean } {
+/** Screen pixels to an art pixel so that `w` by `h` of the reef are in view: a whole number, unless that would leave more than `spare` of the page unused. */
+function scaleFor(w: number, h: number, spare = .2): { scale: number; even: boolean } {
   const dpr = devicePixelRatio || 1, most = Math.min(innerWidth * dpr / w, innerHeight * dpr / h) + 1e-6, whole = Math.floor(most);
-  return whole / most > .8 ? { scale: whole, even: true } : { scale: most, even: false };
+  return whole / most > 1 - spare ? { scale: whole, even: true } : { scale: most, even: false };
 }
-/** How much of a spot a match is played in: as much as shows, so that the edge of the page is the edge of the water. */
-function room(): readonly [w: number, h: number] {
-  const dpr = devicePixelRatio || 1, { scale } = scaleFor(LEAST.w, LEAST.h);
-  return [clamp(innerWidth * dpr / scale, LEAST.w, MOST.w), clamp(innerHeight * dpr / scale, LEAST.h, MOST.h)];
+/** How far off a wide spot's own scale may be to come out even: any more, and it would be another size in every window. */
+const NEARLY = .05;
+/** How much of a spot a match is played in, for `arenaOf`: as much as shows, so that the edge of the page is the edge of the water. */
+function room({ wide = 1 }: Spot): readonly [w: number, h: number] {
+  const dpr = devicePixelRatio || 1, home = scaleFor(LEAST.w, LEAST.h).scale, far = home / wide, whole = Math.min(Math.round(far), Math.floor(scaleFor(LEAST.w * wide, LEAST.h * wide, 0).scale));
+  const seen = (wide === 1 || Math.abs(whole / far - 1) > NEARLY ? far : whole) * wide;
+  return [clamp(innerWidth * dpr / seen, LEAST.w, MOST.w), clamp(innerHeight * dpr / seen, LEAST.h, MOST.h)];
 }
 /** Another spot for the next match. */
 function choose(): void {
   spot = only ?? deal();
-  arena = arenaOf(spot, ...room());
+  arena = arenaOf(spot, ...room(spot));
   ui.signs = spot.signs;
   canvas.ariaLabel = `${spot.name} from above, with an orange fish and a hammerhead`;
 }
 /** All the spots, as large as they would be in this window, and the part of the island they are in. */
-const everywhere = (): Arena[] => SPOTS.map(s => arenaOf(s, ...room()));
+const everywhere = (): Arena[] => SPOTS.map(s => arenaOf(s, ...room(s)));
 const island = () => viewOf(everywhere(), innerWidth / innerHeight);
 /** The title and the joining screen are as coarse as the game for one. A match shows the whole of its arena, whatever becomes of the window. */
 function resize(): void {
   const dpr = devicePixelRatio || 1, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr), joining = ashore();
-  const { scale, even } = joining ? { scale: Math.max(1, Math.round(Math.sqrt(w * h / (440 * 248)))), even: true } : scaleFor(arena.x1 - arena.x0, arena.y1 - arena.y0);
+  const { scale, even } = joining ? { scale: Math.max(1, Math.round(Math.sqrt(w * h / (440 * 248)))), even: true } : scaleFor(arena.x1 - arena.x0, arena.y1 - arena.y0, spot.wide ? NEARLY : undefined);
   // What doesn't come out even is drawn a little too fine, and made smaller by the browser.
   const fine = Math.ceil(scale), more = fine / scale;
   view = screen.fit(Math.round(w * more), Math.round(h * more), dpr * more, fine);

@@ -16,8 +16,8 @@ export async function testSpots(load) {
   assert.deepEqual([home.x0, home.y0, home.x1, home.y1], [ARENA.x0, ARENA.y0, ARENA.x1, ARENA.y1], 'the home bay has moved');
 
   for (const spot of SPOTS) {
-    for (const { w, h } of [LEAST, MOST]) {
-      const arena = arenaOf(spot, w, h), d = new Duel(31, arena), { fish: f, hunter: s } = d, where = `${spot.id} ${w}`;
+    for (const size of [LEAST, MOST]) {
+      const arena = arenaOf(spot, size.w, size.h), w = arena.x1 - arena.x0, h = arena.y1 - arena.y0, d = new Duel(31, arena), { fish: f, hunter: s } = d, where = `${spot.id} ${w}`;
       assert.ok(arena.x0 >= WORLD.x0 && arena.y0 >= WORLD.y0 && arena.x1 <= WORLD.x1 && arena.y1 <= WORLD.y1, where + ' leaves the world');
       assert.ok(f.fits(f.x, f.y) && s.fits(s.x, s.y), where + ': one begins ashore');
       assert.ok(Math.hypot(f.x - s.x, f.y - s.y) > 330, where + ': they begin too near');
@@ -76,7 +76,7 @@ export async function testSpots(load) {
     for (const q of all) assert.ok(q.x0 >= v.x && q.y0 >= v.y && q.x1 <= v.x + v.w && q.y1 <= v.y + v.h, 'a spot is off the page');
     assert.ok(v.x >= WORLD.x0 && v.y >= WORLD.y0 && v.x + v.w <= WORLD.x1 && v.y + v.h <= WORLD.y1);
     for (const spot of SPOTS) {
-      const near = Math.min(w / LEAST.w, h / LEAST.h), to = { x: spot.at[0] - w / near / 2, y: spot.at[1] - h / near / 2, s: near };
+      const near = Math.min(w / LEAST.w, h / LEAST.h) / (spot.wide ?? 1), to = { x: spot.at[0] - w / near / 2, y: spot.at[1] - h / near / 2, s: near };
       for (let k = 0; k <= 1; k += .125) {
         const f = between(from, to, k);
         assert.ok(f.s >= from.s - 1e-9 && f.s <= to.s + 1e-9);
