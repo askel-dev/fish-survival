@@ -50,6 +50,10 @@ export async function testTitle(load) {
         const { page, now, until, press, done } = await open('index.html', calm);
         await until(titled, 'the button never comes');
         for (const code of ['KeyM', 'Tab', 'Escape']) { await press(code); assert.equal((await now()).phase, 'title', `${code} presses the button`); }
+        // Clicking outside the button does not start the game; only clicking the button does.
+        await page.run(() => document.querySelector('#sea').click());
+        await wait(250);
+        assert.equal((await now()).phase, 'title', 'a click on the sea opens mode selection');
         await page.run(() => document.querySelector('.title button').click());
         await until(choosing, 'a click on the button does not open mode selection');
         assert.equal((await now()).players, 0, 'the click has joined somebody');
@@ -75,9 +79,12 @@ export async function testTitle(load) {
         await until(choosing, 'Back did not return to mode selection');
         await press('KeyQ');
         await until(titled, 'Back did not return to the title');
-        // The sea is a button as well.
+        // Clicking the sea still does not open mode selection after returning to the title; only the button does.
         await page.run(() => document.querySelector('#sea').click());
-        await until(choosing, 'a click on the sea does not open mode selection');
+        await wait(250);
+        assert.equal((await now()).phase, 'title', 'a click on the sea opens mode selection');
+        await page.run(() => document.querySelector('.title button').click());
+        await until(choosing, 'a click on the button does not open mode selection');
         await page.run(() => document.querySelector('#modes button:last-child').click());
         await until(joining, 'Couch VS click did not open the lobby');
         await page.run(() => document.querySelector('.lobby li button').click());

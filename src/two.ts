@@ -58,7 +58,7 @@ const lobby = new Lobby($('#lobby'), seats), ui = new RoundUi($('#round')), film
 /** Whoever comes back from the game for one has seen the title. */
 const seen = location.hash === '#join' || location.hash === '#modes';
 const modes = new Modes($('#modes'), seats);
-const title = new Title($('#title'), canvas, seats), backdrop = new Backdrop(!seen);
+const title = new Title($('#title'), seats), backdrop = new Backdrop(!seen);
 /** The orange fish: how round it is shows what is at stake, and how slow it is. */
 const balloon = new Balloon(KINDS.orange.length);
 

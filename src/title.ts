@@ -6,21 +6,20 @@ import type { Seats } from './seats';
 const NOT = /^(KeyM|Tab|Escape|F\d+|(Shift|Control|Alt|Meta|OS)(Left|Right)|CapsLock)$/;
 
 /**
- * The one big button the game opens with, under the name that floats on the sea (backdrop.ts). Whatever is pressed presses it: any
- * key, a controller, a click anywhere. Back from the joining screen comes here again.
+ * The one big button the game opens with, under the name that floats on the sea (backdrop.ts). Any key, a controller, or a click on
+ * the button presses it. Back from the joining screen comes here again.
  */
 export class Title {
   private button: HTMLButtonElement | null = null;
   private hit = false; private out = false;
 
-  constructor(private readonly root: HTMLElement, sea: HTMLElement, private readonly seats: Seats) {
+  constructor(private readonly root: HTMLElement, private readonly seats: Seats) {
     root.className = 'title';
     root.hidden = true;
     addEventListener('keydown', e => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Escape') this.out = true; else if (!NOT.test(e.code)) this.hit = true;
     });
-    sea.addEventListener('click', () => { this.hit = true; });
     // Once it has gone down there is nothing left of it.
     root.addEventListener('animationend', e => { if (e.animationName === 'title-goes') root.hidden = true; });
   }
