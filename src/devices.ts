@@ -78,19 +78,43 @@ export function waves(): HTMLCanvasElement {
   return picture(59, 28, '', (x, y) => (on(x, y) ? P.foam[2] : near.some(j => near.some(i => on(x + i, y + j))) ? LINE : 0));
 }
 
+/** The other player when nobody else has joined. */
+export function robot(): HTMLCanvasElement {
+  return picture(31, 26, 'Bot', (x, y) => {
+    const i = Math.abs(x - 15);
+    if (y < 7) {
+      if (y < 5 && i <= 2) return i === 2 || !y || y === 4 ? LINE : y === 1 ? P.gold[4] : LIT;
+      return i > 1 ? 0 : i ? LINE : KEY;
+    }
+    if (i > 12) return y < 13 || y > 20 ? 0 : i === 15 || y === 13 || y === 20 ? LINE : y < 18 ? LIT : LIT_LOW;
+    const edge = Math.min(12 - i, y - 7, 25 - y, 19 - i - Math.abs(y - 16));
+    if (edge <= 0) return edge ? 0 : LINE;
+    if (i <= 9 && y >= 11 && y <= 21 && i + Math.abs(y - 16) < 14) {
+      if (i >= 4 && i <= 5 && y >= 14 && y <= 17) return P.sea[0];
+      if (i <= 2 && y === (i === 2 ? 18 : 19)) return P.foam[1];
+      return LINE;
+    }
+    return y <= 9 ? PALE : y >= 23 || i === 11 ? P.blue[3] : P.blue[5];
+  });
+}
+
 /** A keycap with an arrow on it, the way an arrow key has. */
-export function arrow(way: 'left' | 'right' | 'down'): HTMLElement {
+export function arrow(way: 'left' | 'right' | 'down' | 'up'): HTMLElement {
   const cap = document.createElement('kbd');
-  cap.dataset.key = { left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown' }[way];
-  cap.append(picture(7, 11, way, (x, y) => { const i = way === 'left' ? x : way === 'right' ? 6 - x : 8 - y, j = way === 'down' ? Math.abs(x - 3) : Math.abs(y - 5); if (i < 0 || i > 6) return 0; return j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0; }));
+  cap.dataset.key = { left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown', up: 'ArrowUp' }[way];
+  cap.append(picture(7, 11, way, (x, y) => {
+    const i = way === 'left' ? x : way === 'right' ? 6 - x : way === 'up' ? y - 2 : 8 - y;
+    const j = way === 'down' || way === 'up' ? Math.abs(x - 3) : Math.abs(y - 5);
+    return i < 0 || i > 6 ? 0 : j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0;
+  }));
   cap.style.lineHeight = '0';
   return cap;
 }
 
 /** A thumb's push on a stick, one way. */
-export function push(way: 'left' | 'right' | 'down'): HTMLCanvasElement {
+export function push(way: 'left' | 'right' | 'down' | 'up'): HTMLCanvasElement {
   return picture(17, 17, `Stick ${way}`, (a, b) => {
-    const [x, y] = way === 'down' ? [16 - b, a] : [a, b];
+    const [x, y] = way === 'down' ? [16 - b, a] : way === 'up' ? [b, a] : [a, b];
     const i = way === 'right' ? x : 16 - x, d = Math.hypot(i - 6, y - 8), c = Math.hypot(i - 8, y - 8);
     if (i >= 13) { const j = Math.abs(y - 8), k = 16 - i; return j < k ? PALE : j <= k + 1 ? LINE : 0; }
     if (c <= 3.6) return c > 2.6 ? P.rock[4] : P.rock[3];

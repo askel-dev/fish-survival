@@ -1,5 +1,6 @@
 import { orangeFish } from './cast';
 import { drawAbove } from './fish-above';
+import { Goggle } from './goggle';
 import { ink, type Color } from './kit';
 import { P } from './palette';
 import { START_LENGTH } from './player';
@@ -25,7 +26,9 @@ export function goalPixels(length: number, best: number, eaten = false): Uint32A
   }
   if (!eaten && best > START_LENGTH) for (let y = 2; y < H - 2; y++) if (y % 4 < 2) out[y * W + TAIL + Math.min(best, SHARK_LENGTH)] = P.foam[2];
   const art = orangeFish(length), middle = TAIL + Math.round(length / 2);
-  drawAbove(art, 0, 1, 0, (dx, dy, c: Color) => { const x = middle + dx, y = MID + dy; if (x >= 0 && x < W && y >= 0 && y < H) out[y * W + x] = (c | 0xff000000) >>> 0; }, 0, .4);
+  const put = (dx: number, dy: number, c: Color) => { const x = middle + dx, y = MID + dy; if (x >= 0 && x < W && y >= 0 && y < H) out[y * W + x] = (c | 0xff000000) >>> 0; };
+  drawAbove(art, 0, 1, 0, put, 0, .4);
+  new Goggle().on(art, 0, 1, 0, .4, put);
   return out;
 }
 

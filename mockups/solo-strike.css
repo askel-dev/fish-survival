@@ -1,0 +1,7 @@
+/* Small pixel pictures to switch looks and hunters, matching mockups/strike.css. */
+nav { position: fixed; z-index: 2; left: 50%; bottom: 8px; translate: -50% 0; display: flex; gap: 4px; --u: 3px; }
+nav button { min-height: 0; padding: 5px; border: 0; border-radius: 6px; background: #142a4c99; opacity: .7; line-height: 0; cursor: pointer; }
+nav button:hover, nav button.on { background: #142a4c; opacity: 1; }
+nav button.on { box-shadow: 0 0 0 3px var(--key); }
+nav button:focus-visible { outline: 3px solid var(--foam); }
+nav button.apart { margin-left: 14px; }

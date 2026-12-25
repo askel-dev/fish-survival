@@ -3,6 +3,7 @@ import { TONES, type Above } from './fish-above';
 import { MAT } from './fish-above-plans';
 import { TAU, clamp, hash, lerp } from './grid';
 import { ink, lit, rgbOf } from './kit';
+import { P } from './palette';
 import type { Halo } from './glow';
 import type { Painter } from './painter';
 import type { Player } from './player';
@@ -10,7 +11,8 @@ import type { Fish } from './shoal';
 
 /*
  * A fish nearly as long as the eater is a mouthful: it grows the fish fastest, but is slow to go down. Its tail sticks out
- * of the eater's jaws while it does, and a dash lets go of it. Such fish are gold, for as long as they are that and still fit.
+ * of the eater's jaws while it does, and a dash lets go of it. Such fish are gold. One that is gold stays so for as long as
+ * it is in view, however much the eater grows meanwhile.
  */
 
 /** The share of the eater's length from which a fish is a mouthful. */
@@ -28,6 +30,9 @@ const THIN_SLOT = [1, .95, .88, .78, .66, .48, .28, .28] as const;
 
 export const isMouthful = (f: { above: { len: number } }, eater: number): boolean =>
   f.above.len < eater && f.above.len >= eater * BIG;
+
+/** Whether it is gold for the eater: a mouthful, or one that was when it came into view. */
+export const isGold = (f: { above: { len: number }; gilt?: boolean }, eater: number): boolean => !!f.gilt || isMouthful(f, eater);
 
 /** Slender fish such as eels and ribbons have few pixels across their width, so their gold needs extra brightness and gleam. */
 export const isThin = (a: Above): boolean => a.wide < a.len * .55;
@@ -67,8 +72,26 @@ export function drawThinGleam(v: Painter, f: Fish, deep: number, t: number): voi
   }
 }
 
+/** Stars that come and go round the one gold fish two players are both after, on top of the water: seen from across a room, whatever it swims over. */
+export function drawStars(v: Painter, x: number, y: number, t: number, calm: boolean): void {
+  for (let i = 0; i < STARS; i++) {
+    // Each shines once, somewhere else every time.
+    const u = calm ? .5 : (t * .9 + i / STARS) % 1, turn = calm ? 0 : Math.floor(t * .9 + i / STARS), a = (i + hash(turn, i) * .8) * TAU / STARS, r = 13 + 5 * hash(turn, i + 9);
+    const sx = Math.round(x + Math.cos(a) * r), sy = Math.round(y + Math.sin(a) * r * .8), big = Math.round(Math.sin(u * Math.PI) * 3);
+    if (!big) continue;
+    // A dark edge first, or gold is lost over sand.
+    for (const [dx, dy] of ARMS) {
+      for (let d = 1; d <= big; d++) { v.foam(sx + dx * d + dy, sy + dy * d + dx, STAR_EDGE, true); v.foam(sx + dx * d - dy, sy + dy * d - dx, STAR_EDGE, true); }
+      v.foam(sx + dx * (big + 1), sy + dy * (big + 1), STAR_EDGE, true);
+    }
+    for (const [dx, dy] of ARMS) for (let d = 1; d <= big; d++) v.foam(sx + dx * d, sy + dy * d, d === 3 ? STAR_TIP : STAR, true);
+    v.foam(sx, sy, STAR_HEART, true);
+  }
+}
+const STARS = 5, ARMS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const, STAR_EDGE = lit(P.sea[8]), STAR = lit(ink('#ffd84a')), STAR_TIP = lit(ink('#ffb52e')), STAR_HEART = lit(ink('#fffbe0'));
+
 /** The mouthful itself, nose first in the jaws and further in the longer it has been there. Draw it before the eater. */
-export function drawMouthful(v: Painter, p: Player, f: Fish, left: number): void {
+export function drawMouthful(v: Painter, p: Pick<Player, 'x' | 'y' | 'heading' | 'length' | 'deep'> & { readonly hidden?: boolean }, f: Fish, left: number): void {
   const c = Math.cos(p.heading), s = Math.sin(p.heading), u = left / GULP;
   const out = p.length * .42 + f.above.len * (u * .62 - .42);
   v.fish({

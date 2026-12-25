@@ -67,8 +67,11 @@ export const airGrip = (left: number, most: number): Grip => AIR[Math.ceil(clamp
 const CHARGE: readonly Grip[] = [[2, 22], [4, 28], [6, 34], [8, 40]].map(([k, hz]) => ({ shake: all(k), hz }));
 export const chargeGrip = (k: number): Grip => CHARGE[Math.min(3, Math.floor(clamp(k) * 4))];
 export const GRIPS = {
-  /** It aims at nothing: soft all the way, with nothing to break through. */
-  mush: { push: [1, 1, 1, 1, 1, 2, 2, 3, 3, 3] },
+  /**
+   * It aims at nothing: firm all the way, with nothing to break through. The first two parts stay light, or it would push a
+   * finger that has only just begun to aim (`AIM` in seats.ts) back out of it.
+   */
+  taut: { push: [1, 1, 5, 5, 5, 5, 6, 6, 7, 7] },
   /** The fish is in the outline: a wall that breaks just before the lunge fires (`EDGE` and `FIRE` in seats.ts). */
   ready: { wall: [6, 8, 7] },
   /** The lunge, against the water. When it misses, that is gone at once. */
@@ -123,7 +126,9 @@ export function gripReport(wireless: boolean, right: readonly number[], count = 
 /** Red, green and blue, 0 to 255. */
 export type Light = readonly [red: number, green: number, blue: number];
 /** The players' colours as a lamp has to be told them. The pale ones on the screen (`COLOURS` in lobby.ts) would all be white. */
-export const LIGHTS = { 1: [255, 80, 0], 2: [255, 20, 120] } as const satisfies Record<1 | 2, Light>;
+export const LIGHTS = { 1: [110, 255, 0], 2: [255, 20, 120] } as const satisfies Record<1 | 2, Light>;
+/** And the orange fish's own, for whoever plays alone. */
+export const ORANGE: Light = [255, 80, 0];
 /** The blue it has when nobody holds it. */
 const IDLE: Light = [0, 0, 64];
 const RED: Light = [255, 0, 0], WHITE: Light = [255, 255, 255], DARK: Light = [0, 0, 0];
@@ -139,19 +144,24 @@ export function lightReport(wireless: boolean, light: Light | null, count = 0): 
 
 /* ------------------------------------------------------------------ what is read */
 
-/** Sticks, -1 to 1, and whether cross, circle, L1, R1 and Options are down. */
-export interface Hold { readonly axes: readonly number[]; readonly down: readonly boolean[] }
+/** Sticks, -1 to 1, how far L2 and R2 are pulled, 0 to 1, and whether cross, circle, L1, R1 and Options are down. */
+export interface Hold { readonly axes: readonly number[]; readonly pulls: readonly number[]; readonly down: readonly boolean[] }
 export function readHold(id: number, d: DataView): Hold | null {
   // It has a short report when nobody has asked for more, and a long one that starts a byte later when wireless.
   const at = id === 0x31 ? 1 : 0, buttons = id === 0x31 ? 8 : id !== 1 ? -1 : d.byteLength < 20 ? 4 : 7;
   if (buttons < 0 || d.byteLength < buttons + 2) return null;
+  // The short one has the triggers last.
+  const pulls = buttons === 4 ? 7 : at + 4;
   const a = d.getUint8(buttons), b = d.getUint8(buttons + 1);
-  return { axes: [0, 1, 2, 3].map(i => d.getUint8(at + i) / 127.5 - 1), down: [a & 32, a & 64, b & 1, b & 2, b & 32].map(Boolean) };
+  return { axes: [0, 1, 2, 3].map(i => d.getUint8(at + i) / 127.5 - 1), pulls: [0, 1].map(i => (pulls + i < d.byteLength ? d.getUint8(pulls + i) / 255 : 0)), down: [a & 32, a & 64, b & 1, b & 2, b & 32].map(Boolean) };
 }
-const holdOf = (p: Gamepad): Hold => ({ axes: p.axes.slice(0, 4), down: [0, 1, 4, 5, 9].map(i => p.buttons[i]?.pressed ?? false) });
-const same = (a: Hold, b: Hold): boolean => a.axes.every((v, i) => Math.abs(v - b.axes[i]) < .12) && a.down.every((v, i) => v === b.down[i]);
+const holdOf = (p: Gamepad): Hold => ({ axes: p.axes.slice(0, 4), pulls: [6, 7].map(i => p.buttons[i]?.value ?? 0), down: [0, 1, 4, 5, 9].map(i => p.buttons[i]?.pressed ?? false) });
+const same = (a: Hold, b: Hold): boolean => a.axes.every((v, i) => Math.abs(v - b.axes[i]) < .12) && a.pulls.every((v, i) => Math.abs(v - b.pulls[i]) < .2) && a.down.every((v, i) => v === b.down[i]);
+/** They can't be one: more than a stick on its way, which one of them tells of a little later. */
+const apart = (a: Hold, b: Hold): boolean => a.axes.some((v, i) => Math.abs(v - (b.axes[i] ?? 0)) > .5)
+  || a.pulls.some((v, i) => Math.abs(v - b.pulls[i]) > .5) || a.down.some((v, i) => v !== b.down[i]);
 /** Somebody is doing something with it that the other one in the room is most likely not. */
-const telling = (h: Hold): boolean => h.down.some(Boolean) || h.axes.some(v => Math.abs(v) > .4);
+const telling = (h: Hold): boolean => h.down.some(Boolean) || [...h.axes, ...h.pulls].some(v => Math.abs(v) > .4);
 
 /* ------------------------------------------------------------------ one of them */
 
@@ -214,7 +224,8 @@ export class DualSense implements Fine {
     if (String(bytes) === this.grip) return;
     this.grip = String(bytes);
     const { id, data } = gripReport(this.wireless, bytes, this.grips++);
-    this.device.sendReport(id, data).catch(() => {});
+    // One that didn't get through is said again, or the trigger would stay as it was until the next change.
+    this.device.sendReport(id, data).catch(() => { this.grip = ''; });
   }
 
   /** The colour of its light from now on. Said again each frame, since it may have to wait for the next. */
@@ -228,6 +239,8 @@ export class DualSense implements Fine {
   }
   /** The page goes away, and what it was told would stay. */
   leave(): void { this.resist(SLACK); if (this.light) this.shine(IDLE, true); }
+  /** Nobody is known to hold it any more. */
+  release(): void { clearTimeout(this.timer); this.timer = undefined; this.from = null; this.leave(); }
 }
 
 /** What is under one player's right finger: how it is from now on, and what happens to it meanwhile. */
@@ -238,7 +251,12 @@ export class Finger {
   /** Something happened. Most things are felt in the grips alone. */
   feel(what: Feel): void { const steps = TRICKS[what]; if (steps) { this.steps = steps; this.age = 0; } }
   /** How it is this frame. Said again each frame, or it goes slack. */
-  resist(grip: Grip): void { this.grip = grip; }
+  resist(grip: Grip): void {
+    // A bubble can return just as the player aims. The wall has to be there
+    // on that first squeeze, even if the recharge shake hasn't finished.
+    if (this.steps === TRICKS.air && !AIR.includes(grip)) this.steps = [];
+    this.grip = grip;
+  }
   stop(): void { this.steps = []; this.grip = SLACK; }
   tick(dt: number, device?: DualSense): void {
     let end = 0;
@@ -288,6 +306,8 @@ const calmer = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 /** Frames a controller and a device have to do the same before they are taken to be one. */
 const SURE = 3;
+/** Frames in a row they have to be apart before they are taken not to be one after all. */
+const DOUBTS = 20;
 /**
  * Those the player has let the page speak to. A browser asks once, on a click (`ask`), and remembers; Electron can say yes
  * for them. It doesn't tell which of its gamepads is which device: with two of them that is seen from what they do.
@@ -296,6 +316,9 @@ export class DualSenses {
   private all: DualSense[] = [];
   private readonly pairs = new Map<number, DualSense>();
   private readonly alike = new Map<DualSense, { index: number; frames: number }>();
+  /** Frames each controller has been apart from its device, and devices it turned out not to be. */
+  private readonly doubts = new Map<number, number>();
+  private readonly wrong = new Map<number, Set<DualSense>>();
   private readonly opening = new Set<HidDevice>();
 
   constructor() {
@@ -307,10 +330,10 @@ export class DualSenses {
     h.addEventListener('disconnect', e => {
       const { device } = e as Event & { device: HidDevice };
       this.all = this.all.filter(d => d.device !== device);
-      for (const [index, d] of this.pairs) if (d.device === device) this.pairs.delete(index);
+      for (const [index, d] of this.pairs) if (d.device === device) this.part(index);
     });
     // Triggers and lights would stay as they are after the page has gone.
-    globalThis.addEventListener?.('pagehide', () => { for (const d of this.all) d.leave(); });
+    globalThis.addEventListener?.('pagehide', () => { for (const d of this.all) d.release(); });
     void this.find();
   }
 
@@ -333,13 +356,28 @@ export class DualSenses {
     }
   }
 
+  private pair(index: number, d: DualSense): void { this.pairs.set(index, d); this.doubts.delete(index); this.alike.delete(d); }
+  private part(index: number): void { this.pairs.get(index)?.release(); this.pairs.delete(index); this.doubts.delete(index); }
+
   /** Which of the controllers is which. Once each frame, with all that are there. */
   match(pads: readonly Gamepad[]): void {
-    const theirs = pads.filter(p => isDualSense(p.id));
-    for (const index of [...this.pairs.keys()]) if (!theirs.some(p => p.index === index)) this.pairs.delete(index);
+    const theirs = pads.filter(p => isDualSense(p.id)), here = (index: number) => theirs.some(p => p.index === index);
+    for (const index of [...this.pairs.keys()]) if (!here(index)) this.part(index);
+    for (const index of [...this.wrong.keys()]) if (!here(index)) this.wrong.delete(index);
+    // The only one there was may have been taken for another, which shows as soon as somebody plays.
+    for (const p of theirs) {
+      const d = this.pairs.get(p.index);
+      if (!d?.hold) continue;
+      const doubts = apart(d.hold, holdOf(p)) ? (this.doubts.get(p.index) ?? 0) + 1 : 0;
+      this.doubts.set(p.index, doubts);
+      if (doubts < DOUBTS) continue;
+      this.part(p.index);
+      this.wrong.set(p.index, (this.wrong.get(p.index) ?? new Set()).add(d));
+    }
     const taken = new Set(this.pairs.values()), free = this.all.filter(d => !taken.has(d)), open = theirs.filter(p => !this.pairs.has(p.index));
     if (!free.length || !open.length) return;
-    if (this.all.length === 1 && theirs.length === 1) { this.pairs.set(open[0].index, free[0]); return; }
+    // Only one of each is left, and none is still to come.
+    if (free.length === 1 && open.length === 1 && this.all.length === theirs.length && !this.opening.size && !this.wrong.get(open[0].index)?.has(free[0])) { this.pair(open[0].index, free[0]); return; }
     for (const d of free) {
       const fits = d.hold && telling(d.hold) ? open.filter(p => same(d.hold!, holdOf(p))) : [];
       // Two that do the same say nothing.
@@ -347,7 +385,7 @@ export class DualSenses {
       if (only < 0) { this.alike.delete(d); continue; }
       const frames = was?.index === only ? was.frames + 1 : 1;
       this.alike.set(d, { index: only, frames });
-      if (frames >= SURE) { this.pairs.set(only, d); this.alike.delete(d); return; }
+      if (frames >= SURE) { this.pair(only, d); return; }
     }
   }
   of(pad?: Gamepad | null): DualSense | undefined { return pad ? this.pairs.get(pad.index) : undefined; }

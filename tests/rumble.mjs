@@ -13,6 +13,15 @@ export async function testRumble(load) {
   const pad = (effects = ['dual-rumble']) => ({ vibrationActuator: { effects, async playEffect(type, p) { sent.push([type, p]); }, async reset() { stopped++; } } });
   const run = (r, seconds, p, each) => { for (let i = 0; i < Math.round(seconds * 60); i++) { each?.(); r.tick(1 / 60, p); } };
   const plain = pad();
+  // Short clicks can fall entirely between two frames. Each should still
+  // reach the controller once, without shifting the rest of the rhythm.
+  for (const fps of [25, 30, 60, 120]) for (const what of ['clock', 'tired', 'strike', 'whizz']) {
+    const r = new Rumble();
+    sent = [];
+    r.play(what);
+    for (let i = 0; i < fps * 2; i++) r.tick(1 / fps, plain);
+    assert.deepEqual(sent.map(([, p]) => p.duration), FEELS[what].map(b => Math.round(b.lasts * 1000)), `${what} at ${fps} fps`);
+  }
   for (const what of Object.keys(FEELS)) {
     const r = new Rumble();
     sent = [];
@@ -42,6 +51,21 @@ export async function testRumble(load) {
   r = new Rumble(); sent = []; r.play('edge'); r.tick(1 / 60, liar);
   await new Promise(done => setTimeout(done));
   assert.equal(sent[0]?.[0], 'dual-rumble', 'nothing was felt without motors in the triggers');
+  r.play('edge'); r.tick(1 / 60, pad(['trigger-rumble']));
+  assert.equal(sent.at(-1)[0], 'trigger-rumble', 'a different controller inherited a broken trigger');
+  for (const pause of [true, false]) {
+    let reject;
+    const slow = pad(['trigger-rumble']), motor = slow.vibrationActuator, play = motor.playEffect;
+    motor.playEffect = (...args) => reject ? play(...args) : new Promise((_, fail) => { reject = fail; });
+    const r = new Rumble();
+    sent = []; stopped = 0;
+    r.play('edge'); r.tick(1 / 60, slow);
+    if (pause) { r.stop(); assert.equal(stopped, 1, 'blur waited for another frame'); }
+    else { r.play('bite'); r.tick(1 / 60, slow); }
+    reject(new Error('late'));
+    await new Promise(done => setTimeout(done));
+    assert.deepEqual(sent.map(([type]) => type), pause ? [] : ['trigger-rumble'], 'an old click played over a stop or a new bite');
+  }
   for (const none of [undefined, null, {}, { vibrationActuator: null }]) { r.play('eat'); r.tick(1 / 60, none); }
 
   // No two that one player can feel in a turn are alike on plain motors, which take a moment to follow.
@@ -59,7 +83,7 @@ export async function testRumble(load) {
     a.forEach((row, m) => row.forEach((v, i) => { both += v * (b[m][i + n - 6] ?? 0); each += v * v + b[m][i] ** 2; }));
     return 2 * both / each;
   }));
-  for (const mine of [['heart', 'eat', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten'], ['meal', 'tired', 'air', 'bump', 'scrape', 'spark', 'strike', 'lunge', 'miss', 'bite']]) {
+  for (const mine of [['heart', 'eat', 'meal', 'dash', 'tired', 'air', 'bump', 'scrape', 'grow', 'bitten', 'whizz', 'clock', 'haha'], ['clock', 'tired', 'air', 'bump', 'scrape', 'spark', 'strike', 'lunge', 'miss', 'bite', 'bonk']]) {
     const felt = mine.map(motors);
     // A grain and a spark are what the light ticks are made of: many in a row tell those.
     felt.forEach((a, i) => felt.slice(0, i).forEach((b, j) => { const k = alike(a, b); if (![mine[i], mine[j]].some(n => ['scrape', 'spark'].includes(n))) assert.ok(k < .7, `${mine[j]} and ${mine[i]} feel ${k.toFixed(2)} alike`); }));
@@ -125,6 +149,9 @@ export async function testRumble(load) {
   r = new Rumble(); sent = []; run(r, .5, plain, () => { r.hum(hard); r.hum(...strokes({ phase: 1.5, effort: 1 }, 0)); }); assert.ok(!sent.length, 'the water droned on plain motors');
   const crackle = near => { const s = new Sparks(); let n = 0; for (let i = 0; i < 60; i++) s.tick(1 / 60, near, () => n++); return n; };
   assert.ok(!crackle(null) && crackle(0) >= 3 && crackle(1) > crackle(0) * 2);
+  { const s = new Sparks(); let n = 0;
+    for (let i = 0; i < 60; i++) s.tick(1 / 60, i % 2 ? null : 0, () => n++);
+    assert.equal(n, crackle(0), 'flickering at the far edge felt like point-blank aim'); }
 
   // One knock into the reef, and then a grain for each bit of the way along it, however long that takes.
   const slide = speed => { const k = new Knock(); let knocks = 0, grains = 0; for (let i = 0; i < 60; i++) { k.tick(1 / 60, i ? 6 : 80, 0, speed); if (k.k) { knocks++; assert.ok(k.side > .5); } if (k.scrapes) grains++; } return [knocks, grains]; };
@@ -166,10 +193,12 @@ export async function testRumble(load) {
   }
   // Read back as the controller does: three bits of strength for each tenth of the way that is told to push.
   const strong = ([, a, b, ...f]) => { const zones = a | b << 8, force = f.slice(0, 4).reduce((n, v, i) => n + v * 256 ** i, 0); return Array.from({ length: 10 }, (_, i) => (zones >> i & 1 ? Math.floor(force / 8 ** i) % 8 + 1 : 0)); };
-  assert.deepEqual(strong(gripBytes(GRIPS.mush)), [...GRIPS.mush.push]);
+  assert.deepEqual(strong(gripBytes(GRIPS.taut)), [...GRIPS.taut.push]);
+  // Aiming is felt from where it begins, but doesn't push the finger back out of it.
+  { const [a, b, ...rest] = GRIPS.taut.push, rests = airGrip(2, 2).push[0]; assert.ok(a <= rests && b <= rests && rest.every(k => k >= 5), 'the aim is slack, or pushes itself off'); }
   assert.deepEqual(strong(gripBytes({ push: [0, 8, 1, 0, 5, 0, 0, 3, 0, 8] })), [0, 8, 1, 0, 5, 0, 0, 3, 0, 8]);
   // Each bubble spent makes it stiffer, for either animal, and part of a bubble is none.
-  for (const most of [4, 2]) {
+  for (const most of [4, 1]) {
     const stiff = Array.from({ length: most + 1 }, (_, n) => strong(gripBytes(airGrip(n, most)))[0]);
     assert.ok(stiff.every((k, n) => !n || k < stiff[n - 1]) && stiff[0] === 8 && stiff[most] === 1, `${most} bubbles: ${stiff}`);
   }
@@ -186,6 +215,9 @@ export async function testRumble(load) {
   assert.ok(felt.findIndex(g => g === GRIPS.ride) / 60 < .75 && felt.at(-1) === GRIPS.ride);
   finger.feel('bite'); finger.stop(); hold(.1, SLACK); assert.ok(felt.every(g => g === SLACK), 'a bite went on through a pause');
   finger.resist(GRIPS.ready); finger.tick(1 / 60); finger.tick(1 / 60, ear); assert.equal(felt.at(-1), SLACK, 'a trigger nobody speaks for stayed stiff');
+  finger.feel('air'); finger.resist(airGrip(1, 1)); finger.tick(1 / 60, ear);
+  assert.ok(felt.at(-1).shake);
+  hold(.1, GRIPS.ready); assert.ok(felt.every(g => g === GRIPS.ready), 'recharge hid the wall while aiming');
 
   // The light: only what is meant is set, or a trigger would let go and the grips fall silent.
   for (const wireless of [true, false]) for (const light of [null, [1, 2, 3]]) {
@@ -225,7 +257,7 @@ export async function testRumble(load) {
     const d = Object.assign(new EventTarget(), { opened: false, vendorId: 0x054c, productId: 0x0ce6, collections: [{ outputReports: [{ reportId: 0x31 }, { reportId: 0x32 }] }], got: [] });
     d.open = async () => { d.opened = true; };
     d.sendReport = async (id, data) => { d.got.push([id, data]); };
-    d.reads = (x, cross) => { const b = new Uint8Array(77); b.set([0, 128 + x * 127, 128, 128, 128]); b[8] = 8 | (cross ? 32 : 0); d.dispatchEvent(Object.assign(new Event('inputreport'), { reportId: 0x31, data: new DataView(b.buffer) })); };
+    d.reads = (x, cross, pull = 0) => { const b = new Uint8Array(77); b.set([0, 128 + x * 127, 128, 128, 128, 0, pull * 255]); b[8] = 8 | (cross ? 32 : 0); d.dispatchEvent(Object.assign(new Event('inputreport'), { reportId: 0x31, data: new DataView(b.buffer) })); };
     return d;
   };
   const devices = [device(), device()], hid = Object.assign(new EventTarget(), { getDevices: async () => devices, requestDevice: async () => devices });
@@ -242,8 +274,12 @@ export async function testRumble(load) {
     assert.ok(!all.of(g(0)), 'guessed while both did the same');
     both([0, true], [0, false]);
     assert.equal(all.of(g(0))?.device, devices[1], 'took one for the other');
-    both([0, false], [1, false]);
-    assert.equal(all.of(g(1))?.device, devices[0]);
+    // Then the other is the one that is left, before its player has done a thing.
+    both([0, false], [0, false], 1);
+    assert.equal(all.of(g(1))?.device, devices[0], 'the last one was not known by itself');
+    // A quick stick is told of a little later by one than by the other, which is no reason to part them.
+    for (let i = 0; i < 60; i++) { devices[1].reads(Math.sin((i - 1) * .3), false); devices[0].reads(0, false); all.match([g(0, Math.sin(i * .3), false), g(1, 0, false)]); }
+    assert.equal(all.of(g(0))?.device, devices[1], 'parted by a quick stick');
 
     // It is told of a trigger once, and a wave goes on by itself until it has been quiet for a while.
     const one = all.of(g(0)), { got } = devices[1];
@@ -262,8 +298,76 @@ export async function testRumble(load) {
     devices[1].sendReport = async () => { throw new Error('gone'); };
     await new Promise(done => setTimeout(done, 200));
     assert.ok(!one.plays);
+
+    // A trigger is told again if that didn't get through.
+    { const d = device(), told = new DualSense(d); let lost = true;
+      d.sendReport = async (id, data) => { if (lost) throw new Error('lost'); d.got.push([id, data]); };
+      told.resist(GRIPS.ready); await new Promise(done => setTimeout(done)); lost = false;
+      told.resist(GRIPS.ready); told.resist(GRIPS.ready); assert.equal(d.got.length, 1, 'a trigger stayed as it was'); }
+
+    // A held trigger alone can show that a pairing was wrong.
+    {
+      const d = device(), p = g(0, 0, false);
+      hid.getDevices = async () => [d];
+      const single = new DualSenses();
+      await new Promise(done => setTimeout(done));
+      d.reads(0, false); single.match([p]); assert.equal(single.of(p)?.device, d);
+      p.buttons[7].value = 1;
+      for (let i = 0; i < 60; i++) single.match([p]);
+      assert.equal(single.of(p), undefined, 'the other player kept the trigger');
+    }
+
+    // Changing controllers in solo play must stop the previous stream and
+    // release its trigger even when both controllers stay connected.
+    {
+      const { Input } = await load('input'), a = device(), b = device();
+      hid.getDevices = async () => [a, b];
+      const input = new Input(new EventTarget(), new EventTarget(), 'keys', new EventTarget());
+      await new Promise(done => setTimeout(done));
+      let pads;
+      const real = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
+      Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+      const frame = which => {
+        pads = [a, b].map((d, i) => {
+          const x = Number(which === i);
+          d.reads(x, false);
+          return { ...g(i, x, false), connected: true, mapping: 'standard' };
+        });
+        input.poll(); input.finger.resist(GRIPS.ready); input.rumble.hum({ low: 1 }); input.shake(1 / 60); input.drop();
+      };
+      try {
+        for (let i = 0; i < 5; i++) frame(0);
+        assert.ok(a.got.some(([id]) => id === 0x32));
+        frame(1);
+        const lastGrip = a.got.findLast(([id, data]) => id === 0x31 && data[2] & 4);
+        assert.deepEqual([...lastGrip[1].slice(12, 23)], gripBytes(SLACK));
+        const n = a.got.length, m = b.got.length;
+        await new Promise(done => setTimeout(done, 60));
+        assert.ok(b.got.length > m && a.got.length === n, 'both controllers kept playing');
+      } finally {
+        input.fine.match([]);
+        if (real) Object.defineProperty(navigator, 'getGamepads', real); else delete navigator.getGamepads;
+      }
+    }
+
+    // The second one's player is first, while only the first is open or allowed: they are parted once somebody plays.
+    for (const late of [true, false]) {
+      const a = device(), b = device(); let opened;
+      b.open = () => new Promise(done => { opened = done; });
+      hid.getDevices = async () => (late ? [a, b] : [a]);
+      const some = new DualSenses(), frames = n => { for (let i = 0; i < n; i++) { a.reads(0, false); b.reads(1, false); some.match([g(0, 1, false)]); } };
+      await new Promise(done => setTimeout(done));
+      a.reads(0, false); some.match([g(0, 0, false)]);
+      assert.equal(some.of(g(0))?.device, late ? undefined : a, 'taken for the first while the second was still opening');
+      if (!late) some.of(g(0)).resist(GRIPS.ready);
+      frames(30); assert.ok(!some.of(g(0)), 'one player felt what the other did');
+      if (!late) { assert.deepEqual([...a.got.at(-1)[1].slice(12, 23)], gripBytes(SLACK), 'the wrong trigger was left stiff'); hid.getDevices = async () => [a, b]; hid.dispatchEvent(new Event('connect')); await new Promise(done => setTimeout(done)); }
+      opened(); await new Promise(done => setTimeout(done));
+      frames(5); assert.equal(some.of(g(0))?.device, b, 'the right one was not found');
+    }
   } finally { delete navigator.hid; }
   assert.equal(readHold(9, new DataView(new ArrayBuffer(10))), null);
-  assert.ok(readHold(1, new DataView(new ArrayBuffer(9))), 'the short report is not read');
+  // The triggers are told of in another place by each kind of report.
+  for (const [id, length, at] of [[1, 9, 7], [1, 63, 4], [0x31, 77, 5]]) { const b = new Uint8Array(length); b[at + 1] = 255; assert.deepEqual(readHold(id, new DataView(b.buffer)).pulls, [0, 1], `report ${id} of ${length}`); }
   console.log('Passed what a controller lets its player feel.');
 }

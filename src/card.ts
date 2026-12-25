@@ -45,10 +45,10 @@ export class Card implements Painter {
   private newWater = true;
 
   private readonly drawn = {
-    fishes: new Fishes(), sharks: new Batch(12), ovals: new Batch(12), halos: new Batch(8), under: new Batch(4, true, 256), foam: new Batch(4, true, 256), over: 0, runs: [] as { program: 'fish' | 'shark' | 'under'; batch: Batch; from: number; n: number }[],
+    fishes: new Fishes(), sharks: new Batch(16), ovals: new Batch(12), halos: new Batch(8), under: new Batch(4, true, 256), foam: new Batch(4, true, 256), over: 0, runs: [] as { program: 'fish' | 'shark' | 'under'; batch: Batch; from: number; n: number }[],
   } satisfies Drawn;
-  /** How much has been drawn in the water and on it. */
-  private rank = 0;
+  /** The rank of what was drawn last, and how far off its whole pixels that was, or -1 if it was no single pixel. */
+  private rank = 0; private off = -1;
   private stage: 'under' | 'surface' | 'over' = 'under';
   private passes!: Passes;
   /** The frame drawn last: a game that waits in a menu won't draw it again. */
@@ -84,9 +84,9 @@ export class Card implements Painter {
 
     drawn.fishes.begin();
     drawn.sharks.n = drawn.ovals.n = drawn.halos.n = drawn.under.n = drawn.foam.n = drawn.over = drawn.runs.length = 0;
-    this.stage = 'under'; this.rank = RANK.swim; under(this);
-    this.stage = 'surface'; this.rank = RANK.laid + 3000; surface(this);
-    this.stage = 'over'; this.rank = RANK.over; over(this);
+    this.stage = 'under'; this.rank = RANK.swim; this.off = -1; under(this);
+    this.stage = 'surface'; this.rank = RANK.laid + 3000; this.off = -1; surface(this);
+    this.stage = 'over'; this.rank = RANK.over; this.off = -1; over(this);
 
     if (this.tables.set(env) || this.newWater) this.sendWater();
     const view = { x0: cx, y0: cy, x1: cx + w, y1: cy + h }, mirrors = scenery.mirrors.visible(view).length > 0, lamps = env.lamp > 0 ? scenery.lamps.visible(view) : [];
@@ -101,6 +101,8 @@ export class Card implements Painter {
   private rest(n: number, slide: number, slip: number): number { return Math.floor(n * this.fine - slide + .5) + slip - Math.round(n) * this.fine; }
   private restX(x: number): number { return this.rest(x - this.cx, this.slideX, this.slipX); }
   private restY(y: number): number { return this.rest(y - this.cy, this.slideY, this.slipY); }
+  /** The next rank. Pixels one after another that are all as far off never cover each other, so they share one: there are far fewer ranks than pixels in the name of the game. */
+  private next(off = -1): number { if (off < 0 || off !== this.off) this.rank++; this.off = off; return this.rank; }
   /** The next of a kind that swims is drawn with those before it, if they are the same kind. */
   private run(program: 'fish' | 'shark' | 'under', batch: Batch): void {
     const { runs } = this.drawn, last = runs[runs.length - 1];
@@ -110,12 +112,12 @@ export class Card implements Painter {
   private dot(to: Batch, x: number, y: number, color: Color, deep: number, how: number): boolean {
     const qx = Math.round(x) - this.cx, qy = Math.round(y) - this.cy;
     if (qx < 0 || qy < 0 || qx >= this.w || qy >= this.h) return false;
-    const at = to.next(), { ints } = to;
-    ints[at] = qx | qy << 16; ints[at + 1] = this.restX(x) & 31 | (this.restY(y) & 31) << 5 | deep << 10; ints[at + 2] = color; ints[at + 3] = this.rank++ | how << 16;
+    const at = to.next(), { ints } = to, off = this.restX(x) & 31 | (this.restY(y) & 31) << 5;
+    ints[at] = qx | qy << 16; ints[at + 1] = off | deep << 10; ints[at + 2] = color; ints[at + 3] = this.next(off) | how << 16;
     return true;
   }
-  under(x: number, y: number, color: Color, deep: number): void { if (this.dot(this.drawn.under, x, y, color, Math.max(1, deep), this.drawn.ovals.n)) this.run('under', this.drawn.under); }
-  foam(x: number, y: number, color: Color): void { const over = this.stage === 'over'; if (this.dot(this.drawn.foam, x, y, color, 0, over ? FLAG.over : FLAG.laid) && over) this.drawn.over++; }
+  under(x: number, y: number, color: Color, deep: number, mine = false): void { if (this.dot(this.drawn.under, x, y, color, Math.max(1, deep) | +mine << 8, this.drawn.ovals.n)) this.run('under', this.drawn.under); }
+  foam(x: number, y: number, color: Color, high = false): void { const over = this.stage === 'over'; if (this.dot(this.drawn.foam, x, y, color, +(high && !over) << 8, over ? FLAG.over : FLAG.laid) && over) this.drawn.over++; }
   fishShade(x: number, y: number, h: number, long: number, wide: number, above: number): void {
     const core = .56 * (1 - above / 150);
     if (core < .1) return;
@@ -127,13 +129,13 @@ export class Card implements Painter {
   }
   fish(f: Swimmer): void {
     const { fishes, ovals } = this.drawn, had = fishes.bodies.n;
-    fishes.add(f, f.x - this.cx, f.y - this.cy, this.env.dark, this.rank++, ovals.n);
+    fishes.add(f, f.x - this.cx, f.y - this.cy, this.env.dark, this.next(), ovals.n);
     if (fishes.bodies.n > had) this.run('fish', fishes.bodies);
   }
-  hammerhead({ x, y, h, beat, bend, deep, gold }: Hammerhead): void {
+  hammerhead({ x, y, h, beat, bend, deep, gold, charge }: Hammerhead): void {
     const { sharks, ovals } = this.drawn, at = sharks.next();
     const gleam = gold ? (shining(0, this.env.dark * .5) >>> 24 || 1) : 0;
-    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.rank++, ovals.n, gleam], at);
+    sharks.floats.set([Math.round(x) - this.cx, Math.round(y) - this.cy, this.restX(x), this.restY(y), Math.cos(h), Math.sin(h), turn(beat), bend, deep, this.next(), ovals.n, gleam, charge ?? 0, charge === undefined ? 0 : clamp((this.env.night - .25) / .5), 0, 0], at);
     this.run('shark', sharks);
   }
   halo(x: number, y: number, { rgb, r, k }: Halo, by = 1): void {
@@ -204,7 +206,7 @@ export class Card implements Painter {
     this.set('sun', env.sx, env.sy, sunny(env));
     this.set('many', many, lit, +fog, +near);
     this.set('hour', night, dark, env.lamp, env.mist);
-    this.set('eyes', ink.bend, ink.grey);
+    this.set('eyes', ink.bend, ink.grey, this.last?.reefFade ?? 0);
     this.set('lo', ...rgb(ink.lo)); this.set('hi', ...rgb(ink.hi)); this.set('inkShade', ...rgb(ink.deep)); this.set('inkSea', ...rgb(ink.sea)); this.set('inkSpot', ...rgb(ink.spot));
     const sun = clamp((.6 - night) * 6);
     this.set('cloud', mod(cx - t * 7, CLOUD), mod(cy - t * 2.2, CLOUD), sun * CLOUD_BY, sun);

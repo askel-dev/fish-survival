@@ -2,8 +2,8 @@ import { clamp, lerp, TAU } from './grid';
 import { strength } from './touch';
 
 /*
- * What a controller lets its player feel. Each animal has a sense of its own: the fish feels the water move, and its own
- * heart; the hammerhead feels what is in front of its jaws. Nothing is felt that can't also be seen.
+ * What a controller lets its player feel. Each animal has a sense of its own: the fish feels the water move, and on a
+ * phone its own heart, which a controller shows in its light; the hammerhead feels what is in front of its jaws. Nothing is felt that can't also be seen.
  *
  * It is written down once, and played as well as the controller can: as a waveform in each grip (dualsense.ts), or as
  * how hard two or three motors go, which every browser with rumble knows, or as how long a phone buzzes (phone.ts).
@@ -35,7 +35,7 @@ export const FEELS = {
   join: [{ lasts: .05, high: .6 }],
   ready: [{ lasts: .05, high: .4 }, { at: .12, lasts: .14, low: .6, high: .5, shape: 'fall' }],
 
-  /** Lub-dub, deep, and nothing else is. */
+  /** Lub-dub, deep, and nothing else is. For a phone: a controller has it in its light. */
   heart: [{ lasts: .1, low: .8, hz: [70, 42] }, { at: .2, lasts: .09, low: .5, hz: [58, 38] }],
   /** One crisp tick. Its weight makes it a thud (`heft`). */
   eat: [{ lasts: .05, low: .35, high: .75, shape: 'flat', hz: [150, 80], buzz: 210 }],
@@ -66,6 +66,14 @@ export const FEELS = {
   lunge: [{ lasts: .55, low: 1, grain: .3, hz: [48, 72] }],
   /** Nothing there: the water sags, and closes. */
   miss: [{ at: .08, lasts: .4, low: .4, wash: .6, shape: 'fall', hz: [44, 28] }],
+  /** Face first into a wall: all of it at once, nothing while it is folded up, then it swings out again, less and less, and its head goes round (dazed.ts). */
+  bonk: [
+    { lasts: .13, low: 1, high: 1, grain: .7, trigger: 1, hz: [210, 45] },
+    ...[.59, .75, .9, 1.04].map((at, i) => ({ at, lasts: .1, low: .85 - .17 * i, shape: 'swell' as const, hz: [44 + 9 * i, 80 + 9 * i] as const })),
+    { at: 1.25, lasts: .34, low: .22, shape: 'swell', hz: [30, 36], across: [-1, 1] }, { at: 1.6, lasts: .34, low: .18, shape: 'swell', hz: [36, 30], across: [1, -1] },
+  ],
+  /** The same for the fish, whose doing it is: a knock on the glass, and then it giggles. */
+  haha: [{ lasts: .05, low: .5, high: .3, hz: [160, 90] }, ...[.45, .54, .63, .72, .81].map((at, i) => ({ at, lasts: .04, high: .75 - .1 * i, buzz: 230 - 18 * i, across: i % 2 ? [.6, .6] as const : [-.6, -.6] as const }))],
   /** Crunch. Crunch. Then what is between the jaws thrashes from side to side, less and less (`TRICKS` in dualsense.ts). */
   bite: [
     { lasts: .09, low: 1, high: 1, grain: .5, trigger: 1, hz: [150, 60] }, { at: .16, lasts: .13, low: 1, high: .7, grain: .4, trigger: .6, hz: [110, 45] },
@@ -75,6 +83,11 @@ export const FEELS = {
   /** Everything at once, then nothing at all, and then a heart that gives out. */
   bitten: [{ lasts: .24, low: 1, high: 1, grain: .8, hz: [160, 35] }, { at: .62, lasts: .1, low: .6, hz: [60, 38] }, { at: .8, lasts: .09, low: .4, hz: [52, 34] }, { at: 1.3, lasts: .12, low: .3, hz: [46, 28] }],
 
+  /** Like a balloon somebody let go of: it flaps hard and fast from hand to hand, then slower and weaker, and is out of air. */
+  whizz: [.26, .31, .36, .42, .48, .55, .62, .71, .81, .93, 1.08].map((at, i) => ({ at, lasts: .025 + .002 * i, high: .95 - .06 * i, grain: .5 - .03 * i, buzz: 190 - 10 * i, across: i % 2 ? [.7, .7] as const : [-.7, -.7] as const })),
+
+  /** A second gone: the ratchet of a clock, three quick knocks in both hands. A heart has two, slower and deeper. */
+  clock: [0, .07, .14].map(at => ({ at, lasts: .03, low: .4, high: .6, hz: [120, 90] as const, buzz: 170 })),
   dusk: [{ lasts: 1.4, low: .5, shape: 'swell', hz: [58, 32] }],
   won: [
     { lasts: .06, high: .5, buzz: 130, across: [-.8, -.8] }, { at: .13, lasts: .06, high: .6, buzz: 165, across: [.8, .8] }, { at: .26, lasts: .06, high: .75, buzz: 200, across: [-.8, -.8] },
@@ -83,7 +96,7 @@ export const FEELS = {
 } as const satisfies Record<string, readonly Beat[]>;
 export type Feel = keyof typeof FEELS;
 /** These end whatever was going on. */
-const CUTS: readonly Feel[] = ['miss', 'bite', 'bitten'];
+const CUTS: readonly Feel[] = ['miss', 'bite', 'bitten', 'bonk'];
 
 const SHAPES: Readonly<Record<Shape, (u: number) => number>> = { flat: () => 1, fall: u => (1 - u) ** 1.4, rise: u => u, swell: u => Math.sin(u * Math.PI) };
 const MOTORS = ['low', 'high', 'trigger'] as const;
@@ -130,8 +143,9 @@ export class Rumble {
   private held = [ear(), ear()] as const; private pressed = 0;
   /** What the motors were last told, for how long, and how long ago. */
   private sent = none(); private lasts = 0; private since = 0;
-  /** It said it has a motor in its trigger, but that can't be reached. */
-  private plain = false;
+  private motors?: GamepadHapticActuator;
+  /** One driver's missing trigger mustn't turn it off for the next controller. */
+  private readonly plain = new WeakSet<GamepadHapticActuator>();
   /** For a waveform: what goes on, what of it has come through, and seconds since it was said. */
   private goal = [ear(), ear()] as const; private now = [ear(), ear()] as const; private stale = 0;
   private turns = { low: 0, high: 0 }; private wet = 0;
@@ -146,8 +160,16 @@ export class Rumble {
     hands(side).forEach((k, i) => { for (const p of PARTS) this.held[i][p] += (level[p] ?? 0) * k; });
     this.pressed += level.trigger ?? 0;
   }
-  /** Everything ends, now. The next `tick` tells the controller. */
-  stop(): void { this.voices = []; this.fresh = []; this.hush(); }
+  /** Blur can be the last thing we hear before frames stop. */
+  stop(): void {
+    this.voices = []; this.fresh = []; this.hush();
+    for (const e of [...this.goal, ...this.now]) Object.assign(e, ear());
+    this.resetMotors();
+  }
+  private resetMotors(): void {
+    if (this.lasts > this.since) void this.motors?.reset?.().catch(() => {});
+    this.sent = none(); this.lasts = 0; this.motors = undefined;
+  }
   private hush(): void { for (const e of this.held) Object.assign(e, ear()); this.pressed = 0; }
 
   tick(dt: number, pad?: Gamepad | null, fine?: Fine | null): void {
@@ -156,15 +178,21 @@ export class Rumble {
     if (fine?.plays) {
       this.voices.push(...this.fresh);
       this.held.forEach((e, i) => Object.assign(this.goal[i], e));
-      this.fresh = []; this.stale = 0; this.sent = none(); this.lasts = 0;
+      this.fresh = []; this.stale = 0;
+      if (this.motors) this.resetMotors();
       this.hush();
       fine.play(this);
       return;
     }
     // Not every browser has it, whatever the types say.
     const motors = pad?.vibrationActuator as (GamepadHapticActuator & { effects?: readonly string[] }) | null | undefined;
-    if (!motors?.playEffect) { this.stop(); this.sent = none(); this.lasts = 0; return; }
-    for (const v of this.voices) v.age += dt;
+    if (!motors?.playEffect) { this.stop(); return; }
+    for (const v of this.voices) {
+      v.age += dt;
+      // A whole click can fall between frames. Give it its full width on the
+      // first frame that can play it. Later clicks keep their original times.
+      if (!v.begun && v.age >= -1e-6 && (v.beat.shape ?? 'flat') === 'flat' && v.beat.lasts <= .06) v.age = 0;
+    }
     this.voices = [...this.voices, ...this.fresh].filter(v => v.age < v.beat.lasts - 1e-6);
     this.fresh = [];
     this.since += dt;
@@ -185,20 +213,26 @@ export class Rumble {
 
     const rest = this.lasts - this.since;
     if (MOTORS.every(m => level[m] <= FAINT)) {
-      if (rest > 0) void motors.reset?.().catch(() => {});
-      this.sent = none(); this.lasts = 0;
+      if (this.motors) this.resetMotors();
       return;
     }
     const differs = this.since >= GAP - 1e-6 && MOTORS.some(m => Math.abs(level[m] - this.sent[m]) > STEP), runsOut = rest < GAP && left > rest + .01;
     if (!begins && !differs && !runsOut) return;
-    this.sent = level; this.since = 0; this.lasts = Math.min(HOLD, left);
+    this.motors = motors; this.sent = level; this.since = 0; this.lasts = Math.min(HOLD, left);
     void this.send(motors, level, Math.round(this.lasts * 1000));
   }
 
-  private async send(motors: GamepadHapticActuator & { effects?: readonly string[] }, { low, high, trigger }: Motors, duration: number): Promise<void> {
-    if (!this.plain && motors.effects?.includes('trigger-rumble')) {
+  private async send(motors: GamepadHapticActuator & { effects?: readonly string[] }, level: Motors, duration: number): Promise<void> {
+    const { low, high, trigger } = level;
+    if (!this.plain.has(motors) && motors.effects?.includes('trigger-rumble')) {
       try { await motors.playEffect('trigger-rumble', { duration, strongMagnitude: low, weakMagnitude: high, leftTrigger: 0, rightTrigger: trigger }); return; }
-      catch { this.plain = true; }
+      catch {
+        // Never replay a superseded beat, including after a pause.
+        if (this.sent !== level || !strength()) return;
+        this.plain.add(motors);
+        duration -= Math.round(this.since * 1000);
+        if (duration <= 0) return;
+      }
     }
     // Without a motor in the trigger, it is felt in the grips.
     try { await motors.playEffect('dual-rumble', { duration, strongMagnitude: clamp(low + Math.max(0, trigger - .5) * .7), weakMagnitude: clamp(high + trigger * .6) }); }
@@ -218,6 +252,7 @@ export class Rumble {
         const { age, beat: { lasts, shape = 'flat', hz, buzz: tone = HIGH, across, low = 0, high = 0, grain = 0, wash = 0, trigger = 0 } } = v;
         v.age += step;
         if (age < 0 || age >= lasts) continue;
+        v.begun = true;
         const u = age / lasts, k = v.k * SHAPES[shape](u) * Math.min(1, age / ON, (lasts - age) / OFF), [a, b] = hands(clamp(v.side + (across ? lerp(across[0], across[1], u) : 0), -1, 1));
         const pitch = WEIGHS ** (1 - 2 * v.heft);
         v.turn += (hz ? lerp(hz[0], hz[1], u) : LOW) * pitch * step;
@@ -242,7 +277,7 @@ export class Rumble {
 const CURLS = .4, SWIFT = 90;
 /** How much of the water each stroke of its tail is, at full effort. */
 const STROKE = .16;
-/** Its own swimming: the water sways from hand to hand with its tail, and rests while it glides. The more `danger`, the stiller, so its heart is alone. For `hum`. */
+/** Its own swimming: the water sways from hand to hand with its tail, and rests while it glides. The more `danger`, the stiller: it holds its breath. For `hum`. */
 export function strokes({ phase, effort }: { phase: number; effort: number }, danger: number): readonly [Partial<Level>, number] {
   const sway = Math.sin(phase);
   return [{ wash: STROKE * clamp(effort) * Math.abs(sway) * (1 - danger) }, .9 * Math.sign(sway)];
@@ -280,8 +315,9 @@ const FAR = .3, NEAR = .09;
 export class Sparks {
   private due = 0;
   tick(dt: number, near: number | null, spark: (k: number) => void): void {
-    if (near === null) { this.due = 0; return; }
-    if ((this.due -= dt) > 0) return;
+    // Crossing the edge of the outline mustn't bypass the gap between sparks.
+    this.due = Math.max(0, this.due - dt);
+    if (near === null || this.due > 1e-6) return;
     this.due = lerp(FAR, NEAR, near);
     spark(lerp(.6, 1, near));
   }

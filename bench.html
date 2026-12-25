@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#103652">
+  <link rel="icon" href="/fish.svg">
+  <meta name="description" content="Measure average FPS of Sorry I Ate You on this device.">
+  <title>Benchmark · Sorry I Ate You</title>
+  <link rel="stylesheet" href="/src/hud.css">
+</head>
+<body>
+  <canvas aria-label="The orange fish swimming laps around the reef"></canvas>
+  <a class="back" href="index.html" aria-label="Back to the game"></a>
+  <main>
+    <progress id="progress" aria-label="Benchmark progress"></progress>
+    <div id="result" class="veil" hidden>
+      <section>
+        <h1><span id="fps"></span> <span class="unit">FPS</span></h1>
+        <button id="again" type="button">Again</button>
+      </section>
+    </div>
+    <p id="news" class="unseen" role="status"></p>
+  </main>
+  <script type="module" src="/src/bench.ts"></script>
+</body>
+</html>

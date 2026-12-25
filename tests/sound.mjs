@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 export async function testSound(load) {
-  const { Sound, TAKES, TUNES, biteRate } = await load('sound');
+  const { SCORE, Sound, TAKES, TUNES, biteRate } = await load('sound');
   const names = ['AudioContext', 'localStorage', 'fetch'], real = names.map(n => Object.getOwnPropertyDescriptor(globalThis, n));
   const put = (name, value) => Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
   const wait = ms => new Promise(done => setTimeout(done, ms));
   const store = new Map();
-  const everything = s => { s.wake(); s.music('first'); s.sea(.5, .5); s.eat(12, 30, 0); s.gulp(30, 0); s.spit(30, 0); s.dash(30, -1); s.tired(1); s.warn(-.5); s.lunge(0); s.miss(0); s.jaw(); s.dusk(); s.join(); s.ready(); s.silence(true); s.silence(false); s.muted = true; s.muted = false; };
+  const everything = s => { s.wake(); s.music('first'); s.sea(.5, .5); s.eat(12, 30, 0); s.gulp(30, 0); s.spit(30, 0); s.dash(30, -1); s.tired(1); s.warn(-.5); s.lunge(0); s.miss(0); s.jaw(); s.dusk(); s.join(); s.ready(); s.tick(.5, false); s.drum(.5); s.bitten(4, 0); s.whizz(1.3, .2, 0); s.whizz(.4, .1, 0); s.burp(3, 0); s.bonk(true, 0); s.bonk(false, 0); s.silence(true); s.silence(false); s.muted = true; s.muted = false; };
 
   // Every recording is there, is credited, and is on the list. Those the game plays load quickly.
   const home = new URL('../public/sounds/', import.meta.url), credits = readFileSync(new URL('CREDITS.md', home), 'utf8');
-  const listed = [...Object.values(TAKES).flat().flatMap(t => t.files), ...Object.values(TUNES)];
+  const listed = [...Object.values(TAKES).flat().flatMap(t => t.files), ...Object.values(TUNES), SCORE];
   for (const f of listed) {
     assert.ok(existsSync(new URL(f, home)), `${f} is missing from public/sounds`);
     assert.ok(credits.includes(f), `${f} has no credit`);
@@ -76,7 +76,7 @@ export async function testSound(load) {
     // Every sound fades in and out, skips the silence at the start of its file, and stops.
     const next = () => { c.pass(6); s.sea(0, 0); };
     next();
-    const plays = { eat: () => s.eat(12, 30, 0), big: () => s.eat(40, 30, 0), gulp: () => s.gulp(30, 0), spit: () => s.spit(30, 0), dash: () => s.dash(30, -1), tired: () => s.tired(1), warn: () => s.warn(-1), lunge: () => s.lunge(0), miss: () => s.miss(0), jaw: () => s.jaw(), dusk: () => s.dusk(), join: () => s.join(), ready: () => s.ready() };
+    const plays = { tick: () => s.tick(), drum: () => s.drum(1, false), up: () => s.dusk(true), eat: () => s.eat(12, 30, 0), big: () => s.eat(40, 30, 0), gulp: () => s.gulp(30, 0), spit: () => s.spit(30, 0), dash: () => s.dash(30, -1), tired: () => s.tired(1), warn: () => s.warn(-1), lunge: () => s.lunge(0), miss: () => s.miss(0), jaw: () => s.jaw(), dusk: () => s.dusk(), join: () => s.join(), ready: () => s.ready() };
     for (const [name, play] of Object.entries(plays)) {
       const from = c.sources.length;
       play();
@@ -93,6 +93,13 @@ export async function testSound(load) {
       if (name === 'warn') assert.ok(own[0].stopped - c.currentTime <= .45, 'the growl runs on into the lunge');
       next();
     }
+
+    // The hunter's refill is two rising notes, with the second just overlapping the first.
+    s.recharged(.5);
+    const [low, high] = c.sources.slice(-2);
+    assert.ok(low.started < high.started && high.started < low.stopped);
+    assert.ok(low.playbackRate.value < high.playbackRate.value);
+    next();
 
     // Bites take turns.
     let before = null;
@@ -127,6 +134,15 @@ export async function testSound(load) {
     s.jaw();
     assert.ok(others.length && others.every(o => o.stopped <= c.currentTime + .2), 'something is still heard under the jaws');
     assert.ok(c.sources.at(-1).started > c.currentTime + .25, 'the clack comes before the jaws meet');
+    next();
+
+    // Time is up: whatever was heard is cut, and the night waits for a moment of nothing.
+    s.dash(30, 0); c.pass(.05); s.dusk(true);
+    assert.ok(c.sources.at(-2).stopped <= c.currentTime + .05 && c.sources.at(-1).started > c.currentTime + .2, 'no silence as time runs out');
+    // A clock goes tick, tock.
+    next();
+    const clock = [0, 1, 2, 3].map(() => { s.tick(); return c.sources.at(-1).buffer; });
+    assert.ok(clock[0] === clock[2] && clock[1] === clock[3] && clock[0] !== clock[1], 'the clock does not take turns');
     next();
 
     // Another recording can be chosen, also for the sea.
@@ -165,15 +181,96 @@ export async function testSound(load) {
     const set = c.settings;
     for (let i = 0; i < 100; i++) s.music('last', true);
     assert.equal(c.settings, set, 'the music is set again when nothing changed');
+    // In a game it follows what goes on, without starting again: danger brings it out, and each step of time quickens it.
+    const heard = () => { const at = p => p.events.at(-1)?.value; return { loud: at(s.near.gain), clear: at(s.far.frequency) }; };
+    const pace = () => last.playbackRate.events.at(-1)?.value;
+    s.music('last', false, { danger: 0 }); const calm = heard();
+    s.music('last', false, { danger: 1 }); const tense = heard();
+    assert.ok(tense.loud > calm.loud * 1.3 && tense.clear > calm.clear * 2, 'the music does not mind danger');
+    s.music('last', false, { danger: 0, hurry: 1 }); const [one, pressed] = [pace(), heard()];
+    s.music('last', false, { danger: 0, hurry: 2 });
+    assert.ok(one > 1.03 && pace() > one * 1.03 && pace() < 1.2 && pressed.loud > calm.loud, 'the music does not mind the time');
+    const kept = c.settings;
+    for (let i = 0; i < 100; i++) s.music('last', false, { danger: .001 * (i % 2), hurry: 2 });
+    assert.equal(c.settings, kept, 'the music is set again for next to nothing');
+    s.music('last', false, { danger: NaN });
+    s.music('last'); assert.ok(pace() === 1 && heard().loud === 1, 'the music stays as it was after a turn');
+    assert.equal(c.sources.length, had, 'the music starts again when it changes its mood');
     // There and back in a hurry.
     for (let i = 0; i < 6; i++) s.music(i % 2 ? 'last' : 'first');
     assert.equal(tunes(), 1, 'changing its mind leaves two pieces playing');
     s.warn(0); s.miss(0); s.jaw();
     assert.equal(tunes(), 1, 'another sound stops the music for good');
+    // A bite: a blow, and a lower note for each fish lost. The music runs down, is gone, and is back as fast as it was.
+    next();
+    const blow = c.sources.length, dips = s.dip.gain.events.length, turns = c.sources.findLast(o => o.loop && o.stopped === Infinity && o.playbackRate.events.length >= 0).playbackRate, spins = turns.events.length;
+    s.bitten(4, 0);
+    const notes = c.sources.slice(blow + 1);
+    assert.equal(notes.length, 4, 'not a note for each fish lost');
+    assert.ok(notes.every((o, i) => !i || (o.started > notes[i - 1].started && o.playbackRate.value < notes[i - 1].playbackRate.value)), 'the notes do not fall one after the other');
+    const dip = s.dip.gain.events.slice(dips), spin = turns.events.slice(spins);
+    assert.ok(dip.some(e => e.value === 0) && dip.at(-1).value === 1 && dip.at(-1).at < c.currentTime + 1.2, 'the music does not come back after a bite');
+    assert.ok(spin[0].value < .5 && spin.at(-1).value === 1, 'the music does not run down and up again');
+    assert.equal(tunes(), 1, 'a bite stops the music for good');
+    next();
+    const none = c.sources.length;
+    s.bitten(0, 0); assert.equal(c.sources.length, none + 1, 'something is lost by an empty fish');
+    next(); s.bitten(50, 0);
+    assert.ok(c.sources.filter(o => o.stopped < Infinity && o.stopped > c.currentTime + .03).length <= 12, 'a full fish makes too many sounds at once');
+    next();
     s.music(null);
     assert.equal(tunes(), 0, 'the music goes on after a turn');
     next();
     assert.equal(c.joined(), quietly, 'left finished music joined up');
+
+    // The voice shares one room across calls, but the individual clips disconnect.
+    const beforeVoice = c.sources.length;
+    s.announce('That’s a wall.');
+    assert.equal(c.sources.length, beforeVoice + 1, 'missing announcer recording');
+    const spoken = c.sources.at(-1);
+    const room = c.nodes.find(n => n.normalize === false)?.buffer;
+    assert.equal(room?.numberOfChannels, 2);
+    const left = room.getChannelData(0), right = room.getChannelData(1);
+    assert.ok(room.duration <= .25 && Math.hypot(...left) < .2 && Math.hypot(...right) < .2, 'the announcer echoes');
+    assert.ok(left.some((v, i) => v !== right[i]), 'the room should sound wide');
+    assert.equal(spoken.playbackRate.value, 1, 'the announcer is slowed down');
+    assert.ok(!spoken.loop && spoken.started > c.currentTime, 'speech should follow the impact');
+    s.announce('Missing line.');
+    assert.equal(c.sources.at(-1), spoken, 'a missing line played another clip');
+    next();
+    const withRoom = c.joined();
+    s.announce('Jackpot!');
+    assert.notEqual(c.sources.at(-1), spoken);
+    next();
+    assert.equal(c.nodes.filter(n => n.normalize === false).length, 1, 'built a second room');
+    assert.equal(c.joined(), withRoom, 'left a callout connected');
+    assert.equal(spoken.to.size, 0);
+
+    // The score of the film is there once they have joined. It starts where the film is, once, and says where the ear is.
+    assert.equal(s.film(0), null, 'the film has a score before it is loaded');
+    s.music('join'); await s.loaded;
+    assert.ok([...c.sources.at(-1).to][0].gain.events.at(-1).value < swell.at(-1).value * .6, 'the menu music is as loud as a turn');
+    s.music(null); next();
+    const silent = c.joined(), before_ = c.sources.length, near = (is, want) => is !== null && Math.abs(is - want) < .02;
+    assert.ok(near(s.film(.2), .2), 'the score is not where the film is');
+    const score = c.sources.at(-1);
+    assert.ok(score.offset === .2 && !score.loop, 'the score does not start where the film is');
+    for (let i = 1; i <= 10; i++) { c.pass(.02); assert.ok(near(s.film(.2 + i * .02), .2 + i * .02), 'the score loses its place'); }
+    assert.equal(c.sources.length, before_ + 1, 'the score started more than once');
+    assert.ok(near(s.film(1), 1) && score.stopped < c.currentTime + .1 && c.sources.length === before_ + 2, 'the score does not follow a jump');
+    s.jaw();
+    assert.ok(c.sources[before_ + 1].stopped <= c.currentTime + .05, 'the score goes on under the jaws');
+    assert.equal(s.film(9), null, 'the score goes on after its end');
+    s.film(.1); s.muted = true;
+    assert.equal(s.film(.1), null, 'the score is heard while muted');
+    s.muted = false; await wait(0); s.film(.1); s.film(null); next();
+    // Speakers that are late, even by a lot, hear it where the film is, and it isn't started over and over for them.
+    c.outputLatency = .7;
+    const wireless = c.sources.length;
+    for (let i = 0; i <= 25; i++) { assert.ok(near(s.film(.2 + i * .02), .2 + i * .02), 'the score is off on late speakers'); c.pass(.02); }
+    assert.ok(c.sources.length === wireless + 1 && Math.abs(c.sources.at(-1).offset - .9) < .001, 'the score does not start ahead for late speakers');
+    delete c.outputLatency; s.film(null); next();
+    assert.equal(c.joined(), silent, 'left the score joined up');
 
     // Pausing fades, then stops the clock. Nothing starts meanwhile.
     const from = c.sources.length;
@@ -200,7 +297,7 @@ export async function testSound(load) {
 
     // Muting is kept, and does not get undone by a pause.
     s.muted = true;
-    s.eat(12, 30, 0); s.silence(true); s.silence(false); await wait(140);
+    s.announce('Relax.'); s.eat(12, 30, 0); s.silence(true); s.silence(false); await wait(140);
     assert.equal(c.state, 'suspended', 'heard while muted');
     assert.equal(c.sources.length, since, 'a sound started while muted');
     assert.ok(new Sound().muted, 'forgot that it was muted');
@@ -256,6 +353,7 @@ class Fake {
   constructor(state) { this.state = state; this.allowed = state === 'running'; this.destination = new Node(this); }
   createGain() { return new Node(this); }
   createBiquadFilter() { return new Node(this); }
+  createConvolver() { return new Node(this); }
   createStereoPanner() { return new Node(this); }
   createDynamicsCompressor() { return new Node(this); }
   createWaveShaper() { return new Node(this); }

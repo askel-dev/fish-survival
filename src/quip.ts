@@ -1,0 +1,139 @@
+import { ink, type Color } from './kit';
+import { P } from './palette';
+import { picture } from './prompts';
+
+/*
+ * What the announcer says (announcer.ts), as the title says its name (name.ts): fat letters lit from the upper left, with
+ * a side below and to the right, and a dark line round it all. The title's outlines run together this small, so these
+ * are set by hand, a pixel at a time.
+ */
+export type Mood = 'miss' | 'bonk' | 'spree' | 'gulp' | 'spill' | 'tiny';
+
+/** How high a letter is. */
+export const HIGH = 13;
+/** Every row of a letter, or a row and how many times it comes: `4x##..##`. */
+const letter = (rows: string): readonly string[] => rows.split(' ').flatMap(r => { const n = /^(\d+)x(.*)$/.exec(r); return n ? Array<string>(+n[1]).fill(n[2]) : [r]; });
+export const GLYPHS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(Object.entries({
+  A: '...####... ..######.. .########. 4x####..#### 3x########## 3x####..####',
+  B: '########.. #########. ########## 2x####..#### #########. ########.. #########. 2x####..#### ########## #########. ########..',
+  C: '..######.. .########. ########## 2x####..#### 3x####...... 2x####..#### ########## .########. ..######..',
+  D: '########.. #########. ########## 7x####..#### ########## #########. ########..',
+  E: '3x######### 2x####..... 3x########. 2x####..... 3x#########',
+  F: '3x######### 2x####..... 3x########. 5x####.....',
+  G: '..######.. .########. ########## 2x####..#### ####...... 3x####.##### ####..#### ########## .########. ..######..',
+  H: '5x####..#### 3x########## 5x####..####',
+  I: '13x####',
+  J: '8x.....#### 2x####.#### ######### .#######. ..#####..',
+  K: '2x####..#### ####.##### #########. ########.. 2x#######... ########.. #########. ####.##### 3x####..####',
+  L: '10x####..... 3x#########',
+  M: '####.....#### #####...##### ######.###### 3x############# ####.###.#### ####..#..#### 5x####.....####',
+  N: '####...#### #####..#### ######.#### 3x########### ####.###### ####..##### 5x####...####',
+  O: '..######.. .########. ########## 7x####..#### ########## .########. ..######..',
+  P: '########.. #########. ########## 3x####..#### ########## #########. ########.. 4x####......',
+  Q: '..######.. .########. ########## 6x####..#### ####.##### ########## .######### ..#####.##',
+  R: '########.. #########. ########## 2x####..#### ########## #########. ########.. #########. 4x####..####',
+  S: '..#######. .######### ########## ####..#### #####..... ########.. .########. ..######## .....##### ####..#### ########## #########. .#######..',
+  T: '3x########## 10x...####...',
+  U: '10x####..#### ########## .########. ..######..',
+  V: '7x####..#### ####..#### 2x.########. 2x..######.. ...####...',
+  W: '5x####.....#### ####..#..#### ####.###.#### 3x############# ######.###### #####...##### ####.....####',
+  X: '3x####..#### .########. ..######.. 3x...####... ..######.. .########. 3x####..####',
+  Y: '4x####..#### ########## .########. ..######.. 6x...####...',
+  Z: '3x######### ....##### ...#####. ..#####.. ..####... .#####... #####.... ####..... 3x#########',
+  '!': '8x#### 2x.... 3x####',
+  '?': '.#######. 2x######### ####.#### .....#### ...#####. ..#####.. ..####... 2x......... 3x..####...',
+  '.': '10x.... 3x####',
+  ',': '8x.... 3x#### .### ##..',
+  '’': '3x#### .### ##.. 8x....',
+  '-': '5x...... 3x###### 5x......',
+}).map(([c, rows]) => [c, letter(rows)]));
+
+/** Its colours: where the light falls on it, its face, the shade on that, and its side. */
+interface Look { readonly light: Color; readonly face: Color; readonly shade: Color; readonly side: Color; readonly low: Color }
+const look = (...c: readonly string[]): Look => { const [light, face, shade, side, low] = c.map(ink); return { light, face, shade, side, low }; };
+const LINE = ink('#0b1230');
+/** The title's paper, and its orange. */
+const PAPER = look('#ffffff', '#fff1d0', '#e6cfae', '#6a74c8', '#434b96'), ORANGE = look('#ffe27a', '#ff9d2a', '#f27a1c', '#d63a20', '#a3211f');
+const LOOKS: Readonly<Record<Mood, Look>> = {
+  miss: PAPER,
+  tiny: PAPER,
+  spree: ORANGE,
+  spill: ORANGE,
+  gulp: { light: P.gold[5], face: P.gold[4], shade: P.gold[3], side: P.gold[1], low: P.gold[0] },
+  // The big red button's.
+  bonk: look('#ffe0cc', '#ff9a80', '#f4644e', '#a51d36', '#7c1431'),
+};
+
+/** How far its side goes down and to the right, and the line round it. */
+const DEEP = 2, FAT = 2;
+/** Between two letters: room for the side of the first and the whole line of the next. And between two words, on top of that. */
+const GAP = DEEP + FAT, SPACE = 7;
+
+/** One letter in its colours, with its side and the line round that. */
+export function letterPixels(c: string, mood: Mood): { w: number; h: number; px: Uint32Array } {
+  const rows = GLYPHS[c], { light, face, shade, side, low } = LOOKS[mood], w = rows[0].length + FAT * 2 + DEEP, h = HIGH + FAT * 2 + DEEP, px = new Uint32Array(w * h);
+  const on = (x: number, y: number) => rows[y - FAT]?.[x - FAT] === '#';
+  const from = (x: number, y: number): number => { for (let k = 0; k <= DEEP; k++) if (on(x - k, y - k)) return k; return -1; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = from(x, y);
+    if (k === 0) px[y * w + x] = !on(x, y - 1) || !on(x - 1, y) ? light : !on(x, y + 1) || !on(x + 1, y) ? shade : face;
+    else if (k > 0) px[y * w + x] = k < DEEP ? side : low;
+    else for (let j = -FAT; j <= FAT; j++) for (let i = -FAT; i <= FAT; i++) if (Math.abs(i) + Math.abs(j) < FAT * 2 && from(x + i, y + j) >= 0) px[y * w + x] = LINE;
+  }
+  return { w, h, px };
+}
+
+const wide = (c: string): number => (c === ' ' ? SPACE - GAP : GLYPHS[c][0].length);
+/** How many art pixels across some words are. */
+export const across = (text: string): number => [...text].reduce((s, c) => s + wide(c) + GAP, FAT * 2 + DEEP - GAP);
+/** The line in one row, or in the two that are most alike when it is wider than `room`. */
+export function rowsOf(line: string, room: number): string[] {
+  const words = line.toUpperCase().split(' '), whole = words.join(' ');
+  if (words.length < 2 || across(whole) <= room) return [whole];
+  const cuts = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')]), most = (rows: string[]) => Math.max(...rows.map(across));
+  return cuts.reduce((a, b) => (most(b) < most(a) ? b : a));
+}
+
+/* What flies off it, from what it is about: air, stars like those round a dazed head, and glints of gold. */
+const AIR = { rows: ['..###..', '.#...#.', '#.oo..#', '#.o...#', '#.....#', '.#...#.', '..###..'], key: { '#': P.foam[2], o: P.foam[2], '.': P.sea[2] } };
+const STAR = { rows: ['...o...', '...o...', '..oo#..', 'ooo####', '.o####.', '.##.##.', '.#...#.'], key: { o: ink('#fff2a8'), '#': ink('#ffd84a') } };
+const GLINT = { rows: ['..o..', '..o..', 'oo#oo', '..o..', '..o..'], key: { o: P.gold[5], '#': P.foam[2] } };
+const CRUMB = { rows: ['.oo.', 'o###', '####', '.##.'], key: { o: ink('#ffe27a'), '#': ink('#ff9d2a') } };
+interface Bit { readonly rows: readonly string[]; readonly key: Readonly<Record<string, Color>> }
+const BITS: Readonly<Record<Mood, Bit>> = { miss: AIR, tiny: AIR, bonk: STAR, gulp: GLINT, spree: CRUMB, spill: CRUMB };
+/** Where each comes from, as shares of the words' box and always outside it, or it would be in the way of reading, and which way it goes: a whole number of pixels in each of the 7 steps it takes (hud.css). */
+const FLIES = [[0, .3, -7, -7], [.25, 0, -7, -7], [.75, 0, 7, -7], [1, .3, 7, -7], [1, .8, 7, 7], [0, .8, -7, 7]] as const;
+function bitOf({ rows, key }: Bit): HTMLCanvasElement {
+  // Air is clear outside its rim, and full of sea inside it.
+  const at = (x: number, y: number): Color => { const row = rows[y], c = row?.[x]; return !c || c === '.' && !(row.slice(0, x).includes('#') && row.slice(x).includes('#') && key['.']) ? 0 : key[c]; };
+  return picture(rows[0].length + 2, rows.length + 2, '', (x, y) => at(x - 1, y - 1) || (at(x - 2, y - 1) || at(x, y - 1) || at(x - 1, y - 2) || at(x - 1, y) ? LINE : 0));
+}
+
+/** The words as a picture, for the announcer's tag (hud.css moves its parts). The words themselves are for screen readers. */
+export function quip(line: string, mood: Mood, room: number): HTMLElement[] {
+  const said = document.createElement('span'), art = document.createElement('div');
+  said.className = 'unseen'; said.textContent = line;
+  art.className = 'words'; art.ariaHidden = 'true';
+  const rows = rowsOf(line, room), w = Math.max(...rows.map(across)), h = rows.length * (HIGH + FAT * 2 + DEEP);
+  for (const [j, text] of rows.entries()) {
+    const row = document.createElement('div');
+    let n = j;
+    for (const c of text) {
+      if (c === ' ') { const gap = document.createElement('i'); gap.style.width = `calc(${SPACE + FAT} * var(--u))`; row.append(gap); continue; }
+      const { w, h, px } = letterPixels(c, mood), el = picture(w, h, '', (x, y) => px[y * w + x]);
+      // Full stops and the like come with the letter they follow.
+      if (/[A-Z]/.test(c)) n++;
+      el.style.setProperty('--n', `${n}`);
+      row.append(el);
+    }
+    art.append(row);
+  }
+  for (const [x, y, dx, dy] of FLIES) {
+    const bit = bitOf(BITS[mood]);
+    bit.className = 'bit';
+    bit.style.left = `calc(${Math.round(x === 0 ? -bit.width : x === 1 ? w : x * w - bit.width / 2)} * var(--u))`; bit.style.top = `calc(${Math.round(y === 0 ? -bit.height : y * h - bit.height / 2)} * var(--u))`;
+    bit.style.setProperty('--dx', `calc(${dx} * var(--u))`); bit.style.setProperty('--dy', `calc(${dy} * var(--u))`);
+    art.append(bit);
+  }
+  return [said, art];
+}

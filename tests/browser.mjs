@@ -51,7 +51,8 @@ export async function openBrowser() {
     };
     await say('Runtime.enable'); await say('Page.enable');
     await say('Emulation.setDeviceMetricsOverride', { width: 960, height: 540, deviceScaleFactor: 1, mobile: false });
-    if (first) await say('Page.addScriptToEvaluateOnNewDocument', { source: first });
+    // Whoever plays on this computer meanwhile has no hand in it: a browser hands a real controller to every page.
+    await say('Page.addScriptToEvaluateOnNewDocument', { source: 'navigator.getGamepads = () => [];' + first });
     await say('Page.navigate', { url });
     await load;
     /** Runs a function in the page, and gives back what it does. */

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Sorry I Ate You: key art</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    :root { --u: 2px; }
+    body { background: #0b2440; }
+    #art { position: fixed; inset: 0; margin: auto; }
+    nav { position: fixed; z-index: 1; inset: auto 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(3 * var(--u)); padding: calc(5 * var(--u)); opacity: .25; transition: opacity .2s; }
+    nav:hover, nav:focus-within { opacity: 1; }
+    nav button { min-height: calc(20 * var(--u)); padding: 0 calc(6 * var(--u)) calc(2 * var(--u)); }
+    nav button[aria-pressed=true] { outline: var(--u) solid var(--key); }
+  </style>
+</head>
+<body>
+  <canvas id="art" role="img" aria-label="Key art for Sorry I Ate You"></canvas>
+  <nav aria-label="Pieces"></nav>
+  <script type="module" src="./art.ts"></script>
+</body>
+</html>

@@ -1,16 +1,16 @@
 import { clamp } from './grid';
 import { depthOf } from './ground';
-import { STRIKES, StrikeWater, WIND, ripples, type Pose, type Strike } from './strike';
-import type { Painter } from './painter';
+import { STRIKES, StrikeWater, WIND, drawJaws, ripples, strikeGlows, type Pose, type Strike } from './strike';
+import type { Glow, Painter } from './painter';
 import { SHALLOW, type Player } from './player';
 
 // A bite connects at the nose, against the fleshy part of the target.
-// Passing over a tail or brushing a predator's flank is safe.
+// Passing over a tail or brushing a predator's flank is safe. `girth` is how much rounder it is than its length says.
 export function bites(x: number, y: number, heading: number, length: number,
-                      tx: number, ty: number, facing: number, size: number): boolean {
+                      tx: number, ty: number, facing: number, size: number, girth = 0): boolean {
   const dx = x - tx + Math.cos(heading) * length * .41;
   const dy = y - ty + Math.sin(heading) * length * .41;
-  const radius = 2 + size * .18 + length * .12;
+  const radius = 2 + size * .18 + length * .12 + girth;
   if (Math.abs(dx) > size + radius || Math.abs(dy) > size + radius) return false;
   const c = Math.cos(facing), s = Math.sin(facing);
   const along = clamp(dx * c + dy * s, -size * .2, size * .27);
@@ -24,6 +24,8 @@ export const level = (deep: number, other: number, length: number): boolean =>
 export type HuntCue = (what: 'warn' | 'lunge', x: number) => void;
 
 const CREEP = 5, REST = 6;
+/** Seconds a miss shows. */
+const DAZES = 1;
 
 export class Hunt {
   constructor(readonly strike: Strike = STRIKES.bendy, private readonly length = 30) {}
@@ -33,6 +35,11 @@ export class Hunt {
   get active(): boolean { return this.age >= 0; }
   get striking(): boolean { return this.age >= WIND; }
   get ready(): boolean { return !this.active && !this.rest; }
+
+  /** It came, and came to nothing, just now. */
+  get missed(): boolean { return this.rest > REST - DAZES; }
+  /** How far its jaws are open, 0 to 1. */
+  get open(): number { return this.striking ? 1 : this.active ? clamp(this.age / (WIND * .45)) : 0; }
 
   /** How much it is to be feared: it lines up, then comes. */
   get threat(): number { return this.striking ? 1 : this.active ? .45 : 0; }
@@ -63,6 +70,7 @@ export class Hunt {
       cue?.('warn', x);
     } else this.age += dt;
     if (this.age < WIND - 1e-8) {
+      if ('dashing' in p) this.water.pull(dt, this.age, p);
       const { x, y, h } = this.water.from, left = CREEP * (1 - this.age / WIND);
       return { x: x - left * Math.cos(h), y: y - left * Math.sin(h), h };
     }
@@ -77,7 +85,18 @@ export class Hunt {
   }
 
   warn(v: Painter, calm: boolean, p: Player): void {
-    if (this.water && !this.striking) ripples(v, this.water, this.age, calm, p);
+    if (this.water) ripples(v, this.water, this.age, calm, p);
+  }
+
+  jaws(v: Painter, pose: Pose, calm: boolean, t: number): void {
+    if (!this.active) return;
+    const open = calm ? 1 : this.open;
+    const shake = open > .9 && !calm ? Math.sin(t * 60) * .04 : 0;
+    drawJaws(v, pose, this.length, open, shake);
+  }
+
+  glows(out: Glow[], p: Player): void {
+    if (this.water && !this.striking) strikeGlows(out, this.water, this.age, p);
   }
 
   caught(x: number, y: number, h: number, p: Player): boolean {

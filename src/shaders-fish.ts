@@ -1,9 +1,11 @@
 import { MAT } from './fish-above-plans';
 import { BLUES, FORE, LIGHT, TONES } from './fish-above';
-import { SHARK, BACK, EDGE, EYE, GOLD_BACK, GOLD_EDGE, GOLD_EYE } from './shark-above';
+import { FIRST, LEVELS } from './glow';
+import { SHARK, BACK, EDGE, EYE, GOLD_BACK, GOLD_EDGE, GOLD_EYE, RIM } from './shark-above';
 import { COMMON, FINELY, VERTEX, f } from './shaders';
 import { WET_OUT, SHADE_OUT, colour } from './shaders-scene';
 import type { Color } from './kit';
+import { P } from './palette';
 
 /*
  * What swims, on the card. A fish is first laid out straight up and down the page on a sheet of its own, what it is made
@@ -93,26 +95,30 @@ void main() {
   int dy = p.y - int(floor(g0.y + down + .5));
   float wy = g0.y + float(dy), side = g6.x * (.7 * sin(wy * .62 + bent.x) + .5 * sin(wy * .27 + bent.y));
   int dx = p.x - int(floor(g0.x + side + .5));
-  if (float(dx) < g1.x || float(dx) > g1.z || float(dy) < g1.y || float(dy) > g1.w) discard;
+  // Below 0, g7.w is the colour of the line round a player's fish. The empty border round its box is room for that.
+  float more = g7.w < 0. ? 1. : 0.;
+  if (float(dx) < g1.x - more || float(dx) > g1.z + more || float(dy) < g1.y - more || float(dy) > g1.w + more) discard;
   ivec2 at = ivec2(g2.xy) + ivec2(dx, dy) - ivec2(g1.xy);
   int c = cell(at), m = c >> 3, t = c & 7;
-  if (c == 0) discard;
-  if (m <= ${MAT.edged}) {
+  bool line = c == 0;
+  if (line && (g7.w >= 0. || (cell(at + ivec2(0, 1)) | cell(at - ivec2(0, 1)) | cell(at + ivec2(1, 0)) | cell(at - ivec2(1, 0))) == 0)) discard;
+  if (!line && m <= ${MAT.edged}) {
     bool edged = g4.y >= 15.;
     if (cell(at + ivec2(0, 1)) == 0 || (t > 3 && cell(at + ivec2(1, 0)) == 0)) t = edged && m != ${MAT.fin} ? 6 : max(t, edged ? 5 : 4);
     else if (t > 0 && m != ${MAT.mark} && cell(at - ivec2(0, 1)) == 0) t = min(t - 1, 2);
   }
-  int from = int(g2.w);
-  ivec4 own = ivec4(sheet(from + m * ${TONES} + t));
+  int from = int(g2.w), ink = int(-g7.w);
+  ivec4 own = line ? ivec4(ink & 255, ink >> 8 & 255, ink >> 16, 255) : ivec4(sheet(from + m * ${TONES} + t));
   if (g7.w > 0. && own.a >= 254) { int by = int(sheet(from + ${MAT.count * TONES} + m).r); if (by > 0) own.a = by; }
-  if (g7.x > 0.) own.a = int(g7.x);
+  // After dark the line shines less than what is in it.
+  if (g7.x > 0.) own.a = line ? ${FIRST} + (int(g7.x) - ${FIRST}) * 3 / 8 : int(g7.x);
   // Its darks go into the water first: nothing down there is black.
   if (g6.y > 0. && own.a == 255) {
     const ivec3 SEA[3] = ivec3[3](${BLUES.map(c => `ivec3(${[0, 8, 16].map(q => c >> q & 255).join(',')})`).join(',')});
     int k = int(g6.y + float(255 - max(own.r, max(own.g, own.b))) * .3);
     own.rgb = (own.rgb * (256 - k) + SEA[int(g6.z)] * k) >> 8;
   }
-  wet(vec4(own) / 255., int(g6.w), int(g7.y), fine(vec2(g0.x + float(dx) + side, wy + down)) - p * FINE, dy & 7, int(g7.z));
+  wet(vec4(own) / 255., int(g6.w), int(g7.y), fine(vec2(g0.x + float(dx) + side, wy + down)) - p * FINE, dy & 7, int(g7.z), g7.w < 0.);
 }`;
 
 /* ------------------------------------------------------------------ its shadow, and the shark */
@@ -138,12 +144,12 @@ void main() {
 
 const tint = (c: Color): string => `vec4(${colour(c)}, 1.)`;
 export const sharkVertex = COMMON + VERTEX + `
-layout(location = 0) in vec4 a0; layout(location = 1) in vec4 a1; layout(location = 2) in vec4 a2;
-flat out vec4 b0; flat out vec4 b1; flat out vec4 b2;
-void main() { b0 = a0; b1 = a1; b2 = a2; gl_Position = boxed(ivec2(a0.xy) - ${SHARK.reach}, ivec2(a0.xy) + ${SHARK.reach + 1}); }`;
-/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank, its turn, and gold/shine flag. */
+layout(location = 0) in vec4 a0; layout(location = 1) in vec4 a1; layout(location = 2) in vec4 a2; layout(location = 3) in vec4 a3;
+flat out vec4 b0; flat out vec4 b1; flat out vec4 b2; flat out vec4 b3;
+void main() { b0 = a0; b1 = a1; b2 = a2; b3 = a3; gl_Position = boxed(ivec2(a0.xy) - ${SHARK.reach + 1}, ivec2(a0.xy) + ${SHARK.reach + 2}); }`;
+/** `b0` its pixel and its rest, `b1` the way it faces, its beat and its turn, `b2` how deep, its rank, its turn, and gold/shine flag, `b3` its charge and how much of its line shines. */
 export const sharkFragment = COMMON + WET_OUT + `
-flat in vec4 b0; flat in vec4 b1; flat in vec4 b2;
+flat in vec4 b0; flat in vec4 b1; flat in vec4 b2; flat in vec4 b3;
 uniform sampler2D low;
 const float HALF = ${f(SHARK.long)};
 const vec4 BACK[4] = vec4[4](${BACK.map(tint).join(',')}), EDGE = ${tint(EDGE)}, EYE = ${tint(EYE)};
@@ -177,17 +183,44 @@ vec4 hammerhead(float a, float c, float sun, bool gold) {
   if (last >= 0. && last < 1. && side < 1.7 + sin(last * 3.1) * 1.3 - last) return lit > .4 ? b3_ : b1_;
   return vec4(0.);
 }
+/** What of it there is \`d\` from its middle, and how far along it and across that is. */
+vec4 bodyAt(vec2 d, out vec2 at) {
+  float py = d.y / ${f(SHARK.squash)}, cs = b1.x, sn = b1.y, a = d.x * cs + py * sn, u = a / HALF, w = clamp((.55 - u) / 1.9, 0., 1.);
+  at = vec2(a, -d.x * sn + py * cs - sin(b1.z + u * 2.5) * w * w * 9. + b1.w * (u - .3) * (u - .3) * 7.);
+  return a > HALF + 1. || a < -HALF - 12. ? vec4(0.) : hammerhead(at.x, at.y, sn * .55 - cs * .83 > 0. ? 1. : -1., b2.w > 0.);
+}
+/** The pixel itself, those beside it, and more round about. */
+const vec2 ROUND[13] = vec2[13](vec2(0.), vec2(1., 0.), vec2(-1., 0.), vec2(0., 1.), vec2(0., -1.), vec2(1.), vec2(-1.), vec2(1., -1.), vec2(-1., 1.), vec2(2., 0.), vec2(-2., 0.), vec2(0., 2.), vec2(0., -2.));
+const vec4 SHINES = vec4(1., 1., 1., ${FIRST - 1 + LEVELS}. / 255.);
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   int z = int(groundAt(p + view.xy).a);
   // What stands higher hides it.
   if (z == 0 || float(min(z, whole(texelFetch(low, p, 0).r))) <= b2.x - 6.) discard;
   vec2 d = vec2(p) - b0.xy;
-  float py = d.y / ${f(SHARK.squash)}, cs = b1.x, sn = b1.y, a = d.x * cs + py * sn;
-  if (a > HALF + 1. || a < -HALF - 12.) discard;
-  float u = a / HALF, w = clamp((.55 - u) / 1.9, 0., 1.), c = -d.x * sn + py * cs - sin(b1.z + u * 2.5) * w * w * 9. + b1.w * (u - .3) * (u - .3) * 7.;
-  vec4 o = hammerhead(a, c, sn * .55 - cs * .83 > 0. ? 1. : -1., b2.w > 0.);
-  if (o.a == 0.) discard;
-  if (b2.w > 1.) o.a = b2.w / 255.;
-  wet(o, int(b2.x), int(b2.y), ivec2(b0.zw), 0, int(b2.z));
+  vec4 o = vec4(0.);
+  vec2 at;
+  bool gold = b2.w > 0., line = false;
+  float charge = b3.x, to = 0.;
+  for (int k = 0; k < 13 && (k < 5 || line); k++) {
+    vec2 there;
+    vec4 c = bodyAt(d + ROUND[k], there);
+    if (c.a == 0.) continue;
+    if (k == 0) { o = c; at = there; break; }
+    // Which way it lies from here, over a few pixels, or the line along a slanting edge would come out dotted.
+    line = true; to -= dot(ROUND[k], vec2(${f(LIGHT[0])}, ${f(LIGHT[1])}));
+  }
+  if (line) {
+    // Dark all round, but pale where the light hits it. A fresh charge lights up that side, and for a moment all of it. After dark a player's shines.
+    if (hash(int(d.x), int(d.y)) < b3.y) o = mix(${tint(RIM.night)}, ${tint(RIM.charged)}, charge) * SHINES;
+    else if (to > 0.) o = gold ? GEDGE : charge > 0. ? mix(${tint(RIM.night)}, ${tint(RIM.charged)}, charge) * SHINES : ${tint(RIM.lit)};
+    else o = charge > .6 ? ${tint(RIM.charged)} * SHINES : gold ? ${tint(RIM.gold)} : ${tint(RIM.dark)};
+  }
+  else if (o.a == 0.) discard;
+  // Its charge is in its side fins: more of them the more there is.
+  else if (charge > 0. && abs(at.x) < 12. && abs(at.y) > 18. - 11. * charge) o = mix(${tint(RIM.fins)}, ${tint(RIM.charged)}, charge) * SHINES;
+  else if (b2.w > 1.) o.a = b2.w / 255.;
+  // A little of the sea's own colour, or its darks turn brown at dusk.
+  else if (!gold) o.rgb = mix(o.rgb, ${colour(P.sea[4])}, .1);
+  wet(o, int(b2.x), int(b2.y), ivec2(b0.zw), 0, int(b2.z), true);
 }`;

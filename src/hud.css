@@ -166,3 +166,54 @@ p { margin: calc(3 * var(--u)) 0 calc(4 * var(--u)); }
 body:not([data-device=keys]) .keys, body:not([data-device=touch]) .touch, body:not([data-device=pad]) .pad { display: none !important; }
 /* How strongly it is felt, for what can be: a controller, or a phone that buzzes. */
 [data-device=keys] #feel, body:not(.buzzes)[data-device=touch] #feel { display: none; }
+
+/* What the announcer says, where the play happened: letters cut in art pixels (quip.ts), which move by whole ones. */
+.callout { position: fixed; pointer-events: none; }
+.callout:empty { display: none; }
+.callout:not(:empty) { animation: quip 1.65s both; }
+.callout .words { position: relative; display: grid; justify-items: center; }
+.callout .words > div { display: flex; }
+.callout .words > div + div { margin-top: calc(-1 * var(--u)); }
+.callout .words > div > * { position: relative; flex: none; }
+/* The line round a letter lies on the side of the one before it. */
+.callout .words > div > * + * { margin-left: calc(-2 * var(--u)); }
+.callout .bit { position: absolute; opacity: 0; }
+/* The tag only keeps the time: its end takes it all away. */
+@keyframes quip { from, to { opacity: 1; } }
+@keyframes quiet-quip { 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .callout:not(:empty) { animation-name: quiet-quip; } }
+@media (prefers-reduced-motion: no-preference) {
+  /* One letter after another bobs up, and one after another they are gone. */
+  .callout canvas:not(.bit) { animation: quip-up .24s calc(var(--n) * .012s) steps(1) backwards, quip-gone .12s calc(1.24s + var(--n) * .022s) steps(1) forwards; }
+  .callout .bit { animation: quip-fly .5s .14s steps(7) backwards; }
+  /* Into the wall: all at once from above, and it shakes. */
+  .callout[data-kind=bonk] canvas:not(.bit) { animation-name: quip-slam, quip-gone; animation-delay: 0s, calc(1.24s + var(--n) * .022s); }
+}
+@keyframes quip-up {
+  0% { opacity: 0; }
+  1% { opacity: 1; translate: 0 calc(6 * var(--u)); }
+  20% { translate: 0 calc(1 * var(--u)); }
+  40% { translate: 0 calc(-2 * var(--u)); }
+  75% { translate: 0 calc(-1 * var(--u)); }
+  100% { translate: 0 0; }
+}
+@keyframes quip-slam {
+  0% { translate: 0 calc(-12 * var(--u)); }
+  16% { translate: 0 calc(-5 * var(--u)); }
+  30% { translate: 0 calc(3 * var(--u)); }
+  46% { translate: calc(-2 * var(--u)) 0; }
+  62% { translate: calc(2 * var(--u)) 0; }
+  80% { translate: calc(-1 * var(--u)) 0; }
+  100% { translate: 0 0; }
+}
+@keyframes quip-gone {
+  0% { translate: 0 calc(-1 * var(--u)); }
+  35% { translate: 0 calc(-3 * var(--u)); }
+  70% { translate: 0 calc(-6 * var(--u)); }
+  100% { opacity: 0; translate: 0 calc(-6 * var(--u)); }
+}
+@keyframes quip-fly {
+  from { opacity: 1; transform: none; }
+  99% { opacity: 1; }
+  to { opacity: 0; transform: translate(var(--dx), var(--dy)); }
+}

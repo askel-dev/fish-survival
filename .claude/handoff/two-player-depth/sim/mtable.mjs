@@ -1,0 +1,5 @@
+import { readFileSync } from 'node:fs';
+const by = {}; for (const l of readFileSync(0, 'utf8').split('\n').filter(l => l.startsWith('{'))) { const o = JSON.parse(l); (by[`${o.rules.padEnd(30)} ${o.a} v ${o.b}`] ??= []).push(...o.out); }
+const m = a => a.reduce((x, y) => x + y, 0) / a.length, p = (a) => { const k = m(a); return `${(100 * k).toFixed(0)}±${(196 * Math.sqrt(k * (1 - k) / a.length)).toFixed(0)}%`; };
+for (const [k, a] of Object.entries(by)) { const d = a.filter(o => o.win >= 0), late = a.filter(o => !o.early && !(o.how !== 'won' && o.close > 6));
+  console.log(`${k} | A wins ${p(d.map(o => +(o.win === 0)))} | second turn wins ${p(d.map(o => +(o.second === 1)))} | draws ${p(a.map(o => +(o.win < 0)))} | open in the last 15 s ${p(a.map(o => +(late.includes(o))))} | turned round in the last 15 s ${p(a.map(o => +(o.pace45 != null && Math.sign(o.pace45) !== 0 && o.win >= 0 && (o.pace45 > 0) !== (o.second === 1))))} | lead changes ${m(a.map(o => o.lead)).toFixed(1)} | scores ${m(a.map(o => o.one)).toFixed(1)} | bites ${m(a.map(o => o.bites)).toFixed(1)} | n=${a.length}`); }

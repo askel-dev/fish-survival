@@ -1,0 +1,57 @@
+/* The main screen (title.ts): the reef, the name on it, who swims in front of that, one big button, and then the game's own joining screen. */
+body { background: linear-gradient(#a9ecdc, #2bb0c0 45%, #0e4a84); }
+#behind, #front { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: auto; opacity: 0; transition: opacity .3s; }
+#front { pointer-events: none; }
+.up #behind, .up #front { opacity: 1; }
+#lobby { position: relative; z-index: 1; }
+
+/* ------------------------------------------------------------------ the name */
+
+#name { position: fixed; top: 0; left: 0; transform-origin: 0 0; pointer-events: none; display: none; }
+.up #name { display: block; }
+#name svg { display: block; width: 100%; height: auto; overflow: visible; }
+#name .letter { transform-box: fill-box; transform-origin: 50% 100%; animation: name-lands .46s calc(var(--i) * .035s + .05s) cubic-bezier(.3, 0, .6, 1) backwards, name-floats 3.4s calc(var(--i) * -.41s) ease-in-out infinite alternate; }
+@keyframes name-lands {
+  from { transform: translateY(-460px) scale(.92, 1.18); }
+  62% { transform: translateY(0) scale(1.1, .84); animation-timing-function: ease-out; }
+  80% { transform: translateY(-9px) scale(.97, 1.05); animation-timing-function: ease-in; }
+}
+@keyframes name-floats { from { translate: 0 -1.6px; } to { translate: 0 1.6px; } }
+#name .bitten-off, #name.bitten .whole { display: none; }
+#name.bitten .bitten-off { display: inline; }
+
+/* ------------------------------------------------------------------ the button */
+
+/* It drops as the jaws shut, and then asks to be pressed by showing how. */
+#play { position: fixed; z-index: 1; left: 50%; bottom: 5.2vh; width: calc(var(--shape) * var(--high)); --high: min(17.5vh, 78vw / var(--shape)); translate: -50% 0; min-height: 0; padding: 0; border: 0; border-image: none; display: none; }
+#play svg { display: block; width: 100%; height: auto; overflow: visible; }
+#play:hover { filter: none; }
+#play:hover .top path[fill="#ff4a3a"] { fill: #ff5f48; }
+#play:active { translate: -50% 0; }
+.up #play.here { display: block; animation: play-lands .55s cubic-bezier(.3, 0, .6, 1) backwards; }
+#play .top { animation: play-asks 1.9s 1.1s infinite; }
+#play.down .top, #play:active .top { animation: none; transform: translateY(14px); }
+body.up:not(.titled) #play.here { animation: play-goes .3s .06s cubic-bezier(.5, -.4, 1, .6) forwards; pointer-events: none; }
+@keyframes play-lands {
+  from { transform: translateY(34vh) rotate(5deg); animation-timing-function: cubic-bezier(.1, .7, .4, 1); }
+  58% { transform: translateY(-2.4vh) rotate(-1.6deg); animation-timing-function: ease-in-out; }
+  80% { transform: translateY(.6vh) rotate(.6deg); }
+}
+@keyframes play-asks {
+  0%, 62%, 100% { transform: none; animation-timing-function: ease-in; }
+  70% { transform: translateY(13px); animation-timing-function: ease-out; }
+  84% { transform: translateY(-4px); animation-timing-function: ease-in-out; }
+}
+@keyframes play-goes { to { transform: translateY(36vh); } }
+
+/* ------------------------------------------------------------------ the joining screen */
+
+/* The name stays on top. Below it everything is as the game has it. */
+.lobby:not([data-fit=tall]) .middle { box-sizing: border-box; padding-top: calc(46 * var(--u)); }
+.lobby[data-fit=tall]:not([hidden]) { top: calc(48 * var(--u)); }
+@media (prefers-reduced-motion: no-preference) { .lobby .middle { animation: come .3s .42s backwards; } }
+#sound { z-index: 2; }
+.still #name .letter, .still #play, .still #play .top { animation: none; }
+/* Off to the match. Here there is none, so it only gets dark for a moment. */
+body::after { content: ""; position: fixed; inset: 0; z-index: 1; background: #090d24; opacity: 0; pointer-events: none; transition: opacity .35s; }
+body.off::after { opacity: 1; }

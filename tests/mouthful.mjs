@@ -104,6 +104,43 @@ export async function testMouthful(load) {
   assert.ok(p1.length > START_LENGTH, 'did not grow after swallowing gold fish');
   assert.ok(gulped, 'no gulp sound when mouthful went down');
 
+  // 3b. A gold fish in view stays gold however much the eater grows, and is still a slow, rich mouthful. Out of view it may lose it.
+  const gGold = new Game(13, 0);
+  gGold.resize(440, 248);
+  gGold.elapsed = 5;
+  gGold.shark.x = 100; gGold.shark.y = 100; gGold.shark.deep = 200;
+  gGold.shoals.schools.length = 0;
+  const pG = gGold.player;
+  pG.x = 2200; pG.y = 2050; pG.heading = 0; pG.deep = 20;
+  gGold.resize(440, 248);
+  gGold.shoals.people = () => {};
+  const sG = makeSchool(baseSp), kept = makeFish(sG, 16, pG.x + 60, pG.y, 20), plain = makeFish(sG, 10, pG.x + 60, pG.y + 40, 20);
+  sG.fish.push(kept, plain);
+  gGold.shoals.schools.push(sG);
+  const hues = () => {
+    const drawn = [];
+    gGold.shoals.draw({ env: { dark: 0 }, sees: () => true, fishShade() {}, under() {}, halo() {}, fish(f) { drawn.push(f.art); } }, pG.length);
+    return drawn.map((art, i) => art === golden(sG.fish[i].above));
+  };
+  gGold.tick(dt, idle);
+  assert.deepEqual(hues(), [true, false]);
+  while (pG.length < 30) pG.eat(pG.length - 1);
+  assert.equal(isMouthful(kept, pG.length), false);
+  for (let i = 0; i < 5; i++) gGold.tick(dt, idle);
+  assert.deepEqual(hues(), [true, false], 'a gold fish in view stopped being gold when the eater grew');
+  Object.assign(kept, { x: pG.x + 14, y: pG.y, deep: pG.deep });
+  gGold.tick(dt, idle);
+  assert.ok(gGold.chewing > 0, 'a fish that was still gold went down like a small one');
+  // Let go of, it is still gold.
+  gGold.tick(dt, dashRight);
+  assert.ok(sG.fish.includes(kept) && hues()[sG.fish.indexOf(kept)], 'a gold fish lost its gold in the jaws');
+  Object.assign(kept, { x: pG.x + 400, y: pG.y });
+  gGold.tick(dt, idle);
+  assert.equal(hues()[sG.fish.indexOf(kept)], false, 'an outgrown fish stayed gold out of view');
+  const plainGrower = new Game(13, 0), giltGrower = new Game(13, 0);
+  for (let i = 0; i < 8; i++) { plainGrower.player.eat(14); giltGrower.player.eat(14, true); }
+  assert.ok(giltGrower.player.length > plainGrower.player.length, 'a fish that was still gold fed like a small one');
+
   // Small fish is eaten at once, gives much less growth than gold.
   const smallGrower = new Game(13, 0), goldGrower = new Game(13, 0);
   smallGrower.player.eat(12);
@@ -195,6 +232,7 @@ export async function testMouthful(load) {
     env: { dark: 0 },
     sees: () => true,
     fishShade() {},
+    under() {},
     hammerhead(s) { saw.push(s); },
     halo() {},
   };

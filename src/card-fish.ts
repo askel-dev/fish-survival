@@ -84,7 +84,7 @@ export class Fishes {
     this.bodies.floats.set([
       x, y, kept(q.cos), kept(q.sin), q.x0, q.y0, q.x1, q.y1, cx, cy, q.way, this.planOf(art), q.beat * TAU, q.amp, early, waves * TAU / len,
       q.curve, len, p.half, q.frame, p.tw, p.th, art.bare ? -art.grain : art.grain, art.seed % 61, much, shine === undefined ? wash : 0, blue, Math.max(1, deep),
-      shine === undefined ? 0 : shining(0, dark * shine) >>> 24, rank, turn, +(shine === undefined && dark > 0 && art.lights !== null),
+      shine === undefined ? 0 : shining(0, dark * shine) >>> 24, rank, turn, art.outline ? -(art.outline & 0xffffff) : +(shine === undefined && dark > 0 && art.lights !== null),
     ], at);
   }
 }

@@ -24,6 +24,10 @@ const PICTURES: Readonly<Record<Heard, readonly [name: string, rows: readonly st
   dusk: ['Nightfall', ['.......oooo........', '.....ooyyo.........', '....oyyyo..........', '....oyyo......w....', '....oyyyo..o.......', '.....oyyyooyo...w..', '......ooyyyo.......', 'tttttttoooottttttt.', '.uuuuuuuuuuuuuuuu..']],
   join: ['Join', ['.......ooooo.......', '......owwtttwo.....', '.....owwtttttwo....', '.....owttttttwo....', '.....owttttttwo....', '......owttttwo.....', '.......ooooo.......', '....oo.......o.....', '....oo.............']],
   ready: ['Ready', ['.............oo....', '............olloo..', '...........olllo...', '....oo....olllo....', '...ollo..olllo.....', '...olllooolllo.....', '....ollllllo.......', '.....olllo.........', '......ooo..........']],
+  tick: ['Clock', ['......ooooo........', '....oowwwwwoo......', '...owwwwowwwwo.....', '...owwwwowwwwo.....', '...owwwwooowwo.....', '...owwwwwwwwwo.....', '....oowwwwwoo......', '......ooooo........']],
+  drum: ['Drum', ['....ooooooooo......', '..oowwwwwwwwwoo....', '..oaoooooooooao....', '..oayaaayaaayao....', '..oaayayayayaao....', '..oaaayaaayaaao....', '...ooaaaaaaaoo.....', '.....ooooooo.......']],
+  hit: ['A bite hits', ['.........y.........', '..y......y......y..', '...yy...yyy...yy...', '....yyyoyyyoyyy....', '.....yoaaaaaoy.....', '..yyyyaawwwaayyyy..', '.....yoaaaaaoy.....', '....yyyoyyyoyyy....', '...yy...yyy...yy...', '..y......y......y..']],
+  lost: ['A fish lost', ['..ooo.......w......', 'ooaaao.....w.......', 'oaaawao..w.........', 'ooaaao.....w.......', '..ooo.......w......']],
 };
 const FEW = {
   small: ['..ooo....', 'ooaaao...', 'oaaawao..', 'ooaaao...', '..ooo....'],
@@ -62,7 +66,8 @@ function hear(what: Heard, pan = side() * 2 - 1): void {
   if (what === 'eat') sound.eat(6 + big() * 30, length, pan);
   else if (what === 'dash') sound.dash(length, pan);
   else if (what === 'sea') return;
-  else if (what === 'jaw' || what === 'dusk' || what === 'join' || what === 'ready') sound[what]();
+  else if (what === 'hit' || what === 'lost') sound.bitten(what === 'hit' ? 0 : 5, pan);
+  else if (what === 'jaw' || what === 'dusk' || what === 'join' || what === 'ready' || what === 'tick' || what === 'drum') sound[what]();
   else sound[what](pan);
 }
 

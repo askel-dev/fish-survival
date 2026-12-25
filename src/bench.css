@@ -1,0 +1,113 @@
+/* Benchmark page layout and pixel-art progress bar, in art pixels (--u from hud.css). */
+
+.back {
+  position: fixed;
+  top: max(calc(7 * var(--u)), env(safe-area-inset-top));
+  right: max(calc(7 * var(--u)), env(safe-area-inset-right));
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: max(calc(24 * var(--u)), 44px);
+  min-width: 44px;
+  padding: calc(4 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u));
+  border: solid transparent;
+  border-width: var(--u);
+  border-image: url(./pill.svg) 8 fill / calc(8 * var(--u)) stretch;
+  text-decoration: none;
+  cursor: pointer;
+}
+.back:hover { filter: brightness(1.2); }
+.back:active { translate: 0 var(--u); }
+.back:focus-visible { outline: none; border-image-source: url(./pill-on.svg); }
+@media (forced-colors: active) {
+  .back:focus-visible, button:focus-visible { outline: 3px solid CanvasText; outline-offset: 3px; }
+}
+/* Unlike one.html, touchscreens can still leave the benchmark back to the game. */
+@media (hover: none) and (pointer: coarse) {
+  .back { display: inline-flex; }
+}
+
+/* Native <progress> styled in art pixels: indeterminate while warming up, determinate while measuring. */
+#progress {
+  position: fixed;
+  left: 50%;
+  bottom: max(calc(14 * var(--u)), env(safe-area-inset-bottom));
+  translate: -50% 0;
+  inline-size: min(calc(132 * var(--u)), calc(100vw - 2 * var(--edge)));
+  block-size: calc(8 * var(--u));
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  container-type: inline-size;
+  background: var(--deep);
+  box-shadow:
+    0 0 0 var(--u) var(--foam),
+    0 0 0 calc(2 * var(--u)) var(--deep);
+  --progress-bar-fill: var(--key);
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-animation-duration: 1.2s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #progress { --progress-bar-indeterminate-animation-duration: 8s; }
+}
+
+#progress:indeterminate {
+  --progress-bar-animation: var(
+    --progress-bar-indeterminate-animation,
+    bench-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear
+  );
+}
+
+#progress:dir(rtl) {
+  --progress-bar-indeterminate-animation: bench-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+
+#progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+#progress::-webkit-progress-value {
+  background: var(--progress-bar-fill);
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+#progress::-moz-progress-bar {
+  background: var(--progress-bar-fill);
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes bench-indeterminate {
+  from, to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from { translate: -100%; }
+  to { translate: 100cqi; }
+}
+
+#result section {
+  gap: calc(10 * var(--u));
+}
+
+#result h1 {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: calc(5 * var(--u));
+}
+
+#fps {
+  font-size: calc(30 * var(--u));
+  line-height: calc(33 * var(--u));
+  color: #fde084;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  font-size: calc(10 * var(--u));
+  line-height: calc(11 * var(--u));
+  color: var(--foam);
+}

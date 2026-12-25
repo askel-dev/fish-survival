@@ -1,3 +1,4 @@
+import type { Wall } from './bonk';
 import { clamp, hash } from './grid';
 import type { Glow, Painter } from './painter';
 import { P } from './palette';
@@ -20,12 +21,14 @@ export interface Lane {
   k: number; age: number;
   /** Seconds since the lunge began, or -1. */
   off: number;
+  /** What it would run into. */
+  wall?: Wall | null;
 }
 
 /** How far off its own way, in pixels, a lunge is before that counts as another piece. */
 const STRAIGHT = 1.5;
-/** The lane of a hunter aiming or attacking. `prey` is how long what it hunts is. */
-export function laneOf(s: Swimmer, prey: number): Lane {
+/** The lane of a hunter aiming or attacking. `prey` is how long what it hunts is, and `girth` how much rounder than that. */
+export function laneOf(s: Swimmer, prey: number, girth = 0): Lane {
   const path = s.foresee(), age = s.opened, reaches: Reach[] = [];
   let from = 0;
   for (let i = 0; i < path.length - 1;) {
@@ -42,7 +45,7 @@ export function laneOf(s: Swimmer, prey: number): Lane {
     i = j;
   }
   if (!reaches.length) reaches.push({ ...path[0], h: s.heading, long: 0, from: 0 });
-  return { preview: s.stage === 'aim', reaches, long: from, wide: 2 + prey * .18 + s.length * .12, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1 };
+  return { preview: s.stage === 'aim', reaches, long: from, wide: 2 + prey * .18 + s.length * .12 + girth, k: clamp(age / s.kind.warns), age, off: s.bursting ? age - s.kind.warns : -1, wall: path.wall };
 }
 /** The place `along` the lane and `across` it, to the right or (below 0) the left. */
 export function placeIn({ reaches }: Lane, along: number, across = 0): { x: number; y: number } {
@@ -73,9 +76,10 @@ export function pull(dt: number, lane: Lane, fish: Swimmer): number {
   return 0;
 }
 /** Whether a lunge down the lane would go through a spot. */
-export const covers = (lane: Lane, { x, y }: { x: number; y: number }): boolean => lane.reaches.some(r => {
+export const covers = (lane: Lane, { x, y }: { x: number; y: number }): boolean => lane.reaches.some((r, i) => {
   const c = Math.cos(r.h), s = Math.sin(r.h), dx = x - r.x, dy = y - r.y, a = dx * c + dy * s;
-  return a >= 0 && a <= r.long && Math.abs(dy * c - dx * s) < lane.wide;
+  // Where one piece turns into the next there is a gap on the outside.
+  return (a >= 0 && a <= r.long && Math.abs(dy * c - dx * s) < lane.wide) || (i > 0 && Math.hypot(dx, dy) < lane.wide);
 });
 
 /** Every pixel of the lane: how far along it is, how far across, and how far in from its edge. */
@@ -98,10 +102,12 @@ const GAP = 15;
 /** The ripples, on the water's skin. `calm` holds them still for whoever asked for less motion. */
 export function ripples(v: Painter, l: Lane, calm = false): void {
   if (l.off >= 0) return;
+  // It ends flat against a wall.
+  const past = (x: number, y: number) => !!l.wall && (x - l.wall.x) * l.wall.nx + (y - l.wall.y) * l.wall.ny < 0;
   if (l.preview) {
     // A broken line of still foam, with a dark rim so it shows over pale sand too.
     eachOf(l, 0, (x, y, along, _across, inside) => {
-      if (inside < 2.5 && (along >= l.long || along % 9 < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
+      if (inside < 2.5 && !past(x, y) && (along >= l.long || along % 9 < 5)) v.foam(x, y, inside < 1 ? P.sea[6] : P.foam[1]);
     });
     return;
   }
@@ -109,7 +115,7 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
   const slid = calm ? 0 : l.age * 46 + l.k * l.k * 46;
   eachOf(l, 0, (x, y, along, across, inside) => {
     const at = along - across * across * .055 + slid, n = Math.floor(at / GAP), part = at - n * GAP;
-    if (inside < .5 || part > 1 + l.k * 1.4 || hash(n, Math.floor((across + 40) / 3)) > .5 + l.k * .5) return;
+    if (inside < .5 || past(x, y) || part > 1 + l.k * 1.4 || hash(n, Math.floor((across + 40) / 3)) > .5 + l.k * .5) return;
     v.foam(x, y, P.foam[l.k > .66 ? 2 : l.k > .25 ? 1 : 0]);
   });
   if (calm) return;
@@ -125,7 +131,7 @@ export function ripples(v: Painter, l: Lane, calm = false): void {
 }
 /** After dark the sea itself shines where it is drawn in. */
 export function laneGlows(out: Glow[], l: Lane): void {
-  for (let a = 4; a < l.long + l.wide; a += 9) out.push({ ...placeIn(l, a), r: 15, k: .3 + .6 * l.k });
+  for (let a = 4; a < l.long + l.wide; a += 9) out.push({ ...placeIn(l, a), r: Math.max(15, l.wide), k: .3 + .6 * l.k });
 }
 
 /** Seconds the white water lasts. */
@@ -139,12 +145,15 @@ export class Tear {
   tick(dt: number, s?: Swimmer): void {
     for (const t of this.torn) t.age += dt / LASTS;
     this.torn = this.torn.filter(t => t.age < 1);
-    if (!s) return;
+    if (s) this.stir(dt, s.x, s.y, s.heading, s.speed, s.length);
+  }
+  /** Adds white water thrown to both sides of any rushing hunter. */
+  stir(dt: number, x: number, y: number, h: number, speed: number, length: number): void {
     // One for every few pixels it has come, however fast that was.
-    const steps = Math.max(1, Math.round(s.speed * dt / 2));
+    const steps = Math.max(1, Math.round(speed * dt / 2));
     for (let k = 0; k < steps; k++) {
-      const at = s.length * .36 - s.speed * dt * k / steps;
-      this.torn.push({ x: s.x + Math.cos(s.heading) * at, y: s.y + Math.sin(s.heading) * at, h: s.heading, age: 0, n: this.n++ });
+      const at = length * .36 - speed * dt * k / steps;
+      this.torn.push({ x: x + Math.cos(h) * at, y: y + Math.sin(h) * at, h, age: 0, n: this.n++ });
     }
   }
   draw(v: Painter): void {

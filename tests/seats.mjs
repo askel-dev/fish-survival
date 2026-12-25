@@ -99,19 +99,28 @@ export async function testSeats(load) {
     } });
     Object.defineProperty(navigator, 'hid', { configurable: true, value: hid });
     try {
-      const sony = { id: 'DualSense Wireless Controller' }, two = new Seats(new EventTarget()), settled = () => new Promise(done => setTimeout(done)), left = () => { two.poll(); two.drop(); return two.unlinked; };
+      const sony = { id: 'DualSense Wireless Controller' }, two = new Seats(new EventTarget()), settled = () => new Promise(done => setTimeout(done)), left = () => { two.poll(); two.shake(1 / 60); two.drop(); return ['pad0', 'pad1'].filter(id => two.unlinked(id)).join(); };
       pads = []; assert.ok(!left()); pads = [pad(0)]; assert.ok(!left(), 'asked about an Xbox controller');
-      pads = [pad(0, [0, 0], [], sony), pad(1, [0, 0], [], sony)]; assert.ok(left());
-      two.link(); await settled(); assert.ok(left(), 'the second one was forgotten');
+      pads = [pad(0, [0, 0], [], sony), pad(1, [0, 0], [], sony)]; assert.equal(left(), 'pad0,pad1');
+      // Whoever presses the one that is connected is no longer asked, but the other one still is.
+      two.link(); await settled(); pads = [pad(0, [0, 0, 0, 0], [], sony), pad(1, [0, 0, 0, 0], [0], sony)];
+      const long = new Uint8Array(77); long.set([0, 128, 128, 128, 128]); long[8] = 8 | 32;
+      given[0].dispatchEvent(Object.assign(new Event('inputreport'), { reportId: 0x31, data: new DataView(long.buffer) }));
+      for (let i = 0; i < 4; i++) left();
+      assert.equal(left(), 'pad0', 'the wrong player was asked');
       two.link(); await settled(); assert.ok(!left(), 'asks on after both are connected');
     } finally { delete navigator.hid; }
-    pads = [pad(0, [0, 0], [], { id: 'DualSense Wireless Controller' })]; seats.poll(); assert.ok(!seats.unlinked, 'asks where the browser has no way to'); seats.drop();
+    pads = [pad(0, [0, 0], [], { id: 'DualSense Wireless Controller' })]; seats.poll(); assert.ok(!seats.unlinked('pad0'), 'asks where the browser has no way to'); seats.drop();
 
     // Buttons: dash on three, back on one, Start pauses once.
     for (const button of [0, 5, 7]) {
       pads = [pad(0)]; frame();
       pads = [pad(0, [0, 0], [button])]; assert.ok(frame('pad0').pad0.fast);
     }
+    // Resting a finger on an analog R2 trigger must not fire a hair-trigger press.
+    { const resting = pad(0); resting.buttons[7] = { value: .05, pressed: true };
+      pads = [pad(0)]; frame();
+      pads = [resting]; assert.equal(frame('pad0').pad0.fast, false, 'a brushed analog trigger fired go'); }
     pads = [pad(0, [0, 0], [1])]; assert.deepEqual(frame('pad0').pad0.pressed, ['back']);
     pads = [pad(0, [0, 0], [3])]; seats.poll(); assert.ok(seats.pressed('pad0', 'north')); seats.drop(); assert.ok(!frame('pad0').pad0.fast);
     pads = [pad(0, [0, 0], [9])]; f = frame('pad0'); assert.ok(f.paused && f.pad0.pressed.join() === 'start' && !f.pad0.fast); assert.ok(!frame().paused, 'holding Start paused again');
@@ -144,6 +153,8 @@ export async function testSeats(load) {
     assert.deepEqual(squeeze(1, false), [true, false]);
     assert.deepEqual(squeeze(1, true), [false, false]);
     assert.deepEqual(squeeze(1, false), [false, false]);
+    // The heart is only in the light.
+    { const before = pulses.length; seats.feel('pad0', 'heart'); seats.shake(1 / 60); assert.equal(pulses.length, before, 'the heart beat in the hands'); }
     motor.effects = ['dual-rumble'];
     seats.feel('pad0', 'strike'); seats.shake(1 / 60);
     assert.equal(pulses.at(-1)[0], 'dual-rumble');

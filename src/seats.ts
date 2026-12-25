@@ -4,8 +4,8 @@ import { brandOf, type Brand } from './prompts';
 import type { Steering } from './player';
 import { Rumble, type Feel, type Level } from './rumble';
 
-/** Who holds what: half a keyboard each, or a controller. */
-export type SeatId = 'left' | 'right' | `pad${number}`;
+/** Only physical controls appear in Seats.all. The bot takes no device. */
+export type SeatId = 'left' | 'right' | `pad${number}` | 'bot';
 /** `start` and `north` are a controller's own: in a menu `start` does what `go` does, in the sea it pauses; `north` sets how strongly it is felt. */
 export type SeatPress = 'left' | 'right' | 'up' | 'down' | 'go' | 'back' | 'start' | 'north';
 export interface Seat { readonly id: SeatId; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
@@ -81,7 +81,9 @@ export class Seats {
     for (const p of navigator.getGamepads?.() ?? []) {
       const stick = p && readPad(p);
       if (!p || !stick) continue;
-      const id: SeatId = `pad${p.index}`, on = (i: number) => p.buttons[i]?.pressed ?? false;
+      const id: SeatId = `pad${p.index}`, on = (i: number) => i === 7 && typeof p.buttons[i]?.value === 'number'
+        ? p.buttons[i].value >= .5
+        : p.buttons[i]?.pressed ?? false;
       here.add(id);
       // One held down as it is plugged in, or through a `clear`, does nothing until it is let go.
       const h: Held = this.pads.get(id) ?? { ...holder({ id, kind: 'pad', brand: brandOf(p.id) }), stale: true };
@@ -109,7 +111,7 @@ export class Seats {
       for (const what of now) h.down.add(what);
       h.stick = stick;
     }
-    for (const id of [...this.pads.keys()]) if (!here.has(id)) { this.pads.delete(id); this.gone.push(id); }
+    for (const [id, h] of [...this.pads]) if (!here.has(id)) { h.rumble.stop(); this.pads.delete(id); this.gone.push(id); }
   }
 
   steering(id: SeatId): Steering {
@@ -149,7 +151,9 @@ export class Seats {
   /** Something happened that this player feels: how hard, 0 to 1, from the left (-1) to the right (1), and how heavy, 0 to 1. */
   feel(id: SeatId, what: Feel, k = 1, side = 0, heft = .5): void {
     const h = this.pads.get(id);
-    h?.rumble.play(what, k, side, heft); h?.finger.feel(what); h?.lamp.feel(what, k);
+    // The heart only shows, in the light: again and again in the hands, it wears on them.
+    if (what !== 'heart') h?.rumble.play(what, k, side, heft);
+    h?.finger.feel(what); h?.lamp.feel(what, k);
   }
   /** Something goes on that this player feels. Said again each frame it does. */
   hum(id: SeatId, level: Partial<Level>, side = 0): void { this.pads.get(id)?.rumble.hum(level, side); }
@@ -158,8 +162,12 @@ export class Seats {
   /** The light on this player's controller, this frame: whose it is, and how frightened their fish (`Lamp`). */
   own(id: SeatId, light: Light): void { this.pads.get(id)?.lamp.own(light); }
   dread(id: SeatId, fear: number, solid = false): void { this.pads.get(id)?.lamp.dread(fear, solid); }
-  /** There is a DualSense the page may not speak to yet, so it only rumbles. The browser asks the player for that, on a click (`link`). */
-  get unlinked(): boolean { return this.fine.can && [...this.pads.values()].filter(h => h.pad && isDualSense(h.pad.id)).length > this.fine.count; }
+  /** This is a DualSense the page may not speak to yet, so it only rumbles. The browser asks the player for that, on a click (`link`). */
+  unlinked(id: SeatId): boolean {
+    const theirs = [...this.pads.values()].filter(h => h.pad && isDualSense(h.pad.id)), h = this.pads.get(id);
+    // With as many allowed as there are, it is only not known yet which is which.
+    return !!h && theirs.includes(h) && this.fine.can && theirs.length > this.fine.count && !this.fine.of(h.pad);
+  }
   link(): void { void this.fine.ask(); }
   /** Sends what is felt. Once each animation frame, after everything in it has happened. */
   shake(dt: number): void {

@@ -31,7 +31,7 @@ export async function testUi(load) {
 
   // Every letter on the page is in Nibblet Line, which has no accents, dashes or square brackets.
   const { glyphs } = JSON.parse(readFileSync('fonts/nibblet-line/glyphs.json', 'utf8'));
-  const page = ['index.html', 'one.html'].map(f => readFileSync(f, 'utf8').replace(/^[^]*<body[^>]*>/, '').replace(/<script[^]*?<\/script>|<[^>]*>/g, ' ')).join('');
+  const page = ['index.html', 'one.html', 'bench.html'].map(f => readFileSync(f, 'utf8').replace(/^[^]*<body[^>]*>/, '').replace(/<script[^]*?<\/script>|<[^>]*>/g, ' ')).join('');
   const names = species.map(s => s.genome.variant ?? '').join(' ').replaceAll('-', ' ');
   const missing = new Set([...page + names + '0123456789:+'].filter(c => c.trim() && !glyphs[c]));
   assert.deepEqual([...missing], [], 'letters the font lacks');

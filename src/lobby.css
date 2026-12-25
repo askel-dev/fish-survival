@@ -11,6 +11,8 @@
 .lobby .stage:nth-child(4) { grid-area: fish; }
 .lobby .dock:nth-child(5) { grid-area: flees; }
 .lobby .dock { display: grid; align-content: start; justify-items: center; }
+.lobby .opponent, .lobby .versus { display: grid; place-items: center; gap: calc(4 * var(--u)); }
+.lobby .versus > canvas { margin: calc(5 * var(--u)) 0; }
 .lobby .middle { grid-area: middle; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--u)); }
 .lobby .lanes { display: grid; gap: calc(10 * var(--u)); justify-items: center; }
 .lobby .lanes:empty, .lobby ul:empty { display: none; }
@@ -20,18 +22,9 @@
 
 /* What could still join: the thing itself, and the button on it to press. */
 .lobby ul { list-style: none; margin: 0; padding: 0; display: grid; gap: calc(9 * var(--u)); }
-.lobby li .press, .lobby .link:not([hidden]), .lobby .alone > .press { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; gap: calc(6 * var(--u)); }
-.lobby li .nudge, .lobby .link .nudge, .lobby .alone > .press .nudge { justify-self: start; }
-.lobby .link[hidden] { display: none; }
-
-/* A controller that shakes, for one that could. */
-.lobby .quake { display: grid; place-items: center; }
-.lobby .quake > * { grid-area: 1 / 1; }
-.lobby .quake > :last-child { animation: lobby-quake 1.4s steps(1) infinite; }
+.lobby li .press { display: grid; grid-template-columns: calc(59 * var(--u)) calc(40 * var(--u)); justify-items: center; gap: calc(6 * var(--u)); }
+.lobby li .nudge { justify-self: start; }
 @keyframes lobby-quake { 0%, 60%, 100% { translate: 0 0; } 64%, 72%, 80% { translate: calc(-1 * var(--u)) 0; } 68%, 76%, 84% { translate: var(--u) 0; } 88% { translate: 0 0; } }
-
-/* The game for one, under what could still join. */
-.lobby .alone:not([hidden]) { display: grid; justify-items: center; gap: calc(12 * var(--u)); }
 
 /* A player: what they hold, in their own colour. */
 .lobby .token { display: grid; grid-template-columns: calc(17 * var(--u)) auto calc(17 * var(--u)); align-items: center; justify-items: center; gap: calc(4 * var(--u)); }
@@ -48,8 +41,13 @@
 }
 .lobby .holds > canvas { margin: calc(-8 * var(--u)); }
 .lobby .who { position: absolute; top: calc(-14 * var(--u)); left: calc(-6 * var(--u)); color: var(--mine); }
+/* One that could do more than rumble shakes, until a click connects it. Just after joining it may only not be known yet, so it waits a moment. */
+.lobby .link:not([hidden]) { position: absolute; inset: calc(-8 * var(--u)); display: grid; place-items: center; animation: lobby-ask .3s steps(1) backwards; }
+.lobby .link .nudge { position: absolute; right: calc(2 * var(--u)); bottom: calc(-5 * var(--u)); }
+.lobby .holds:has(.link:not([hidden])) > canvas { animation: lobby-quake 1.4s .3s steps(1) infinite; }
+@keyframes lobby-ask { from { visibility: hidden; } }
 .lobby .go { grid-column: 2; min-height: calc(17 * var(--u)); }
-.lobby [data-side="0"]:not(.lone) .go, .lobby [data-side="-1"] .left, .lobby [data-side="1"] .right, .lobby .ready .way { visibility: hidden; }
+.lobby [data-side="0"] .go, .lobby [data-side="-1"] .left, .lobby [data-side="1"] .right, .lobby .ready .way { visibility: hidden; }
 .lobby .ready .holds { translate: 0 var(--u); }
 
 /* A press shown on the picture of the key itself, over and over until it is made. */
@@ -57,7 +55,7 @@
 @keyframes lobby-nudge { 0%, 62% { translate: 0 0; } 63%, 82% { translate: 0 calc(2 * var(--u)); } 83%, 100% { translate: 0 0; } }
 .lobby li:nth-child(2) .nudge { animation-delay: -.45s; }
 .lobby li:nth-child(3) .nudge { animation-delay: -.9s; }
-@media (prefers-reduced-motion: reduce) { .lobby .nudge, .lobby .quake > :last-child { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lobby .nudge, .lobby .holds:has(.link:not([hidden])) > canvas { animation: none; } }
 
 /* Less room: beside an animal, the way back goes down next to the button. */
 .lobby:not([data-fit=wide]) .dock .token { grid-template-columns: calc(17 * var(--u)) calc(35 * var(--u)) calc(17 * var(--u)); }

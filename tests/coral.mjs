@@ -59,7 +59,7 @@ export async function testCoral(load) {
       assert.ok(hunt.active);
       assert.equal(hunt.striking, launched);
     }
-    p.x++;
+    p.x = 1274;
     game.tick(dt, idle);
     assert.ok(p.hidden);
     assert.ok(!shark.roaming);
@@ -73,9 +73,11 @@ export async function testCoral(load) {
     const view = { foam() { assert.fail('warning over a lost hunt'); } };
     shark.warning(view, p);
     shoals.warnings(view, p);
+    shark.jaws(view, false, 0);
+    shoals.jaws(view, false, 0);
     for (let i = 0; i < 150; i++) game.tick(dt, idle);
     assert.ok(!game.over && !shark.hunt.active && !rival.hunt.active);
-    p.x--;
+    p.x = 1273;
     shark.near = 130; shark.x = p.x - 75; shark.y = p.y;
     game.tick(dt, idle);
     assert.ok(!p.hidden && shark.hunt.active);

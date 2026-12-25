@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Sorry I Ate You: main screen</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <link rel="stylesheet" href="./title.css">
+</head>
+<body class="titled">
+  <canvas id="behind" role="img" aria-label="A hammerhead gnaws on the name of the game while an orange fish looks on"></canvas>
+  <h1 id="name"></h1>
+  <canvas id="front" aria-hidden="true"></canvas>
+  <div id="lobby"></div>
+  <button id="sound" aria-label="Sound off" aria-keyshortcuts="M" tabindex="-1"><i></i><kbd data-key="KeyM">M</kbd></button>
+  <script type="module" src="./title.ts"></script>
+</body>
+</html>

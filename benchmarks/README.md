@@ -1,5 +1,7 @@
 # How fast it runs
 
+To measure average FPS directly in the browser on any device, open [`bench.html`](https://askel-dev.github.io/fish-survival/bench.html) (or `/bench.html` locally).
+
 To add your computer, with Node.js 22.12+ and Chrome or Edge installed:
 
 ```sh

@@ -66,6 +66,24 @@ The first of each kind in `TAKES` (src/sound.ts) is the one the game plays.
 | music-riverside-ride.ogg | Riverside Ride, the short loop | Matthew Pablo, http://www.matthewpablo.com | [Riverside Ride](https://opengameart.org/content/riverside-ride) | CC BY 3.0 | saved smaller |
 | music-underwater-arena.ogg | Underwater Arena | jdee | [Underwater Arena](https://opengameart.org/content/underwater-arena) | CC BY 3.0 | made to loop, saved smaller |
 
+music-film.mp3 is the score of the opening film, made for it by `tools/sounds/film.mjs`: its instruments are computed, and no piece of music is in it. What bites, growls and snaps in it are recordings from this folder, all of them CC0, in the public domain or our own, with their makers in the other tables: eat-crunch-1, eat-crunch-2, eat-crunch-3, eat-gulp-2, warn-alligator, warn-lion, warn-beast, jaw-bear, jaw-trap, jaw-drawer, lunge-torpedo, nibblet-dash-jet-1 and nibblet-jaw-clack. They were slowed or sped up, layered and distorted.
+
+## The clock of the last seconds
+
+Made for this game from nothing by `tools/sounds/clock.mjs`: clock-tick.mp3, clock-tock.mp3 and clock-drum.mp3.
+
+## A bite that hits
+
+Made for this game from nothing by `tools/sounds/bite.mjs`: bite-hit.mp3 and bite-lost.mp3.
+
+## The fish as a balloon
+
+Made for this game from nothing by `tools/sounds/balloon.mjs`: balloon-pop.mp3, balloon-long.mp3, balloon-short.mp3 and balloon-burp.mp3.
+
+## A lunge into a wall
+
+Made for this game from nothing by `tools/sounds/bonk.mjs`: bonk-reef.mp3, bonk-glass.mp3, bonk-boing.mp3 and bonk-dizzy.mp3.
+
 ## From Nibblet
 
 Made by askel-dev for the fishing game Nibblet, and played on its own engine by `tools/sounds/nibblet.mjs`, some of them rebalanced.

@@ -39,6 +39,8 @@ export interface FishGenome {
   lureHue?: number;
   /** How full its belly is, 0 to 1, for one that shows it. */
   full?: number;
+  /** The players' own, as the film has it: plumper, its bands clear of each other and of its eyes, and all its fins edged in yellow (its `belly` colour). */
+  film?: boolean;
 }
 
 export interface Species {

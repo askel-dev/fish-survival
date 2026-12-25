@@ -4,13 +4,13 @@ import { ARENA, TURN } from '../src/duel';
 import { clamp, lerp } from '../src/grid';
 import { bites } from '../src/hunt';
 import { ink, type Color } from '../src/kit';
-import { Tear, laneOf, placeIn, pull, type Lane } from '../src/lane';
+import { Tear, covers, laneOf, placeIn, pull, type Lane } from '../src/lane';
 import { envAt } from '../src/light';
 import type { Glow, Painter } from '../src/painter';
 import { P } from '../src/palette';
 import type { Steering } from '../src/player';
 import { picture, pressPrompts } from '../src/prompts';
-import { RoundUi, hammerheadRim, type Holder, type Now } from '../src/round';
+import { RoundUi, type Holder, type Now } from '../src/round';
 import { Screen } from '../src/screen';
 import { Seats, type SeatId } from '../src/seats';
 import { Shoals } from '../src/shoal';
@@ -71,11 +71,11 @@ function begin(): void {
   ui.clear(); ui.tick(0, now());
   ui.meet(TWO, ONE); ui.go();
   // The keys stay by an animal until somebody takes it; the game would have waited for that.
-  for (const side of ['fish', 'hunter'] as const) if (!taken[side]) $(`.ring.${side}`).classList.remove('gone');
+  for (const side of ['fish', 'hunter'] as const) if (!taken[side]) $(`.ring.${side}`).classList.remove('moved');
 }
 function now(): Now {
-  const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s.length, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles, ripe: s.ripe });
-  return { fish: body(fish), hunter: body(hunter), aiming: hunter.stage === 'aim' ? aimingWith : undefined, jaws: hunter.jaws, left: TURN, eaten, food: [] };
+  const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s.length, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles });
+  return { fish: body(fish), hunter: body(hunter), aiming: hunter.stage === 'aim' ? aimingWith : undefined, sighted: !!lane && covers(lane, fish), jaws: hunter.jaws, left: TURN, eaten };
 }
 
 /* ------------------------------------------------------------------ whoever nobody steers */
@@ -141,12 +141,13 @@ function take(side: 'fish' | 'hunter', seat: 'left' | 'right'): Steering {
 }
 function step(dt: number, f: Steering, h: Steering): void {
   const pan = clamp((hunter.x - MIDDLE.x) / 300, -1, 1), dashed = fish.tick(dt, f), did = hunter.tick(dt, h);
-  if (dashed === 'burst') sound.dash(fish.length, 0);
+  if (dashed === 'burst') { ui.used('fish', true); sound.dash(fish.length, 0); }
   warned += dt;
   lane = hunter.stage === 'aim' || hunter.stage === 'warn' || hunter.bursting ? laneOf(hunter, fish.length) : null;
   if (lane && look === 'pull') pull(dt, lane, fish);
   if (did === 'warn') {
     if (taken.hunter) seats.feel(aimingSeat, 'strike');
+    ui.used('hunter', !!lane && covers(lane, fish));
     warned = 0; dodges = Math.random() < .75;
     sound.warn(pan);
     // Whatever is in the way feels it too.
@@ -168,7 +169,7 @@ function step(dt: number, f: Steering, h: Steering): void {
 }
 
 function draw(): void {
-  const env = envAt(hour), glows: Glow[] = [], shark = { x: hunter.x, y: hunter.y, h: hunter.heading, beat: hunter.phase, bend: hunter.bend * CURVE, deep: Math.round(Math.min(9, hunter.deep)) };
+  const env = envAt(hour), glows: Glow[] = [], shark = { x: hunter.x, y: hunter.y, h: hunter.heading, beat: hunter.phase, bend: hunter.bend * CURVE, deep: Math.round(Math.min(9, hunter.deep)), charge: 0 };
   document.documentElement.classList.toggle('night', env.night > .5);
   document.documentElement.classList.toggle('striking', !!lane);
   if (env.night > .3) { shoals.glows(glows, t); hammerheadGlows(glows, shark); if (lane) laneGlows(glows, look, lane); }
@@ -180,7 +181,6 @@ function draw(): void {
       shoals.draw(v);
       bubbles(v, t, false);
       drawHammerhead(v, shark);
-      hammerheadRim(v, shark, env.night);
       drawOrange(v, fish, orange, 5);
     },
     surface(v) {

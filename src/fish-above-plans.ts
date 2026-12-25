@@ -133,7 +133,8 @@ function ordinary(g: FishGenome, len: number): Plan {
   if (betta) Object.assign(b, { wide: .19, pec: .34, sweep: .7 });
   if (v === 'parrotfish') Object.assign(b, { wide: .2, nose: .4 });
   if (v === 'glowbelly') Object.assign(b, { wide: .23 });
-  const { full = 0 } = g;
+  const { full = 0, film = false } = g;
+  if (film) Object.assign(b, { wide: .262, nose: .46, taper: .74, stalk: .3, pecAt: .4 });
   if (full) {
     // It rounds out, back over the tail as well. The stalk stays as thin as it was, which is what makes the rest look fat.
     const wide = b.wide + .25 * full;
@@ -142,7 +143,7 @@ function ordinary(g: FishGenome, len: number): Plan {
 
   const bill = g.bill ? len * .16 : 0;
   const long = g.family === 'long' || g.family === 'ribbon';
-  const tailLen = (betta ? .36 : v === 'guppy' ? .38 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill) * (1 - .3 * full);
+  const tailLen = (betta ? .36 : v === 'guppy' ? .38 : film ? .4 : clamp(g.tailLen / (1 + g.tailLen), long ? .1 : .19, .42)) * (len - bill) * (1 - .3 * full);
   const body = len - bill - tailLen, tb = bill + body;
   const [spread, cut] = TAILS[g.tail];
   const fan = Math.max(long ? 1.1 : 1.9, spread * len * Math.sqrt(clamp(g.tailSpread, .6, 1.5)) * (betta ? 1.75 : v === 'guppy' ? 1.2 : 1));
@@ -172,6 +173,7 @@ function ordinary(g: FishGenome, len: number): Plan {
       const tx = px + Math.cos(a) * l, ty = y + s * Math.sin(a) * l, root = Math.max(1.5, body * (g.family === 'armoured' ? .2 : v === 'reef-shark' ? .18 : .16));
       p.blade(MAT.fin, px + root * .4, y, tx, ty, root, long ? 1.1 : v === 'reef-shark' ? 1.2 : Math.max(1.3, root * .72));
       if (v === 'reef-shark') p.oval(MAT.black, tx, ty, 1.4, 1.3, MAT.fin);
+      if (film) p.oval(MAT.belly, tx + pec * .1, ty, Math.max(1.1, pec * .3), Math.max(1.1, pec * .3), MAT.fin);
       if (len >= 22 && !long && v !== 'reef-shark') {
         const qx = bill + body * .66, qy = s * w(qx) * .7;
         p.blade(MAT.fin, qx, qy, qx + body * .13, qy + s * body * .1 * clamp(g.pelvicLen || 1, .8, 1.6), body * .1, 1.3);
@@ -199,6 +201,8 @@ function ordinary(g: FishGenome, len: number): Plan {
       if (g.tail === 'veil') return t < 1 - cut * .5 * (1 + Math.cos(a / fan * Math.PI * 3)) * .5;
       return cut ? a >= (t - (1 - cut)) / cut * fan * (lunate ? .6 : .5) : true;
     }, (x, y) => [y / (fan * 1.6), (tb - x) / (len - tb) * .5]);
+    // Its yellow edge is as wide at the points as between them.
+    if (film) p.fill(MAT.belly, tb + (len - tb) * .4, len, -fan - 1, fan + 1, (x, y) => (x - tb + 1.2) / (len - tb + 1.2) > 1 - cut * .5 * (1 + Math.cos(Math.abs(y) / fan * Math.PI * 3)) * .5 - Math.max(.13, 1.5 / (len - tb)), undefined, MAT.fin);
     // Light rays through a broad tail, so it reads as a fin and not a paddle.
     if (fan > 3.2 && cut < .7 && g.tail !== 'point') for (const s of [-.55, 0, .55]) p.blade(MAT.ridge, tb + 1, 0, len - 1, s * fan, .8, 1.15, MAT.fin);
 
@@ -223,7 +227,15 @@ function ordinary(g: FishGenome, len: number): Plan {
   const markings = (p: Paint) => {
     const n = g.patternCount, on = MAT.base, m = MAT.mark;
     const x = (u: number) => bill + body * u;
-    if (g.pattern === 'bands') {
+    if (film) {
+      // One behind its eyes, one before its tail, and one between them if there is room. The film inks them along their sides.
+      const at = body < 19 ? [.53, .85] : [.45, .68, .91], bw = Math.max(.85, body * .05);
+      for (const u of at) {
+        const c = x(u), off = (i: number, y: number) => Math.abs(i - c + (y / R) ** 2 * body * .04);
+        if (body > 23) p.fill(MAT.seam, c - bw - 3, c + bw + 2, -R, R, (i, y) => off(i, y) < bw + .55, undefined, on);
+        p.fill(m, c - bw - 3, c + bw + 1, -R, R, (i, y) => off(i, y) < bw, undefined, on); if (body > 23) p.fill(m, c - bw - 3, c + bw + 1, -R, R, (i, y) => off(i, y) < bw, undefined, MAT.seam);
+      }
+    } else if (g.pattern === 'bands') {
       const k = clamp(n, 2, Math.max(2, Math.floor(body / 3.6))), bw = Math.max(.75, body * .2 / k);
       for (let i = 0; i < k; i++) { const c = x(.27 + (i + .1) * (.68 / k)); p.fill(m, c - bw - 1, c + bw + 1, -R, R, (i2, y) => Math.abs(i2 - c - Math.abs(y) * .2) < bw, undefined, on); }
     } else if (g.pattern === 'stripes') {
@@ -281,7 +293,7 @@ function ordinary(g: FishGenome, len: number): Plan {
   if (g.tail === 'thread') {
     lines.push({ pts: Array.from({ length: 9 }, (_, i) => [tb - 1 + i * (len - tb) / 8, 0]).flat(), mat: MAT.fin, wag: 0 });
   }
-  if (g.streamers > .1) for (const s of [-1, 1]) { lines.push({ pts: [len - tailLen * .4, s * fan * .7, len + body * .1, s * fan, len + body * .28, s * fan * .9], mat: MAT.fin, sway: 1, wag: .7 }); trail = Math.ceil(body * .3); }
+  if (g.streamers > .1) for (const s of [-1, 1]) { lines.push({ pts: [len - tailLen * .4, s * fan * .7, len + body * .1, s * fan, len + body * .28, s * fan * .9], mat: film ? MAT.white : MAT.fin, sway: 1, wag: .7 }); trail = Math.ceil(body * .3); }
   if (g.lure) {
     // The lamp hangs out ahead of the nose on its stalk.
     const l = Math.max(2.4, body * (v === 'anglerfish' || v === 'candlejaw' ? .26 : .2));

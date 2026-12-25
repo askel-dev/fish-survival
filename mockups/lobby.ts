@@ -1,4 +1,4 @@
-import { Backdrop, HERE } from '../src/backdrop';
+import { Backdrop } from '../src/backdrop';
 import { controller } from '../src/devices';
 import { envAt } from '../src/light';
 import { Lobby } from '../src/lobby';
@@ -32,7 +32,7 @@ document.querySelectorAll<HTMLElement>('[data-pretend]').forEach((b, i) => {
   };
 });
 
-const env = envAt(new URLSearchParams(location.search).has('night') ? 22 : 13), backdrop = new Backdrop(), screen = new Screen(document.querySelector('#sea')!);
+const env = envAt(new URLSearchParams(location.search).has('night') ? 22 : 13), backdrop = new Backdrop(false), screen = new Screen(document.querySelector('#sea')!);
 let view: Painter, u = 3;
 document.documentElement.classList.toggle('night', env.night > .5);
 function resize(): void {
@@ -40,6 +40,7 @@ function resize(): void {
   u = scale / dpr;
   document.documentElement.style.setProperty('--u', `${u}px`);
   view = screen.fit(Math.round(innerWidth * dpr), Math.round(innerHeight * dpr), dpr, scale);
+  backdrop.fit(innerWidth / u, innerHeight / u);
 }
 resize();
 addEventListener('resize', resize);
@@ -54,12 +55,12 @@ requestAnimationFrame(function frame(now) {
   last = now;
   seats.poll();
   lobby.tick(dt);
-  if (lobby.start || lobby.solo) {
+  if (lobby.start) {
     gone += dt;
     if (gone > .7) lobby.close();
     if (gone > 1.7) { gone = 0; lobby.open(); }
   }
   seats.drop();
-  backdrop.tick(dt, lobby.stands, view.w, view.h, env.night > .5);
-  backdrop.draw(view, lobby.stands, u, env);
+  backdrop.tick(dt, lobby.stands, u, env.night > .5, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  backdrop.draw(view, env);
 });

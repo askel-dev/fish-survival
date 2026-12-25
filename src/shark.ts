@@ -1,12 +1,13 @@
 import { CURVE, drawHammerhead, hammerheadGlows } from './cast';
 import { clamp, lerp } from './grid';
+import { Gaze } from './gaze';
 import { depthOf } from './ground';
 import { Hunt, bites, level, type HuntCue } from './hunt';
 import { STRIKES, type Pose } from './strike';
 import { WORLD } from './map';
 import { SHALLOW, type Player } from './player';
 import type { Shoals } from './shoal';
-import type { Glow, Painter } from './painter';
+import type { Glow, Hammerhead, Painter } from './painter';
 import { GOLD_HALO } from './mouthful';
 import { SHARK } from './shark-above';
 const { long: HALF, squash: SQUASH } = SHARK, SPEED = 25, TURN = CURVE;
@@ -40,6 +41,7 @@ export class Shark {
   private roaming = false;
   /** How worn out its flight has left it, 0 to 1. */
   private worn = 0;
+  private readonly gaze = new Gaze();
 
   // Away from the home reef, let another hammerhead enter from open water.
   // Only recycle one that has been completely out of view for a while.
@@ -122,6 +124,7 @@ export class Shark {
     const bed = Math.min(depthOf(this.x, this.y), depthOf(this.x + Math.cos(this.h) * 26, this.y + Math.sin(this.h) * 22));
     const to = Math.min(low, Math.max(6, Math.min(bed - 4, Math.max(20, bed - 14))));
     this.deep = lerp(this.deep, to, 1 - Math.exp(-dt * (active || to < this.deep ? 3.4 : 1.3)));
+    this.gaze.tick(dt, this.at, player && !player.hidden && this.deep < 100 ? player : null, active || fleeing ? 'set' : this.hunt.missed ? 'missed' : 'calm', this.hunt.open);
     if (this.deep < 130) shoals.loom(this.x, this.y, 22, null, true); // Down in the dark it troubles nobody.
   }
   outgrown(p: Player): boolean { return p.length > SHARK_LENGTH; }
@@ -144,11 +147,27 @@ export class Shark {
   caught(p: Player): boolean {
     return !this.outgrown(p) && level(this.deep, p.deep, SHARK_LENGTH) && this.hunt.caught(this.x, this.y, this.h, p);
   }
+  get rushing(): { x: number; y: number; h: number; speed: number; length: number } | undefined {
+    return this.hunt.striking ? { x: this.x, y: this.y, h: this.h, speed: this.hunt.strike.speed, length: SHARK_LENGTH } : undefined;
+  }
   warning(v: Painter, p: Player, calm = false): void { this.hunt.warn(v, calm, p); }
-  under(v: Painter, eater = 0): void {
-    const { x, y, h, beat } = this, gold = eater > SHARK_LENGTH;
-    drawHammerhead(v, { x, y, h, beat, bend: clamp(this.turn, -TURN, TURN), deep: gold ? Math.min(12, Math.round(this.deep)) : Math.round(this.deep), gold });
+  jaws(v: Painter, calm = false, t = 0): void {
+    if (!this.hunt.active) return;
+    this.hunt.jaws(v, { x: this.x, y: this.y, h: this.h }, calm, t);
+    this.gaze.draw(v, this.body(false), calm, true);
+  }
+  private body(gold: boolean): Hammerhead {
+    const { x, y, h, beat } = this, deep = Math.round(this.deep);
+    return { x, y, h, beat, bend: clamp(this.turn, -TURN, TURN), deep: gold ? Math.min(12, deep) : deep, gold };
+  }
+  under(v: Painter, eater = 0, calm = false): void {
+    const { x, y } = this, gold = eater > SHARK_LENGTH, body = this.body(gold);
+    drawHammerhead(v, body);
+    this.gaze.draw(v, body, calm);
     if (gold) v.halo(x, y, { ...GOLD_HALO, r: 34 }, 1);
   }
-  glows(out: Glow[]): void { hammerheadGlows(out, { x: this.x, y: this.y, h: this.h, beat: this.beat, deep: this.deep }); }
+  glows(out: Glow[], p?: Player): void {
+    hammerheadGlows(out, { x: this.x, y: this.y, h: this.h, beat: this.beat, deep: this.deep });
+    if (p) this.hunt.glows(out, p);
+  }
 }

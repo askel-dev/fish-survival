@@ -7,7 +7,7 @@ import { WORLD, openSea, zoneOf } from './map';
 import { CELL as LIGHT_CELL, RISES } from './glow';
 import type { Glow, Painter } from './painter';
 import { Hunt, bites, level, type HuntCue } from './hunt';
-import { GOLD_HALO, drawThinGleam, golden, isMouthful, isThin } from './mouthful';
+import { GOLD_HALO, drawThinGleam, golden, isGold, isMouthful, isThin } from './mouthful';
 import { STRIKES } from './strike';
 import { START_LENGTH, type Player } from './player';
 export interface Fish {
@@ -22,6 +22,8 @@ export interface Fish {
   len: number;
   school: School;
   hunt?: Hunt;
+  /** It has been gold since it came into view, and stays it until it is out of view. */
+  gilt?: boolean;
   /** Its place in the school. */
   ox: number; oy: number;
   mood: 'swim' | 'flee';
@@ -36,6 +38,8 @@ export interface Fish {
 }
 export interface School {
   sp: Species; zone: Zone;
+  /** A visitor has its own route into the arena and belongs to no patch. */
+  visitor?: boolean;
   /** Its patch of water, where it is in it, and where it is going. */
   hx: number; hy: number; x: number; y: number; gx: number; gy: number;
   h: number; v: number;
@@ -53,6 +57,8 @@ const CELL = 168;
 /** A patch's number, which its schools are rolled by. The first 13 by 10 are numbered as they were when the world was no bigger; the rest can be anywhere. */
 const patchAt = (c: number, r: number): number => (c >= 0 && r >= 0 && c < 13 && r < 10 ? r * 13 + c : (r + 100) * 1000 + c + 100);
 interface Patch { x: number; y: number; schools: School[] }
+/** A moving animal or a fished-out spot that smaller fish steer clear of. */
+interface Loom { x: number; y: number; r: number; by: Fish | null; hunter: boolean; eats: number; bare?: boolean }
 /** Schools to a patch of each water, and the depth its fish swim at. */
 const LIVES: Readonly<Record<string, { n: number; deep: readonly [number, number] }>> = {
   shallows: { n: 2, deep: [14, 34] }, shelf: { n: 2, deep: [26, 58] }, dropoff: { n: 2, deep: [40, 86] }, deep: { n: 1.6, deep: [52, 112] }, reef: { n: 2.6, deep: [24, 74] },
@@ -76,8 +82,7 @@ export class Shoals {
   readonly schools: School[] = [];
   private readonly alive = new Map<number, Patch>();
   private readonly empty = new Map<number, { until: number; salt: number }>();
-  /** Schools a hunter has eaten up, and when. */
-  private readonly eaten = new Map<School, number>();
+  private readonly bare: Loom[] = [];
   private seed = 1;
   /** Fish still to be bred. */
   private readonly unborn: (() => number)[] = [];
@@ -88,7 +93,7 @@ export class Shoals {
   private stirred: { x: number; y: number; r: number; k: number; at: number }[] = [];
   private stir = 0;
   /** The big things on the move this step, and how far out from their middles they reach. */
-  private looms: { x: number; y: number; r: number; by: Fish | null; hunter: boolean; eats: number }[] = [];
+  private looms: Loom[] = [];
   private now = 0;
 
   /** `barren`: seconds a patch in view stays empty once it is eaten bare. In a view that moves on, one need never fill again. */
@@ -101,6 +106,17 @@ export class Shoals {
 
   /** Lets tomorrow's sea be another one. */
   reseed(day: number): void { this.seed = day; }
+
+  /** A feeding spot can straddle several of the patches schools come from. */
+  depleted(x: number, y: number): boolean {
+    return this.bare.some(b => Math.hypot(x - b.x, y - b.y) < b.r);
+  }
+
+  /** The survivors scatter, then keep giving the spot a wide berth. */
+  deplete(x: number, y: number, r: number, eats: number): void {
+    this.bare.push({ x, y, r, eats, by: null, hunter: true, bare: true });
+    this.scare(x, y, r, true);
+  }
 
   private pick(zone: Zone, u: number, night: boolean, small: boolean): Species {
     if (small && zone === 'deep') zone = 'dropoff';
@@ -157,15 +173,7 @@ export class Shoals {
     this.hatchSome();
     // In a view that stays put, a patch with no school left fills again a little later, from out of sight.
     if (this.barren < Infinity) for (const [cell, { schools: mine }] of this.alive) {
-      // What a hunter lives on comes back school by school, or it could eat a patch bare that others still live in, and starve.
-      mine.forEach((s, i) => {
-        const at = this.eaten.get(s);
-        if (at === undefined) return;
-        mine[i] = this.again(s, cx, cy, w, h, t, night) ?? s;
-        // There may be no way in to where it lived.
-        if (t > at + this.barren) this.eaten.delete(s);
-      });
-      if (mine.some(s => this.schools.includes(s) || this.eaten.has(s))) continue;
+      if (mine.some(s => this.schools.includes(s))) continue;
       this.alive.delete(cell);
       this.empty.set(cell, { until: t + this.barren, salt: Math.floor(t * 60) });
     }
@@ -182,7 +190,7 @@ export class Shoals {
         const x = (c + .12 + .76 * hash(seed, 11)) * CELL, y = (r + .12 + .76 * hash(seed, 12)) * CELL;
         if (x < WORLD.x0 + 24 || y < WORLD.y0 + 24 || x > WORLD.x1 - 24 || y > WORLD.y1 - 24) continue;
         const depth = depthOf(x, y), zone = depth > 12 ? zoneOf(x, y, depth) : null;
-        if (hash(seed, 14) < openSea(x, y) * EMPTY) continue;
+        if (hash(seed, 14) < openSea(x, y) * EMPTY || this.depleted(x, y)) continue;
         if (!zone || mine.length >= LIVES[zone].n || hash(seed, 13) > LIVES[zone].n - mine.length) continue;
         const from = seen ? this.offstage(zone, x, y, seed, cx, cy, w, h) : { x, y };
         if (!from) continue;
@@ -211,23 +219,6 @@ export class Shoals {
       if (d < gap && this.fits(zone, px, py, 14) && this.fits(zone, (px + x) / 2, (py + y) / 2, 14)) { gap = d; best = { x: px, y: py }; }
     }
     return best;
-  }
-  /** Another school of the same kind for one that was eaten, from out of view to where that one lived. */
-  private again(s: School, cx: number, cy: number, w: number, h: number, t: number, night: boolean): School | null {
-    for (let k = 0; k < 60; k++) {
-      const seed = 1 + Math.floor(hash(Math.floor(t * 60) + k, this.seed * 13 + 5) * 2 ** 28);
-      if (this.pick(s.zone, hash(seed, 1), night, false) !== s.sp) continue;
-      const from = this.offstage(s.zone, s.hx, s.hy, seed, cx, cy, w, h);
-      if (!from) continue;
-      const next = this.breed(s.zone, from.x, from.y, seed, night);
-      next.hx = next.gx = s.hx; next.hy = next.gy = s.hy;
-      next.h = next.face = Math.atan2(s.hy - from.y, s.hx - from.x); next.rest = 0;
-      // They are slow, and would take a quarter of a turn to get here.
-      next.pace = 3;
-      this.eaten.delete(s);
-      return next;
-    }
-    return null;
   }
   private drop(s: School): void { const i = this.schools.indexOf(s); if (i >= 0) this.schools.splice(i, 1); }
 
@@ -305,8 +296,9 @@ export class Shoals {
   /** As fast as a kind can go, for a moment. */
   private dash({ speed, genome }: Species): number { return clamp(speed * 6 * (GAITS[genome.manner].stroke && speed > 4 ? 1.7 : 1), 24, 88); }
   /** Everything near a spot bolts from it, and its school with it. */
-  scare(x: number, y: number, r: number): void {
+  scare(x: number, y: number, r: number, residentsOnly = false): void {
     for (const s of this.schools) {
+      if (residentsOnly && s.visitor) continue;
       if (!s.fish.some(f => !f.hunt?.active && f.mood === 'swim' && Math.hypot(f.x - x, f.y - y) < r + f.len * .25)) continue;
       s.fright = 2.6 + Math.random() * 1.6;
       const way = Math.atan2(s.y - y, s.x - x);
@@ -321,6 +313,8 @@ export class Shoals {
   /** Something big is going by: whoever is near gives it room, and a `hunter` much more and sooner. Said again each step it does. */
   /** Nothing as long as what it `eats` or longer gives way. */
   loom(x: number, y: number, r: number, by: Fish | null = null, hunter = false, eats = Infinity): void { this.looms.push({ x, y, r, by, hunter, eats }); }
+  /** Whether it is in the sea, and not in anybody. */
+  has(f: Fish): boolean { return this.schools.includes(f.school) && f.school.fish.includes(f); }
   /** Out of the jaws again, and off. */
   release(f: Fish, x: number, y: number, way: number): void {
     f.x = x; f.y = y; f.h = way;
@@ -329,15 +323,25 @@ export class Shoals {
     if (!this.schools.includes(f.school)) this.schools.push(f.school);
     this.bolt(f, way, 1.2, 0);
   }
+  /** One fish by itself that belongs to no patch, so none grows in its place once it is eaten. */
+  add(sp: Species, zone: Zone, x: number, y: number, h: number, len: number): Fish {
+    const seed = 1 + Math.floor(hash(Math.round(x), Math.round(y)) * 2 ** 20), deep = Math.max(6, Math.min(LIVES[zone].deep[0], depthOf(x, y) - 4));
+    const s: School = { sp, zone, visitor: true, hx: x, hy: y, x, y, gx: x, gy: y, h, v: sp.speed, face: h, pace: 1, balk: 0, rest: 1, leg: 0, fright: 0, fish: [] };
+    const f: Fish = { x, y, h, v: sp.speed, phase: 0, bend: 0, deep, own: LIVES[zone].deep[0], seed, above: aboveOf(sp, len), len, school: s, ox: 0, oy: 0, mood: 'swim', t: 0, held: 0, going: true, veer: 0, wait: 0, away: 0, dash: 0 };
+    s.fish.push(f);
+    this.schools.push(s);
+    return f;
+  }
   /** Gives a school somewhere to go in its own water, about that way and at least so far. */
   private aimFor(s: School, way: number, least: number): void {
     const len = s.fish[0]?.len ?? 10, flat = s.sp.genome.manner === 'scuttle' ? .25 : .8;
     s.leg = 0; s.balk = 1.1; s.pace = .8 + Math.random() * .45;
-    s.gx = s.hx; s.gy = s.hy;
+    if (this.depleted(s.hx, s.hy)) { s.gx = s.x; s.gy = s.y; }
+    else { s.gx = s.hx; s.gy = s.hy; }
     for (let k = 0; k < 12; k++) {
       const a = way + (Math.random() - .5) * (.5 + k * .5), d = least + Math.random() * 60, x = s.x + Math.cos(a) * d, y = s.y + Math.sin(a) * d * flat;
       if (k < 8 && Math.hypot(x - s.hx, y - s.hy) > 120) continue;
-      if (!this.fits(s.zone, x, y, len) || ![.66, .33].every(u => this.fits(s.zone, lerp(s.x, x, u), lerp(s.y, y, u), 10))) continue;
+      if (this.depleted(x, y) || !this.fits(s.zone, x, y, len) || ![.66, .33].every(u => this.fits(s.zone, lerp(s.x, x, u), lerp(s.y, y, u), 10))) continue;
       s.gx = x; s.gy = y;
       return;
     }
@@ -346,6 +350,7 @@ export class Shoals {
   tick(dt: number, t: number, cx: number, cy: number, w: number, h: number, night: boolean, player?: Player, cue?: HuntCue): void {
     this.now = t;
     this.people(cx, cy, w, h, t, night);
+    for (const b of this.bare) this.looms.push(b);
     for (const s of this.schools) for (const f of s.fish) if (f.len >= 30) this.loom(f.x, f.y, f.len * .4, f);
     for (const s of [...this.schools]) {
       s.fright = Math.max(0, s.fright - dt);
@@ -410,7 +415,7 @@ export class Shoals {
           // Something big coming by: it gives way, more the nearer it is.
           let px = 0, py = 0, near = 0;
           for (const b of this.looms) {
-            if (b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
+            if ((b.bare && s.visitor) || b.by === f || (b.by && b.by.len < f.len * 1.8) || f.above.len >= b.eats) continue;
             const dx = f.x - b.x, dy = (f.y - b.y) / .86, berth = b.hunter ? HUNTED : BERTH, room = b.r + berth;
             if (Math.abs(dx) > room || Math.abs(dy) > room) continue;
             const d = Math.hypot(dx, dy) || 1, k = clamp((room - d) / berth) * (b.hunter ? HASTE : 1);
@@ -484,17 +489,12 @@ export class Shoals {
     }
   }
 
-  /** All that are `least` long or longer. */
-  over(least: number): Fish[] { return this.schools.flatMap(s => s.fish.filter(f => f.above.len >= least)); }
-  /** Eaten by a hunter: gone from its school, and its school with the last of them, until another comes (`again`). */
-  take(f: Fish): void {
-    const { school: s } = f;
-    s.fish.splice(s.fish.indexOf(f), 1);
-    if (!s.fish.length) { this.drop(s); this.eaten.set(s, this.now); }
-  }
-
   /** Those after the player, and how much, 0 to 1. */
   get threats(): { x: number; y: number; k: number }[] { return this.schools.flatMap(s => s.fish.flatMap(f => (f.hunt?.active ? { x: f.x, y: f.y, k: f.hunt.threat } : []))); }
+
+  get rushing(): { x: number; y: number; h: number; speed: number; length: number }[] {
+    return this.schools.flatMap(s => s.fish.flatMap(f => (f.hunt?.striking ? { x: f.x, y: f.y, h: f.h, speed: f.hunt.strike.speed, length: f.above.len } : [])));
+  }
 
   warnings(v: Painter, p: Player, calm = false): void {
     for (const s of this.schools) for (const f of s.fish) {
@@ -502,13 +502,31 @@ export class Shoals {
     }
   }
 
-  glows(out: Glow[], t: number): void {
-    for (const g of this.stirred) { const u = 1 - (t - g.at) / .75; if (u > 0) out.push({ x: g.x, y: g.y, r: g.r * (.7 + .3 * u), k: g.k * u }); }
-    for (const s of this.schools) for (const f of s.fish) if (f.v > 30) out.push({ x: f.x, y: f.y, r: 4 + f.len * .35, k: clamp((f.v - 16) / 50) });
+  jaws(v: Painter, calm = false, t = 0): void {
+    for (const s of this.schools) for (const f of s.fish) {
+      f.hunt?.jaws(v, { x: f.x, y: f.y, h: f.h }, calm, t);
+    }
   }
 
-  /** Those that are a mouthful for the `eater` are gold, and keep that colour however deep they are. */
-  draw(v: Painter, eater = 0): void {
+  glows(out: Glow[], t: number, p?: Player): void {
+    for (const g of this.stirred) { const u = 1 - (t - g.at) / .75; if (u > 0) out.push({ x: g.x, y: g.y, r: g.r * (.7 + .3 * u), k: g.k * u }); }
+    for (const s of this.schools) for (const f of s.fish) {
+      if (f.v > 30) out.push({ x: f.x, y: f.y, r: 4 + f.len * .35, k: clamp((f.v - 16) / 50) });
+      if (p) f.hunt?.glows(out, p);
+    }
+  }
+
+  /** Makes gold of all that are a mouthful for the `eater`. No fish loses its gold in plain sight: only one it has outgrown, once out of `view`. */
+  gild(eater: number, view: { x: number; y: number; w: number; h: number }): void {
+    for (const s of this.schools) for (const f of s.fish) {
+      const r = f.above.len;
+      if (isMouthful(f, eater)) f.gilt = true;
+      else if (f.gilt && (f.x < view.x - r || f.x > view.x + view.w + r || f.y < view.y - r || f.y > view.y + view.h + r)) f.gilt = false;
+    }
+  }
+
+  /** Those that are gold for the `eater` are drawn so, and so is the `prize`. They keep that colour however deep they are. */
+  draw(v: Painter, eater = 0, prize: Fish | null = null): void {
     const { dark } = v.env;
     // All the shadows first, so none falls on a fish.
     for (const s of this.schools) for (const f of s.fish) {
@@ -525,10 +543,10 @@ export class Shoals {
       }
       if (!v.sees(x, y, above.radius)) continue;
       const stroke = clamp(f.v / (s.sp.speed * 1.5) + .4 * Math.abs(f.bend), .2, 1.35);
-      const big = isMouthful(f, eater), thin = big && isThin(above), shown = big ? Math.min(12, clear(deep)) : clear(deep);
+      const big = f === prize || isGold(f, eater), thin = big && isThin(above), shown = big ? Math.min(12, clear(deep)) : clear(deep);
       if (thin) drawThinGleam(v, f, shown, this.now);
       v.fish({ art: big ? golden(above) : above, x, y, h: f.h, phase: f.phase, bend: f.bend, stroke, down: deep, deep: shown, shine: big ? (thin ? .8 : .55) : undefined });
-      if (big && dark) v.halo(x, y, GOLD_HALO, thin ? .65 : .4);
+      if (f === prize) v.halo(x, y, GOLD_HALO, 1.2); else if (big && dark) v.halo(x, y, GOLD_HALO, thin ? .65 : .4);
     }
   }
 }

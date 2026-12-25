@@ -4,7 +4,7 @@ import { P } from './palette';
 import {
   AGES, COVE_X, COVE_Y, DULL, FAINT, LIP_SHADE, MOON, MOONLIT, MOON_R, MOON_SPARK, MOON_X, MOON_Y, NEAR, OUT, PONDS, POND_RIM, SLOPE, SPARK, SPARK_AT, STEPS, Surf, TONES, Tone,
 } from './sea';
-import { COMMON, MISTED, RANK, ROW, f } from './shaders';
+import { CLEAR, COMMON, MISTED, RANK, ROW, TOP, f } from './shaders';
 import { SHINES } from './shaders-scene';
 import type { Color } from './kit';
 
@@ -15,6 +15,9 @@ import type { Color } from './kit';
 const rgba = (c: Color): string => `ivec4(${[0, 8, 16, 24].map(q => c >>> q & 255).join(',')})`;
 /** What the water makes of what is seen through it (`SeaTables`): the sea's lines, then the pond's. */
 export const WATER_SIZE = STEPS * TONES * 2 + PONDS.length * 6;
+
+/** How much of the water goes over a player's animal: at least, more of it over what is dark, more where the waves catch the light, and how much less of it all after dark; then how high a wave does that, and how low it leaves shade. */
+const VEIL = { least: .14, dark: .3, light: .1, night: .4, lit: 278, shade: 196 } as const;
 
 const UNDER = `
 uniform sampler2D under0, under1, under2;
@@ -136,6 +139,23 @@ ivec4 pondAt(ivec2 p, ivec2 w, Bed b, int inside) {
   return ivec4(ivec3(clamp(vec3(b.c) * l.w + l.rgb, 0., 255.)), 255);
 }
 
+/**
+ * One of the players' animals near the top. The water goes over it too, but thinly: the water's own colour with none of the
+ * bed's, most of it over what is dark, and the light and shade of the same waves, which run on across its back from the sea
+ * round it. No glint and no foam: they would break up its shape.
+ */
+ivec4 clearAt(Bed b, ivec2 w) {
+  ivec4 v = through(b.c, min(b.deep >> 4, ${STEPS - 1}), ${Tone.Still}, b.kind);
+  v.rgb += (ivec3(b.c) - v.rgb) * max(0, ${TOP} - b.deep) / ${TOP};
+  float wave = waveAt(w);
+  // A back is broad and near the top, so it takes the light of a wave well before its crest.
+  int tone = wave > ${f(VEIL.lit)} ? ${Tone.Crest} : wave < ${f(VEIL.shade)} ? ${Tone.Trough} : ${Tone.Still};
+  float dark = 1. - float(max(v.r, max(v.g, v.b))) / 255., much = ${f(VEIL.least)} + ${f(VEIL.dark)} * dark + (tone == ${Tone.Crest} ? ${f(VEIL.light)} : 0.);
+  // After dark it shines by itself, and that is all there is to see it by.
+  v.rgb = ivec3(mix(vec3(v.rgb), vec3(through(${rgba(P.sea[2])}.rgb, min(int(groundAt(w).a) >> 4, ${STEPS - 1}), tone, 255).rgb), much * (1. - DARK * ${f(VEIL.night)})) + .5);
+  if (tone == ${Tone.Trough}) v.rgb = v.rgb * 14 >> 4;
+  return living(b.kind) ? risen(v, b) : v;
+}
 /** The picture at a pixel, and whether it is the water's own, a glint or foam, that hides what swims there. */
 bool skin = false;
 ivec4 seaAt(ivec2 p, ivec2 w, Bed b, uvec4 s) {
@@ -266,13 +286,15 @@ void main() {
   uvec4 s = shoreAt(w);
   Bed b = bedAt(p);
   bool wet_ = b.deep > 0;
-  ivec4 v = seaAt(p, w, b, s);
-  int flags = 0, tone = 0, down = whole(texelFetch(under2, p, 0).g) & 31;
+  int mark = whole(texelFetch(under2, p, 0).g);
+  bool clear = (mark & ${CLEAR}) != 0;
+  ivec4 v = clear ? clearAt(b, w) : seaAt(p, w, b, s);
+  int flags = 0, tone = 0, down = mark & 31;
   vec4 o1 = texelFetch(under1, p, 0);
   if (skin) { o1 = ranked(${RANK.skin}, ivec2(0), 0); down = 0; }
   vec4 k = texelFetch(laid2, p, 0);
-  // A star goes out where the moon glitters.
-  if (k.a > 0. && !(whole(k.b) == 1 && v.a == 253)) {
+  // A star goes out where the moon glitters. What is thrown up (2) lies over the animals too.
+  if (k.a > 0. && !(whole(k.b) == 1 && v.a == 253) && (!clear || whole(k.b) == 2)) {
     ivec4 on = whole(texelFetch(laid0, p, 0));
     vec4 r = texelFetch(laid1, p, 0);
     v = ivec4(on.rgb + (on.a == 255 ? ivec3(0) : on.a == 128 ? v.rgb >> 1 : v.rgb * (255 - on.a) / 255), whole(k.r));
@@ -281,7 +303,7 @@ void main() {
   }
   if (wet_) {
     for (int n = 0; n < many.y; n++) v = lampOn(v, p, w, lamps[n * 3], lamps[n * 3].w);
-    if (many.x > 0 && all(greaterThanEqual(p, stirred.xy)) && all(lessThanEqual(p, stirred.zw))) v = stirredOn(v, p, w);
+    if (many.x > 0 && !clear && all(greaterThanEqual(p, stirred.xy)) && all(lessThanEqual(p, stirred.zw))) v = stirredOn(v, p, w);
   }
   if (many.z != 0) {
     // Low mist over the ground and the water. What stands up afterwards stands up out of it.

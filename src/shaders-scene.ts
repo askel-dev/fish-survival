@@ -2,7 +2,7 @@ import { CELL, FIRST, LEVELS } from './glow';
 import { STAR, TWINKLE } from './sea';
 import { P } from './palette';
 import { CLOUD } from './shade';
-import { COMMON, FLAG, LEANT, MISTED, RANK, ROW, THING, VERTEX, f, vec3 } from './shaders';
+import { CLEAR, COMMON, FLAG, LEANT, MISTED, RANK, ROW, THING, TOP, VERTEX, f, vec3 } from './shaders';
 import type { Color } from './kit';
 
 /*
@@ -11,11 +11,11 @@ import type { Color } from './kit';
  */
 export const colour = (c: Color): string => vec3([c & 255, c >> 8 & 255, c >> 16 & 255], 1 / 255);
 
-/** Where the parts of a pixel in the water go: its colour over how deep it is, the least of all that is there (card.ts blends it so), then its rank and rest, then how it takes the light, and in which turn it was drawn. */
+/** Where the parts of a pixel in the water go: its colour over how deep it is, the least of all that is there (card.ts blends it so), then its rank and rest, then how it takes the light, whether the water's skin gives way to it (`CLEAR`), and in which turn it was drawn. */
 export const WET_OUT = `
 layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1; layout(location = 2) out vec4 o2;
-void wet(vec4 c, int deep, int rank, ivec2 rest, int row, int turn) {
-  o0 = vec4(c.rgb, byte(max(deep, 1))); o1 = ranked(rank, rest, row); o2 = classed(whole(c.a), rest, 0, turn);
+void wet(vec4 c, int deep, int rank, ivec2 rest, int row, int turn, bool clear) {
+  o0 = vec4(c.rgb, byte(max(deep, 1))); o1 = ranked(rank, rest, row); o2 = classed(whole(c.a), rest, clear && deep <= ${TOP} ? ${CLEAR} : 0, turn);
 }
 `;
 
@@ -43,7 +43,7 @@ void main() {
   if (c.a == 0u || z == 0) discard;
   ${deepOnly ? 'o0 = vec4(byte(max(deep, 1)));' : `if ((int(lies.z) & 1) != 0 && min(z, whole(texelFetch(low, p, 0).r)) < deep - 9) discard;
   int rest = off - lean * FINE;
-  wet(vec4(c) / 255., deep, rest != 0 ? foot.w : 0, ivec2(rest, 0), 0, 0);`}
+  wet(vec4(c) / 255., deep, rest != 0 ? foot.w : 0, ivec2(rest, 0), 0, 0, false);`}
 }`;
 
 /* ------------------------------------------------------------------ shadows */
@@ -246,18 +246,22 @@ void main() {
   o0 = vec4(far == 0 ? ${colour(TWINKLE)} : far == 1 ? ${colour(P.foam[2])} : ${colour(P.foam[1])}, 1.); o1 = vec4(0.); o2 = classed(far == 0 ? ${TWINKLE >>> 24} : 255, ivec2(0), 0, 0);
 }`;
 
-/** Single pixels, as `Card.under` and `Card.foam` leave them: where, how far off and how deep, the colour, and the rank with the flags and the turn it is drawn in over it. */
+/** Single pixels, as `Card.under` and `Card.foam` leave them: where, how far off and how deep, the colour, and the rank with the flags and the turn it is drawn in over it. Over how deep it is, whether it is of a player's animal or, on the water, lies over those too. */
 export const dotVertex = COMMON + VERTEX + `
 layout(location = 0) in ivec4 dot;
 flat out ivec4 d;
 void main() { d = dot; vec2 at = vec2(dot.x << 16 >> 16, dot.x >> 16); gl_Position = place(at + corner()); }`;
-export const dotFragment = (wet: boolean): string => COMMON + 'flat in ivec4 d;' + (wet ? WET_OUT : LAID_OUT) + `
+export const dotFragment = (wet: boolean): string => COMMON + 'flat in ivec4 d;' + (wet ? 'uniform sampler2D low;' + WET_OUT : LAID_OUT) + `
 void main() {
-  if (groundAt(ivec2(gl_FragCoord.xy) + view.xy).a == 0u) discard;
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  int z = int(groundAt(p + view.xy).a), deep = d.y >> 10 & 255;
+  bool mine = (d.y >> 18 & 1) != 0;
+  if (z == 0) discard;
+  ${wet ? '// What stands higher hides an animal, all of it (`sharkFragment`).\n  if (mine && min(z, whole(texelFetch(low, p, 0).r)) <= deep - 6) discard;' : ''}
   ivec2 rest = ivec2(five(d.y), d.y << 22 >> 27);
   vec4 c = vec4(byte(d.z), byte(d.z >> 8), byte(d.z >> 16), byte(d.z >> 24));
   int rank = d.w & 65535;
-  ${wet ? 'wet(c, d.y >> 10, rank, rest, 0, d.w >> 16);' : 'o0 = vec4(c.rgb, 1.); o1 = ranked(rank, rest, 0); o2 = classed(whole(c.a), rest, d.w >> 16, 0);'}
+  ${wet ? 'wet(c, deep, rank, rest, 0, d.w >> 16, mine);' : 'o0 = vec4(c.rgb, 1.); o1 = ranked(rank, rest, 0); o2 = classed(whole(c.a), rest, d.w >> 16, mine ? 2 : 0);'}
 }`;
 
 /* ------------------------------------------------------------------ what stands */

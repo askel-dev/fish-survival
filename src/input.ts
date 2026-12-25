@@ -53,13 +53,14 @@ export class Input {
   readonly lamp = new Lamp();
   readonly phone = new Phone();
   private used = -1;
+  private receiving?: Gamepad;
   private readonly keys = new Set<string>();
   private readonly presses = new Set<Press>();
   private pointer: PointerEvent | null = null;
   private dashPointer: number | null = null;
   /** A dash tapped since the last frame, even if it was let go again before this one. */
   private dashQueued = false;
-  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, north: false, connected: false };
+  private readonly pad = { x: 0, y: 0, dash: false, start: false, back: false, north: false };
   /** A dash button held through a restart does nothing until it is let go. */
   private padHeld = false;
 
@@ -113,14 +114,15 @@ export class Input {
 
   /** Reads the controllers, which send no events for their sticks and buttons. */
   poll(): void {
-    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, north: pad.north, connected: pad.connected };
+    const { pad } = this, before = { dash: pad.dash, start: pad.start, back: pad.back, north: pad.north };
     pad.x = pad.y = 0;
-    pad.dash = pad.start = pad.back = pad.north = pad.connected = false;
+    pad.dash = pad.start = pad.back = pad.north = false;
     let reach = 0;
+    const pads: Gamepad[] = [];
     for (const p of navigator.getGamepads?.() ?? []) {
       const read = p && readPad(p);
       if (!p || !read) continue;
-      pad.connected = true;
+      pads.push(p);
       const down = (i: number) => p.buttons[i]?.pressed ?? false;
       const far = Math.hypot(read.x, read.y);
       if (far || DASH_BUTTONS.some(down) || down(START) || down(EAST) || down(NORTH)) { this.brand = brandOf(p.id); this.used = p.index; }
@@ -136,22 +138,31 @@ export class Input {
     if (pad.start && !before.start) this.presses.add('pause').add('confirm');
     if (pad.back && !before.back) this.presses.add('back');
     if (pad.north && !before.north) this.presses.add('feel');
-    // A controller that dies mid-swim stops the game, not the fish.
-    if (before.connected && !pad.connected && this.device === 'pad') this.lost = true;
+    // Let go before this frame's events. Otherwise two wireless controllers
+    // can keep reading (and advancing) the same waveform.
+    const next = this.device === 'pad' ? pads.find(p => p.index === this.used) : undefined;
+    if (this.receiving && (!next || this.receiving.index !== next.index)) {
+      this.fine.of(this.receiving)?.release();
+      this.still();
+      if (!next && this.device === 'pad') this.lost = true;
+    }
+    this.receiving = next;
+    this.fine.match(pads);
   }
 
   /** Something happened that the player feels: how hard, 0 to 1, from the left (-1) to the right (1), and how heavy, 0 to 1. */
   feel(what: Feel, k = 1, side = 0, heft = .5): void {
     if (this.device === 'touch') { this.phone.play(what, k, heft); return; }
-    this.rumble.play(what, k, side, heft); this.finger.feel(what); this.lamp.feel(what, k);
+    // The heart only shows, in the light: again and again in the hands, it wears on them.
+    if (what !== 'heart') this.rumble.play(what, k, side, heft);
+    this.finger.feel(what); this.lamp.feel(what, k);
   }
   /** Nothing is felt any more. */
   still(): void { this.rumble.stop(); this.finger.stop(); this.lamp.stop(); this.phone.stop(); }
 
   /** Sends what is felt. Once each animation frame, after everything in it has happened. */
   shake(dt: number): void {
-    const pads = (navigator.getGamepads?.() ?? []).filter(p => !!p), pad = this.device === 'pad' ? pads.find(p => p.index === this.used) : undefined;
-    this.fine.match(pads);
+    const pad = this.receiving;
     const fine = this.fine.of(pad);
     this.rumble.tick(dt, pad, fine);
     this.finger.tick(dt, fine);

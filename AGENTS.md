@@ -1,4 +1,4 @@
-# Fish Survival
+# Sorry I Ate You
 
 ## Core principle: show it, don't explain it
 

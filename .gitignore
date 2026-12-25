@@ -4,3 +4,5 @@ dist/
 *.log
 # Music on trial, for mockups/music.html
 mockups/music/
+# Announcer voices on trial, from tools/sounds/announcer.mjs
+mockups/voice/

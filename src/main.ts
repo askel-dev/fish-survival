@@ -1,4 +1,5 @@
-import { GRIPS, LIGHTS, airGrip } from './dualsense';
+import { Announcer } from './announcer';
+import { GRIPS, ORANGE, airGrip } from './dualsense';
 import { Game } from './game';
 import { warmTerrain } from './ground';
 import { Input } from './input';
@@ -26,6 +27,7 @@ const celebrate = new Celebration(celebrateEl);
 const hour = Number(new URLSearchParams(location.search).get('hour') ?? 13);
 const startHour = Number.isFinite(hour) ? hour : 13;
 const sound = new Sound();
+const announcer = new Announcer(line => sound.announce(line));
 let life = 0;
 let game = new Game(startHour);
 let view: Painter;
@@ -71,6 +73,7 @@ outcome.append(lettering('Gulp!'));
 function playAgain() {
   input.clear();
   game = new Game(game.hour, ++life);
+  announcer.reset();
   heart.rest();
   game.resize(view.w - 1, view.h - 1);
   end.hidden = true;
@@ -87,6 +90,7 @@ function setPaused(on: boolean) {
   // Before the first stroke and after the last there is nothing to pause.
   if (on && (!game.elapsed || game.over)) return;
   paused = on; tries = false;
+  if (on) announcer.clear();
   pauseMenu.hidden = !on;
   sound.silence(on || document.hidden);
   if (on) input.still();
@@ -111,9 +115,9 @@ function stronger() {
 }
 touch.onclick = stronger;
 
-/** To the page where two players join, unless a touchscreen is all there is. */
+/** To mode selection, unless a touchscreen is all there is. */
 const twoCanPlay = !matchMedia('(hover: none) and (pointer: coarse)').matches;
-function goBack() { if (twoCanPlay) location.assign('index.html'); }
+function goBack() { if (twoCanPlay) location.assign('index.html#modes'); }
 const backs = document.querySelectorAll<HTMLButtonElement>('.back');
 for (const b of backs) b.onclick = goBack;
 addEventListener('blur', () => setPaused(true));
@@ -225,9 +229,16 @@ function play(dt: number) {
   while (dt > 0) {
     const step = Math.min(dt, 1 / 60);
     const { eaten, length, dashing, stamina } = game.player, { over } = game;
+    const rush = game.shark.rushing;
     game.tick(step, steering);
+    if (game.elapsed) announcer.tick(step);
+    if (game.over) announcer.clear();
+    else if (rush && !game.shark.rushing && Math.hypot(rush.x - game.player.x, rush.y - game.player.y) < SHARK_LENGTH)
+      announcer.react('miss', game.player, game.camera);
     if (!over) feel(step, { eaten, length, dashing, stamina });
     for (const { what, pan, size } of game.heard) {
+      if (!game.over && (what === 'eat' || what === 'gulp'))
+        announcer.react(what === 'eat' ? announcer.meal(size, length) : 'gulp', game.player, game.camera);
       if (what === 'eat') sound.eat(size, game.player.length, pan);
       else if (what === 'gulp') sound.gulp(game.player.length, pan);
       else if (what === 'spit') sound.spit(game.player.length, pan);
@@ -242,7 +253,7 @@ function play(dt: number) {
     input.finger.resist(airGrip(game.player.stamina / DASH_COST, 100 / DASH_COST));
   }
   sound.sea(game.night, game.danger);
-  if (!game.over) sound.music('first', game.player.hidden);
+  if (!game.over) sound.music('first', game.player.hidden, { danger: game.danger });
   updateHud();
   render();
   if (!game.over) warmTerrain(view.cx, view.cy, view.w, view.h);
@@ -276,7 +287,7 @@ function frame(now: number) {
     if (!paused) play(dt);
   }
   thumbs.tick(dt, 1 / ratio, input, game.player, !paused && !game.over, game.night > .5);
-  input.lamp.own(LIGHTS[1]);
+  input.lamp.own(ORANGE);
   input.shake(dt);
   input.drop();
 }

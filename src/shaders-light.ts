@@ -47,7 +47,8 @@ vec3 lit(uvec4 k, int fall, ivec2 q, vec2 at) {
   float own = 0., t = float(k.y >> 24) / 255.;
   if (shines(a)) { own = float(a - ${FIRST - 1}) / ${f(LEVELS)}; a = 255; }
   bool wet = (flags & 1) != 0, raised = (flags & 2) != 0, given = (flags & 6) != 0;
-  if (given || ((fall & ${BED}) != 0 && !wet)) fall = 0;
+  // A shadow on the bed reaches neither the land nor what is drawn over everything, not even with an edge of it from the next pixel.
+  if (given || ((fall & ${BED}) != 0 && (!wet || k.x >> 16 >= ${RANK.over}u))) fall = 0;
   if (a < 253 || (a == 253 && fall == 0)) return c;
   vec3 grey = vec3(dot(c, vec3(.3, .59, .11))), curve = pow(mix(c, grey, eyes.y), vec3(eyes.x)), plain = lo.rgb + (hi.rgb - lo.rgb) * curve, light = hi.rgb;
   if (a == 254) return mix(plain, c, hour.z);
@@ -94,8 +95,13 @@ void main() {
   bool wet = groundAt(p + view.xy).a > 0u, stirs = false;
   int fall = shadeAt(p), rank = r.r << 8 | r.g, near = 0;
   if (rank == 0 && !wet) rank = ${RANK.land};
+  // Quiet the scenery without dimming the shoals, attack lane or anything drawn over the water.
+  if (eyes.z > 0. && (rank < ${RANK.swim} || (rank >= ${RANK.land} && rank < ${RANK.over}))) {
+    float grey = dot(vec3(c.rgb), vec3(.3, .59, .11));
+    c.rgb = ivec3(mix(vec3(c.rgb), grey * vec3(.64, .81, .95), eyes.z));
+  }
   // What lies on the water is over a shadow on the bed, not in it.
-  bool raised = (s.g & ${FLAG.raised}) != 0, free = (s.g & ${FLAG.laid}) != 0 && whole(texelFetch(cast1, p, 0).g) == 0 || (s.g & ${FLAG.over}) != 0 && (fall & ${BED}) != 0;
+  bool raised = (s.g & ${FLAG.raised}) != 0, free = (s.g & ${FLAG.laid}) != 0 && whole(texelFetch(cast1, p, 0).g) == 0;
   for (int n = 0; n < many.y; n++) {
     ivec4 l = ivec4(lamps[n * 3 + 1]);
     ivec2 size = l.zw >> 12, from = l.zw & 4095, q = p - l.xy;

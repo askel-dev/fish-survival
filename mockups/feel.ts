@@ -15,7 +15,7 @@ const HUMS: Readonly<Record<string, Partial<Level>>> = { 'pull, weak': { low: .4
 /** The trigger as it is in the game, by what is going on. */
 const PULLS: Readonly<Record<string, Grip>> = {
   slack: SLACK, '4 bubbles': airGrip(4, 4), '3 bubbles': airGrip(3, 4), '2 bubbles': airGrip(2, 4), '1 bubble': airGrip(1, 4), 'no bubbles': airGrip(0, 4),
-  'aim at nothing': GRIPS.mush, 'aim at the fish': GRIPS.ready, 'draw in': chargeGrip(0), 'about to go': chargeGrip(1), lunge: GRIPS.ride,
+  'aim at nothing': GRIPS.taut, 'aim at the fish': GRIPS.ready, 'draw in': chargeGrip(0), 'about to go': chargeGrip(1), lunge: GRIPS.ride,
 };
 const finger = new Finger(), lamp = new Lamp(), heart = new Heart();
 /** Whose light it is, and seconds since the hammerhead came. */
@@ -73,7 +73,7 @@ requestAnimationFrame(function frame(now) {
   const pulled = hunted > 2 && hunted < 3;
   hunted += dt;
   if (pulled) for (const r of [rumble, shown]) r.hum(HUMS['pull, strong']);
-  heart.tick(dt, nearness(), k => { if (!pulled) { for (const r of [rumble, shown]) r.play('heart', k); lamp.feel('heart', k); } });
+  heart.tick(dt, nearness(), k => { if (!pulled) lamp.feel('heart', k); });
   lamp.own(LIGHTS[whose]); lamp.dread(heart.fear, pulled);
   lamp.tick(dt, one);
   rumble.tick(dt, pad, one);

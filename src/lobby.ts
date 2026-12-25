@@ -1,13 +1,9 @@
 import './lobby.css';
-import { orangeFish } from './cast';
-import { arrow, controller, keyboard, push, tick, waves } from './devices';
-import { aboveOf, drawAbove } from './fish-above';
+import { arrow, controller, keyboard, push, robot, tick, waves } from './devices';
 import { clamp, lerp } from './grid';
 import pill from './pill-on.svg?raw';
-import { P } from './palette';
-import { picture, prompt } from './prompts';
+import { prompt } from './prompts';
 import type { Seat, SeatId, SeatPress, Seats } from './seats';
-import { species } from './species';
 
 /* ------------------------------------------------------------------ who is who. No page needed. */
 
@@ -16,8 +12,6 @@ export interface Player {
   readonly seat: SeatId;
   /** Over by the hunter (-1), by the fish (1), or between them (0). */
   readonly side: -1 | 0 | 1;
-  /** Off to play without a second player. Only while there is none. */
-  readonly alone: boolean;
   readonly ready: boolean;
 }
 /** `no` is a press that can't be done: a side that is settled, or ready with nobody picked. */
@@ -27,7 +21,7 @@ type Writable<T> = { -readonly [K in keyof T]: T[K] };
 /** In one frame a player swims first and then gets ready, and whoever wants out gets the last word. */
 const ORDER = ['up', 'down', 'left', 'right', 'go', 'start', 'back'] as const satisfies readonly SeatPress[];
 
-/** The rules of joining: whoever presses is in, picks a side, and gets ready. Who has nobody to play with can go down and play alone. */
+/** The rules of joining: whoever presses is in, picks a side, and gets ready. */
 export class Joining {
   /** In the order they came. */
   players: readonly Writable<Player>[] = [];
@@ -41,40 +35,34 @@ export class Joining {
     return hunter?.ready && fish?.ready ? { fish: fish.seat, hunter: hunter.seat } : null;
   }
 
-  /** Who plays alone, once they are ready. */
-  get solo(): SeatId | null { const me = this.players.find(p => p.alone); return me?.ready ? me.seat : null; }
-
   act(seat: SeatId, pressed: SeatPress): Happening | null {
-    if (this.start || this.solo) return null;
+    if (seat === 'bot' || this.start) return null;
     const what = pressed === 'start' ? 'go' : pressed;
     const me = this.players.find(p => p.seat === seat);
     if (!me) {
       if (what !== 'go' || this.players.length === 2) return null;
       const n = this.players.some(p => p.n === 1) ? 2 : 1;
-      // Company after all.
-      for (const p of this.players) p.alone = false;
-      this.players = [...this.players, { n, seat, side: 0, alone: false, ready: false }];
+      this.players = [...this.players, { n, seat, side: 0, ready: false }];
       return { n, what: 'join' };
     }
     const { n } = me;
     if (what === 'back') {
-      if (me.ready) me.ready = false; else if (me.side) me.side = 0; else if (me.alone) me.alone = false; else return this.leave(me);
+      if (me.ready) me.ready = false; else if (me.side) me.side = 0; else return this.leave(me);
       return { n, what: 'back' };
     }
     if (what === 'go') {
-      if (!me.side && !me.alone) return { n, what: 'no' };
+      if (!me.side) return { n, what: 'no' };
       me.ready = !me.ready;
       return { n, what: me.ready ? 'ready' : 'back' };
     }
-    if (me.ready) return null;
-    if (what === 'up' || what === 'down') {
-      const alone = what === 'down';
-      if (me.alone === alone || this.players.length === 2) return null;
-      me.alone = alone;
-      me.side = 0;
-      return { n, what: 'swim' };
+    // Up on an empty opposite side starts a match immediately, even if already waiting for a friend.
+    if (what === 'up' && me.side && this.players.length === 1) {
+      me.ready = true;
+      this.players = [me, { n: n === 1 ? 2 : 1, seat: 'bot', side: me.side === 1 ? -1 : 1, ready: true }];
+      return { n, what: 'ready' };
     }
-    me.alone = false;
+    if (me.ready) return null;
+    if (what !== 'left' && what !== 'right') return null;
     const to = clamp(me.side + (what === 'left' ? -1 : 1), -1, 1) as Player['side'];
     if (to === me.side) return null;
     const other = this.players.find(p => p !== me && p.side === to);
@@ -97,7 +85,8 @@ export class Joining {
 
   /** Takes in a frame's presses, and lets go of those whose controller is gone. */
   read(seats: Pick<Seats, 'all' | 'pressed'>): Happening[] {
-    const all = seats.all, out = this.players.filter(p => !all.some(s => s.id === p.seat)).map(p => this.leave(p));
+    const all = seats.all, out = this.players.filter(p => p.seat !== 'bot' && !all.some(s => s.id === p.seat)).map(p => this.leave(p));
+    if (out.length) this.dismissBot();
     if (this.deaf) { this.deaf = false; return out; }
     for (const { id } of all) for (const what of ORDER) {
       const did = seats.pressed(id, what) ? this.act(id, what) : null;
@@ -106,8 +95,11 @@ export class Joining {
     return out;
   }
 
-  /** Another match: everyone stays who they were, and gets ready anew. */
+  private dismissBot(): void { this.players = this.players.filter(p => p.seat !== 'bot'); }
+
+  /** Back in the lobby, a friend can join again. */
   again(): void {
+    this.dismissBot();
     for (const p of this.players) p.ready = false;
     // The press that brought them here is still fresh, and isn't one for this screen.
     this.deaf = true;
@@ -116,8 +108,8 @@ export class Joining {
 
 /* ------------------------------------------------------------------ the screen */
 
-/** Each player's own colour. */
-export const COLOURS = { 1: '#ffbe70', 2: '#f3a3e0' } as const;
+/** Each player's own colour, as either animal. So neither is like the orange fish. */
+export const COLOURS = { 1: '#c8f060', 2: '#f3a3e0' } as const;
 export interface Stand {
   readonly side: 'hunter' | 'fish';
   /** Risen from the deep (0) to the light (1), as someone takes it. */
@@ -135,18 +127,9 @@ const pillOf = (n: 1 | 2) => `url("data:image/svg+xml,${encodeURIComponent(pill.
 const cap = (key: string, text: string) => { const k = document.createElement('kbd'); k.dataset.key = key; k.textContent = text; return k; };
 const thing = ({ kind, brand }: Seat) => (kind === 'pad' ? controller(brand) : keyboard(kind));
 const nameOf = (s: Seat) => thing(s).ariaLabel ?? '';
-const goOn = ({ kind, brand }: Seat) => (kind === 'pad' ? prompt('south', brand) : kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
-const WASD = { left: 'A', down: 'S', right: 'D' } as const;
+export const goOn = ({ kind, brand }: Pick<Seat, 'kind' | 'brand'>) => (kind === 'pad' ? prompt('south', brand) : kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
+const WASD = { left: 'A', down: 'S', right: 'D', up: 'W' } as const;
 const wayOn = ({ kind }: Seat, way: keyof typeof WASD) => (kind === 'pad' ? push(way) : kind === 'right' ? arrow(way) : cap(`Key${WASD[way]}`, WASD[way]));
-
-/** The game for one: the orange fish, and smaller ones to eat. */
-function hunt(): HTMLCanvasElement {
-  const W = 59, H = 24, at = new Uint32Array(W * H), small = aboveOf(species.find(s => s.id === 'reef-0')!, 9);
-  const put = (x0: number, y0: number) => (x: number, y: number, c: number) => { const i = x0 + x, j = y0 + y; if (c && i > 0 && j > 0 && i < W - 1 && j < H - 1) at[j * W + i] = c; };
-  drawAbove(orangeFish(30), 0, 1, 0, put(18, 12));
-  for (const [x, y] of [[42, 6], [51, 12], [42, 18]]) drawAbove(small, 0, x, 0, put(x, y));
-  return picture(W, H, '', (x, y) => at[y * W + x] || ((x && at[y * W + x - 1]) || (x < W - 1 && at[y * W + x + 1]) || at[(y - 1) * W + x] || at[(y + 1) * W + x] ? P.sea[8] : 0));
-}
 
 function box(className: string, ...inside: Node[]): HTMLElement {
   const el = document.createElement('div');
@@ -164,13 +147,13 @@ function press(className: string, name: string, does: () => void, ...inside: Nod
 function group(name: string, el: HTMLElement, role = 'group'): HTMLElement { el.role = role; el.ariaLabel = name; return el; }
 
 const PLACES = { '-1': 'hammerhead', 0: 'choosing', 1: 'orange fish' } as const;
-const placeOf = (p: Player) => (p.alone ? 'alone' : PLACES[p.side]);
-interface Token { readonly key: string; readonly el: HTMLElement; readonly left: HTMLElement; readonly right: HTMLElement; readonly go: HTMLElement }
+const placeOf = (p: Player) => PLACES[p.side];
+interface Token { readonly key: string; readonly el: HTMLElement; readonly left: HTMLElement; readonly right: HTMLElement; readonly go: HTMLElement; readonly link: HTMLElement }
 
 /**
  * The screen before a match for two: whoever presses a button is in, and swims their controls over to the hunter on
- * the left or to the fish on the right. As long as nobody else is in, they can go down and play alone. Nothing on it
- * is written but P1 and P2. The sea and the animals behind it are drawn elsewhere, from `stands`.
+ * the left or to the fish on the right. With a side picked, up calls in a bot.
+ * The sea and the animals behind it are drawn elsewhere, from `stands`.
  */
 export class Lobby {
   /** What the players did since the last tick, for sounds. */
@@ -180,13 +163,10 @@ export class Lobby {
   private readonly el: HTMLElement;
   private readonly stages = [group('Hammerhead', box('stage'), 'img'), group('Orange fish', box('stage'), 'img')];
   private readonly docks = [group('Hammerhead', box('dock')), group('Orange fish', box('dock'))];
+  private readonly opponent = box('opponent');
   private readonly lanes = box('lanes');
   private readonly waiting = document.createElement('ul');
-  /** Down below, for whoever plays alone: the way there, or once they went, their controls. */
-  private readonly alone = group('Alone', box('alone'));
-  /** A DualSense that only rumbles: a click has the browser ask whether the page may do more with it. */
-  private readonly link = press('link', 'Connect the DualSense', () => this.seats.link(), box('quake', waves(), controller('playstation')), box('nudge', prompt('mouse')));
-  private readonly middle = group('Joining', box('middle', this.lanes, this.waiting, this.link, this.alone));
+  private readonly middle = group('Joining', box('middle', this.lanes, this.waiting));
   private readonly news = box('unseen');
   private readonly tokens = new Map<1 | 2, Token>();
   private readonly told = new Map<1 | 2, string>();
@@ -209,7 +189,6 @@ export class Lobby {
 
   get stands(): readonly Stand[] { return this.beasts; }
   get start(): { fish: SeatId; hunter: SeatId } | null { return this.joining.start; }
-  get solo(): SeatId | null { return this.joining.solo; }
   /** Who is P1 and who is P2, in the order they came. */
   get players(): readonly Player[] { return this.joining.players; }
   reseat(n: 1 | 2, seat: SeatId): void { this.joining.reseat(n, seat); }
@@ -217,6 +196,7 @@ export class Lobby {
   open(): void {
     this.joining.again();
     this.clicks = [];
+    this.events = [];
     this.escaped = false;
     this.told.clear();
     this.shown = '';
@@ -240,10 +220,15 @@ export class Lobby {
     this.lay();
     for (const { n, what } of did) if (what === 'no') this.shake(n);
     for (const b of this.beasts) {
-      const p = joining.on(b.side === 'hunter' ? -1 : 1) ?? (b.side === 'fish' ? joining.players.find(p => p.alone) : undefined);
+      const p = joining.on(b.side === 'hunter' ? -1 : 1);
       b.up = lerp(b.up, p ? 1 : 0, 1 - Math.exp(-dt * 5));
       b.off = lerp(b.off, p?.ready ? 1 : 0, 1 - Math.exp(-dt * 7));
     }
+  }
+
+  undo(): void {
+    const last = this.players.at(-1);
+    if (last) this.click(last.seat, 'back');
   }
 
   private click(seat: SeatId, what: SeatPress): void {
@@ -261,41 +246,52 @@ export class Lobby {
     who.className = 'who'; who.textContent = `P${n}`;
     const way = (to: 'left' | 'right') => press(`way ${to}`, '', () => this.click(seat.id, to), wayOn(seat, to));
     const left = way('left'), right = way('right'), go = press('go', '', () => this.click(seat.id, 'go'));
-    const el = box('token', left, box('holds', thing(seat), who), right, go);
+    // A DualSense that only rumbles shakes in their hands: a click on it has the browser ask whether the page may do more with it.
+    const link = press('link', `P${n}: connect the DualSense`, () => this.seats.link(), waves(), box('nudge', prompt('mouse')));
+    const el = box('token', left, box('holds', thing(seat), who, link), right, go);
     el.role = 'group';
     el.style.setProperty('--mine', COLOURS[n]); el.style.setProperty('--pill', pillOf(n));
-    return { key, el, left, right, go };
+    return { key, el, left, right, go, link };
   }
 
   /** Puts every player where they belong, if anything changed. Those that were elsewhere swim over. */
   private lay(): void {
-    const { players } = this, all = this.seats.all, now = JSON.stringify([players, all, this.seats.unlinked]);
+    const { players } = this, all = this.seats.all, now = JSON.stringify([players, all, players.map(p => this.seats.unlinked(p.seat))]);
     if (now === this.shown) return;
     this.shown = now;
     const before = new Map([...this.tokens.values()].map(({ el }) => [el, el.getBoundingClientRect()]));
-    for (const [n, { el }] of this.tokens) if (!players.some(p => p.n === n)) { el.remove(); this.tokens.delete(n); }
+    for (const [n, { el }] of this.tokens) if (!players.some(p => p.n === n && p.seat !== 'bot')) { el.remove(); this.tokens.delete(n); }
     for (const p of players) {
       const seat = all.find(s => s.id === p.seat);
       if (!seat) continue;
       const key = seat.id + seat.brand, old = this.tokens.get(p.n);
       if (old?.key !== key) { old?.el.remove(); this.tokens.set(p.n, this.tokenFor(p.n, seat, key)); }
-      const { el, left, right, go } = this.tokens.get(p.n)!;
+      const { el, left, right, go, link } = this.tokens.get(p.n)!;
+      link.hidden = !this.seats.unlinked(p.seat);
       el.dataset.side = String(p.side);
-      el.classList.toggle('lone', p.alone);
       el.classList.toggle('ready', p.ready);
       el.ariaLabel = `P${p.n}, ${nameOf(seat)}`;
       left.ariaLabel = `P${p.n}: ${PLACES[p.side > 0 ? 0 : '-1']}`; right.ariaLabel = `P${p.n}: ${PLACES[p.side < 0 ? 0 : 1]}`;
       go.ariaLabel = `P${p.n}: ready`; go.ariaPressed = String(p.ready);
       go.replaceChildren(p.ready ? tick() : goOn(seat));
       go.classList.toggle('nudge', !p.ready);
-      const home = p.alone ? this.alone : p.side < 0 ? this.docks[0] : p.side > 0 ? this.docks[1] : this.lanes;
+      const home = p.side < 0 ? this.docks[0] : p.side > 0 ? this.docks[1] : this.lanes;
       if (el.parentElement !== home) home.append(el);
     }
     const [one] = players, seat = players.length === 1 && all.find(s => s.id === one.seat);
-    this.alone.hidden = !seat;
-    if (seat && one.alone) this.alone.replaceChildren(hunt(), this.tokens.get(one.n)!.el);
-    else if (seat) this.alone.replaceChildren(press('', `P${one.n}: alone`, () => this.click(seat.id, 'down'), hunt(), box('nudge', wayOn(seat, 'down'))));
-    this.link.hidden = !this.seats.unlinked;
+    this.opponent.remove();
+    const bot = players.find(p => p.seat === 'bot');
+    if (bot || (seat && one.side)) {
+      const dock = this.docks[one.side === 1 ? 0 : 1];
+      if (bot) {
+        const holds = box('holds', robot());
+        holds.style.setProperty('--pill', pillOf(bot.n));
+        this.opponent.replaceChildren(holds, tick());
+      } else if (seat) {
+        this.opponent.replaceChildren(press('versus', `Play against a bot as the ${placeOf(one)}`, () => this.click(seat.id, 'up'), robot(), box('nudge', wayOn(seat, 'up'))));
+      }
+      dock.append(this.opponent);
+    }
     this.list();
     this.tell();
     if (still()) return;
@@ -310,7 +306,7 @@ export class Lobby {
 
   /** Shows what could still join. A browser tells of a controller only once a button on it is pressed, so one always waits. */
   private list(): void {
-    const { players } = this, all = this.seats.all, full = players.length === 2 || players.some(p => p.alone);
+    const { players } = this, all = this.seats.all, full = players.length === 2;
     const free = full ? [] : all.filter(s => !players.some(p => p.seat === s.id)), pad = full || free.some(s => s.kind === 'pad');
     const now = JSON.stringify([free, pad]);
     if (now !== this.listed) {
@@ -324,8 +320,7 @@ export class Lobby {
     const rows = [...this.waiting.children] as HTMLElement[];
     for (const li of rows) li.hidden = false;
     // P1 stands a little above what is measured here, so some room is kept.
-    const last = !this.alone.hidden ? this.alone : !this.link.hidden ? this.link : this.waiting;
-    const over = () => last.getBoundingClientRect().bottom > this.middle.getBoundingClientRect().bottom - 7 * unit();
+    const over = () => this.waiting.getBoundingClientRect().bottom > this.middle.getBoundingClientRect().bottom - 7 * unit();
     for (let i = rows.length - 1; i > 1 && over(); i--) rows[i].hidden = true;
   }
 
@@ -333,7 +328,7 @@ export class Lobby {
   private tell(): void {
     const news: string[] = [];
     for (const n of [1, 2] as const) {
-      const p = this.players.find(p => p.n === n), is = p ? `P${n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
+      const p = this.players.find(p => p.n === n), is = p ? `${p.seat === 'bot' ? 'Bot' : 'P' + n}, ${placeOf(p)}${p.ready ? ', ready' : ''}` : '';
       if (is !== (this.told.get(n) ?? '')) news.push(is || `P${n} left`);
       this.told.set(n, is);
     }

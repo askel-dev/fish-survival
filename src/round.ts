@@ -1,17 +1,18 @@
 import './round.css';
-import { controller, keyboard, tick as done } from './devices';
-import { BITE, TURN, type Ending } from './duel';
+import { Countdown, FINAL, LAST, type Tick } from './countdown';
+import { arrow, controller, keyboard, robot, tick as done } from './devices';
+import { TURN, type Ending } from './duel';
 import { shining } from './glow';
 import { clamp, hash, lerp, smooth, TAU } from './grid';
 import { Jaw } from './jaw';
 import { ink, lit, type Color } from './kit';
 import { lettering } from './lettering';
 import { COLOURS } from './lobby';
-import type { Hammerhead, Painter } from './painter';
 import { P } from './palette';
 import pill from './pill-on.svg?raw';
 import { mapped, picture, prompt, shaking, shakingName, speaker, type Brand } from './prompts';
-import { SHARK, hammerhead } from './shark-above';
+import { JAW, jawAt } from './shark-above';
+import { LOSES } from './sound';
 import { strength } from './touch';
 
 /*
@@ -24,11 +25,13 @@ import { strength } from './touch';
 
 export type Side = 'fish' | 'hunter';
 /** Who steers: which player, and what they hold. */
-export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
-/** `air`: its bubbles, with parts of one, out of `most`. `ripe`: how near they are to being of any use, 0 to 1. */
-export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number; ripe: number }
-/** `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `food`: the mouth of each fish that would give the hunter a bubble. */
-export interface Now { fish: Body; hunter: Body; aiming?: Holder; jaws: number; left: number; eaten: number; food: readonly { x: number; y: number }[] }
+export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad' | 'bot'; readonly brand: Brand }
+/** `air`: its bubbles, with parts of one, out of `most`. `half`: half its width, if it is rounder than its length says. `lost`: nobody steers it just now. */
+export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number; half?: number; lost?: boolean }
+/** `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
+export interface Now { fish: Body; hunter: Body; aiming?: Holder; sighted: boolean; jaws: number; left: number; eaten: number; loose?: number }
+/** Seconds between two of those a gold fish counts for, on their way to the number. */
+const TRAILS = .08;
 /** How a sign gets into the picture, a pixel at a time: in the water under whatever swims, or on top of it all. */
 export interface Sea { under(x: number, y: number, c: Color, deep: number): void; over(x: number, y: number, c: Color): void }
 /** Where a spot of the sea is on the page, and how many of the page's pixels an art pixel of the sea is. */
@@ -38,16 +41,20 @@ export interface Page { at(x: number, y: number): readonly [number, number]; rea
 const SUN = { x: 1096, y: 1269, r: 33 }, COUNT = { x: 1188, y: 1270, tall: 58 };
 /** How high the number is that ends a turn, how high one of two digits is on the moon, and half that moon. */
 const BIG = 84, SNUG = 62, MOON = 82;
+/** The last seconds, written in the water in the middle of it all, under whatever swims. */
+const FINALE = { x: 1200, y: 1140, tall: 130 };
 /** Seconds the sun takes to go down on a win: as long as the last fish takes to reach the number, and the crown to land on it. */
 export const SETS = .95;
-/** Seconds of the turn that are counted out loud. */
-const LAST = 10;
 /** The light turns only in the last third of a turn, so that dusk itself is the warning. */
 export const hourAt = (left: number): number => { const u = 1 - clamp(left / TURN); return u < .62 ? lerp(15, 17.9, u / .62) : lerp(17.9, 21.8, (u - .62) / .38); };
 /** Between two turns the night goes by, `k` of it from 0 to 1, from the hour the turn ended at. Never back: it is the next day. */
 export const nextDay = (from: number, k: number): number => (k >= 1 ? 15 : lerp(from, 39, smooth(k)));
 const MINE = { 1: ink(COLOURS[1]), 2: ink(COLOURS[2]) } as const;
 const LINE = P.sea[8], GOLD = P.gold[3];
+/** What is lost: the rim of the number and what is in it, and the fish on their way out. */
+const SORE = ink('#ffa0a4'), RED = ink('#ff3348');
+/** How near each other the two are when a button that has been tried is shown again. */
+const TELLS = 170;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 /* ------------------------------------------------------------------ numbers and small pictures */
@@ -112,14 +119,26 @@ function numeral(n: number, tall: number, face: Color = P.foam[2], low: Color = 
 const CROWN = ['#.....#.....#', '##...###...##', '###.#####.###', '#############', '#############', '#############'], FRY = ['.....###.....', '##.#######...', '############.', '.############', '############.', '##.#######...', '.....###.....'];
 /** P, 1 and 2 of Nibblet Line, for the sea. */
 const LETTER_P = ['......', '#####.', '##..##', '##..##', '##..##', '#####.', '##....', '##....', '##....'], ONE_ = ['.....', '..##.', '.###.', '####.', '..##.', '..##.', '..##.', '..##.', '#####'], TWO_ = ['......', '.####.', '##..##', '....##', '..###.', '.##...', '##....', '##...#', '######'];
+const MARKS = {
+  1: LETTER_P.map((row, i) => row + '.' + ONE_[i]),
+  2: LETTER_P.map((row, i) => row + '.' + TWO_[i]),
+  bot: ['.....###.....', '......#......', '..#########..', '.###########.', '##.........##', '##..#...#..##', '##..#...#..##', '.###########.', '..#########..'],
+};
 const JAWS = ['.#############.', '###############', '#.#.#.#.#.#.#.#', '#.#...#.#...#.#', '#.............#', '#...#.....#...#', '#.#.#.#.#.#.#.#', '###############', '.#############.'];
 const AGAIN = ['....#####..#.', '..#########.#', '.###.....####', '.##.....#####', '##...........', '##...........', '##.........##', '.##.......##.', '.###.....###.', '..#########..', '....#####....'];
 const ON = ['##.......', '####.....', '######...', '########.', '#########', '########.', '######...', '####.....', '##.......'];
 const crownAt = (x: number, y: number): Color => (y === 5 ? P.gold[2] : y === 4 && x % 3 === 0 ? P.red[3] : x % 6 < 2 ? P.gold[4] : GOLD);
 const crown = () => mapped(CROWN, '', crownAt);
 const plain = (rows: readonly string[], name: string) => mapped(rows, name, () => P.foam[2]);
-/** A bite seen from the side: teeth over and under. */
-const bite = () => mapped(JAWS, 'Bite', (_, y) => (y < 2 || y > 6 ? P.pink[2] : P.birch[4]));
+/** How far the jaws in the picture stand apart, for the orange fish to fit between them. */
+const GAPE = 5, PREY = ink('#fd7d2b');
+/** What the hunter's button is for: a bite seen from the side, teeth over and under, and the fish between them. */
+const bite = () => picture(17, 16, 'Bite the orange fish', (x, y) => {
+  const jaw = (i: number, j: number) => (j < 4 || j > 4 + GAPE) && JAWS[j < 4 ? j : j - GAPE]?.[i] === '#', fry = (i: number, j: number) => FRY[j - 3]?.[13 - i] === '#', i = x - 1, j = y - 1;
+  if (jaw(i, j)) return j < 2 || j > 6 + GAPE ? P.pink[2] : P.birch[4];
+  if (fry(i, j)) return i === 4 && j === 5 ? LINE : PREY;
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => jaw(i + a, j + b) || fry(i + a, j + b)) ? LINE : 0;
+});
 /** A row of the fish somebody ate, those from `gold` on in gold. They crowd up when there are many. */
 function row(n: number, pitch: number, face: Color, gold = n): HTMLCanvasElement {
   const on = (x: number, y: number) => FRY[y]?.[x] === '#';
@@ -142,18 +161,7 @@ const moon = () => picture(MOON * 2 + 1, MOON * 2 + 1, '', (x, y) => {
 
 const el = (className: string, ...inside: (Node | string)[]): HTMLElement => { const e = document.createElement('div'); e.className = className; e.append(...inside); return e; };
 const cap = (code: string, face: Node | string) => { const k = document.createElement('kbd'); k.dataset.key = code; k.append(face); return k; };
-/** An arrow as it stands on its key. */
-function arrow(way: 'Up' | 'Down' | 'Left' | 'Right'): HTMLElement {
-  const flat = way === 'Left' || way === 'Right';
-  const face = picture(7, 11, way, (x, y) => {
-    const a = flat ? x : y - 2, i = way === 'Left' || way === 'Up' ? a : 6 - a, j = Math.abs(flat ? y - 5 : x - 3);
-    return i < 0 || i > 6 ? 0 : j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0;
-  });
-  const k = cap(`Arrow${way}`, face);
-  k.style.lineHeight = '0';
-  return k;
-}
-const device = (h: Holder) => (h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
+const device = (h: Holder) => (h.kind === 'bot' ? robot() : h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
 const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
 const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('Backspace', '⌫'));
 const cancelKey = (h: Holder) => `${h.n}-${h.kind}-${h.brand}`;
@@ -164,10 +172,10 @@ function cancelButton(h: Holder): HTMLElement {
   return button;
 }
 const cancelMark = () => mapped(['##.....##', '###...###', '.###.###.', '..#####..', '...###...', '..#####..', '.###.###.', '###...###', '##.....##'], 'Cancel attack', () => P.pink[2]);
-const tag = (n: 1 | 2) => { const t = el('tag', `P${n}`); t.style.setProperty('--mine', COLOURS[n]); return t; };
+const tag = (n: 1 | 2, bot = false) => { const t = el('tag', bot ? 'Bot' : `P${n}`); t.style.setProperty('--mine', COLOURS[n]); return t; };
 /** What a player holds in a pill of their colour, as on the joining screen. */
 function token(h: Holder): HTMLElement {
-  const t = el('token', el('holds', device(h)), tag(h.n), el('yes', done()));
+  const t = el('token', el('holds', device(h)), tag(h.n, h.kind === 'bot'), el('yes', done()));
   t.style.setProperty('--mine', COLOURS[h.n]);
   t.style.setProperty('--pill', `url("data:image/svg+xml,${encodeURIComponent(pill.replaceAll('#ffbe70', COLOURS[h.n]))}")`);
   return t;
@@ -176,31 +184,21 @@ function token(h: Holder): HTMLElement {
 /* ------------------------------------------------------------------ in the water */
 
 const RIM = lit(P.foam[2]), FILL = lit(P.sea[2]), EDGE = lit(LINE), LOW = lit(ink('#8fa6dc'));
-/** Seconds a bubble takes from a meal to its place. */
-const FLIES = .4;
 /** One animal's dashes as bubbles in its wake (breath.ts), rimmed in its player's colour. */
 class Wake {
   private at: { x: number; y: number; full: boolean; burst: number }[] = [];
   private rested = 0;
   private shaken = 0;
-  /** Bubbles on their way here from a meal, and the air there was before each. */
-  private coming: { x: number; y: number; age: number; was: number }[] = [];
   rim: Color = RIM;
   /** Pressed with none left. */
   shake(): void { this.shaken = .35; }
-  wake(): void { this.rested = 0; this.coming = []; }
-  /** One comes over from (x, y). It fills its place only once it is there. */
-  fetch(x: number, y: number, was: number): void { if (!still.matches) this.coming.push({ x, y, age: 0, was }); }
-  private airOf(b: Body): number { return Math.min(b.air, ...this.coming.map(c => c.was)); }
+  wake(): void { this.rested = 0; }
   tick(dt: number, b: Body): void {
-    const fresh = this.at.length !== b.most, n = b.most;
+    const { most: n, air: has } = b, fresh = this.at.length !== n;
     if (fresh) this.at = Array.from({ length: n }, () => ({ x: b.x, y: b.y, full: true, burst: 0 }));
     this.shaken = Math.max(0, this.shaken - dt);
-    for (const c of this.coming) c.age += dt / FLIES;
-    this.coming = this.coming.filter(c => c.age < 1);
-    const has = this.airOf(b);
-    this.rested = has < n || b.ripe < 1 || this.shaken ? 0 : this.rested + dt;
-    const away = 13 + b.length * .52;
+    this.rested = has < n || this.shaken ? 0 : this.rested + dt;
+    const away = n === 1 ? b.length * .85 : 13 + b.length * .52;
     this.at.forEach((o, i) => {
       const a = b.heading + Math.PI + (i - (n - 1) / 2) * Math.min(.5, 13 / away), near = fresh ? 1 : 1 - Math.exp(-dt * (13 - i * 1.5)), full = has >= i + 1;
       o.x = lerp(o.x, b.x + Math.cos(a) * away, near); o.y = lerp(o.y, b.y + Math.sin(a) * away, near);
@@ -208,22 +206,30 @@ class Wake {
       o.full = full;
     });
   }
-  draw(sea: Sea, b: Body): void {
-    const shrink = clamp((1.4 - this.rested) / .3), off = this.shaken && !still.matches ? Math.sin(this.shaken * 55) * 2 : 0;
+  draw(sea: Sea, b: Body, page: Page): void {
+    const hunter = b.most === 1;
+    const shrink = hunter ? 1 : clamp((1.4 - this.rested) / .3), off = this.shaken && !still.matches ? Math.sin(this.shaken * 55) * 2 : 0;
     if (!shrink) return;
-    const has = this.airOf(b);
     this.at.forEach(({ x, y, burst }, i) => {
-      const r = 4 * shrink, air = clamp(has - i), ready = air === 1 && b.ripe === 1;
+      const r = hunter ? 6 : 4 * shrink, air = clamp(b.air - i), ready = air === 1;
+      if (hunter) {
+        // The tail can leave the view, even on the first frame. Keep the one charge in sight.
+        const [px, py] = page.at(x, y), pad = 10 * page.scale;
+        x += (clamp(px, pad, page.w - pad) - px) / page.scale;
+        y += (clamp(py, pad, page.h - pad) - py) / page.scale;
+      }
       if (burst > 0) ring(sea, x, y, r + 1 + (1 - burst / .28) * 5, 1, this.rim);
+      if (hunter && !ready) {
+        // Fill from below. Only a usable charge has a bright, solid rim and a glint.
+        for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
+          if (j * j + k * k <= r * r) sea.over(x + k + off, y + j, j >= r - air * 2 * r && j * j + k * k < (r - 1) ** 2 ? LOW : EDGE);
+        }
+        ring(sea, x + off, y, r, 6, this.shaken ? RIM : LOW);
+        return;
+      }
       if (!ready && burst <= 0) ring(sea, x + off, y, r, 6, this.shaken ? RIM : LOW);
-      if (air <= 0) return;
-      // One that can't be used yet is still swelling, like one that is filling.
-      bubble(sea, x + off, y, ready ? r : Math.max(1, Math.round(r * (air < 1 ? air : lerp(.5, .8, b.ripe)))), ready ? this.rim : LOW);
+      if (air > 0) bubble(sea, x + off, y, ready ? r : Math.max(1, Math.round(r * air)), ready ? this.rim : LOW);
     });
-    for (const { x, y, age, was } of this.coming) {
-      const to = this.at[Math.min(b.most - 1, Math.floor(was))], k = smooth(age);
-      bubble(sea, lerp(x, to.x, k), lerp(y, to.y, k) - Math.sin(k * Math.PI) * 10, 3, this.rim);
-    }
   }
 }
 function bubble(sea: Sea, x: number, y: number, r: number, rim: Color): void {
@@ -239,18 +245,9 @@ function ring(sea: Sea, x: number, y: number, r: number, long: number, c: Color)
 }
 
 /** The hunter's jaws from above, hinged either side of its nose: how wide they stand is how long there still is. */
-const LONG = 25;
-function jawAt(p: number, q: number): Color {
-  if (p < 0 || p > LONG) return 0;
-  const u = p / LONG, mid = 4.5 * Math.sin(Math.PI * Math.min(1, u * 1.05)), half = 3 * (1 - u * .55);
-  if (Math.abs(q - mid) <= half) return q > mid + half - 1.6 ? P.pink[1] : P.pink[2];
-  // Teeth stand on the inner side.
-  const inner = mid - half, tooth = p / 5, deep = 5.5 * (1 - Math.abs(tooth - Math.floor(tooth) - .5) * 2);
-  return p > 3 && q < inner && q > inner - deep ? P.birch[4] : 0;
-}
 function drawJaws(sea: Sea, b: Body, open: number, shake: number): void {
   if (open <= .02) return;
-  const c = Math.cos(b.heading), s = Math.sin(b.heading), nose = b.length * .42, wide = .1 + open * .72 + shake, cos = Math.cos(wide), sin = Math.sin(wide), R = LONG + 16;
+  const c = Math.cos(b.heading), s = Math.sin(b.heading), nose = b.length * .42, wide = .1 + open * .72 + shake, cos = Math.cos(wide), sin = Math.sin(wide), R = JAW + 16;
   const at = (x: number, y: number): Color => {
     const a = x * c + y * s, side = -x * s + y * c, w = Math.abs(side) - 3;
     return jawAt(a * cos + w * sin, w * cos - a * sin);
@@ -263,48 +260,22 @@ function drawJaws(sea: Sea, b: Body, open: number, shake: number): void {
   }
 }
 
-/**
- * A line of light round the hammerhead after dark, as living things that swim stir up: its back is as dark as the water,
- * and without it only its bubbles would show. `night` is 0 to 1; it comes on in specks. For cast.ts, right after `drawHammerhead`.
- */
-export function hammerheadRim(v: Painter, { x, y, h, beat, bend, deep }: Hammerhead, night: number): void {
-  const { long, reach, squash } = SHARK, by = clamp((night - .25) / .5);
-  if (!by || !v.sees(x, y, reach + 2)) return;
-  const cos = Math.cos(h), sin = Math.sin(h), side = reach * 2 + 3, on = new Uint8Array(side * side), X = Math.round(x), Y = Math.round(y);
-  for (let j = -reach; j <= reach; j++) for (let i = -reach; i <= reach; i++) {
-    // As the painters place each pixel of it.
-    const py = j / squash, a = i * cos + py * sin, u = a / long, w = clamp((.55 - u) / 1.9);
-    if (a <= long + 1 && a >= -long - 12 && hammerhead(a, -i * sin + py * cos - Math.sin(beat + u * 2.5) * w * w * 9 + bend * (u - .3) ** 2 * 7, 1)) on[(j + reach + 1) * side + i + reach + 1] = 1;
-  }
-  for (let k = side; k < side * (side - 1); k++) if (!on[k] && (on[k - 1] || on[k + 1] || on[k - side] || on[k + side])) {
-    const i = k % side - reach - 1, j = Math.floor(k / side) - reach - 1;
-    if (hash(i, j) < by) v.under(X + i, Y + j, shining(STIRRED, 1), deep);
-  }
-}
-const STIRRED = ink('#7fd4e6');
-
 /** A sign shines by itself once it is dark. */
 const sign = (c: Color) => shining(c, 1);
 const DAY = [P.gold[5], P.gold[4], ink('#ffc95c')] as const, DUSK = [ink('#ffb066'), ink('#ff8a50'), ink('#f56a4c')] as const;
 const mix = (a: Color, b: Color, t: number): Color => [0, 8, 16].reduce((out, s) => out | Math.round(lerp(a >> s & 255, b >> s & 255, t)) << s, 255 << 24) >>> 0;
 
-/** The teeth marks in a bitten sun: how wide each is and how deep. And when what is left of it falls to the water, in seconds after the bite: once the jaws are out of its way and it has been seen to hang. */
-const NICK = { wide: 11, deep: 8 }, DROPS = .95, FALLS = .3;
-/** Where the jaws went through the sun, in pixels under its middle, and how far what is left has still to fall. */
-interface Cut { at: number; up: number }
 /** Time: the sun on the water, set by dusk. Where it has been stays as a dotted line, so what is left of it can be told. The line is whole in the last seconds. */
-function drawSun(sea: Sea, left: number, t: number, beat: number, cut: Cut | null): void {
+function drawSun(sea: Sea, left: number, t: number, beat: number): void {
   const { x, y, r } = SUN, gone = 1 - clamp(left / TURN), foot = y + r, low = smooth((gone - .55) / .35), last = left < LAST && left > 0, big = r + (beat > 0 ? Math.round(beat * 2) : 0);
   for (let k = 0; k < 240; k++) if (last || k % 12 < 6) for (const o of [0, 1]) sea.under(x + Math.round(Math.cos(k / 240 * TAU) * (r - o)), y + Math.round(Math.sin(k / 240 * TAU) * (r - o)), sign(last ? DUSK[1] : P.sea[1]), 6);
   for (let j = -big; j <= big; j++) {
-    const at = y + j + gone * r * 2 - (cut?.up ?? 0), half = Math.sqrt(big * big - j * j), py = Math.round(at);
+    const at = y + j + gone * r * 2, half = Math.sqrt(big * big - j * j), py = Math.round(at);
     if (at > foot) break;
     // Broken by the waves in its lower half, as a low sun is.
     const down = (py - y) / r, gap = down > -.1 && (py + Math.floor(t * 2.5)) % 6 === 0, sway = Math.round(Math.sin(py * .8 + t * 2.4) * (1 + down));
     for (let i = -Math.round(half); i <= half; i++) {
       if (gap && Math.abs(i) > half * .25) continue;
-      // The marks sink with it.
-      if (cut && j > cut.at - NICK.deep * (1 - Math.abs((i + sway + 99) / NICK.wide % 1 - .5) * 2)) continue;
       const tone = clamp(Math.floor((j / big + 1) * 1.5), 0, 2);
       sea.under(x + i + sway, py, sign(mix(DAY[tone], DUSK[tone], low)), 6);
     }
@@ -337,7 +308,8 @@ const SHUT = .34, OPEN = .86;
 
 /* ------------------------------------------------------------------ all of it */
 
-interface Seat { holder: Holder; side: Side; token: HTMLElement; ring: HTMLElement; x: number; y: number; from: { x: number; y: number } | null; met: boolean }
+/** `met`: they have moved. `tried`: they have used their button this turn. */
+interface Seat { holder: Holder; side: Side; token: HTMLElement; ring: HTMLElement; x: number; y: number; from: { x: number; y: number } | null; met: boolean; tried: boolean }
 /** What a click on the page asks for. */
 export type Pick = 'again' | 'back' | 'on' | 'sound' | 'feel';
 type Rolling = { x: number; y: number; born: number; c: Color; fast: number; reach: number; thick: number };
@@ -352,16 +324,20 @@ export class RoundUi {
   /** How full the number is, 0 to 1, going to where it should be. */
   private level = 1; private bump = 0; private shown = true;
   private mark: number | null = null; private markOf: 1 | 2 = 1;
-  /** Where the last bite went through the sun, and when. */
-  private cut: { at: number; t: number } | null = null;
-  private beatAt = -9; private second = 99; private count = 0;
+  private beatAt = -9; private count = 0;
+  private readonly clock = new Countdown();
+  /** How much of the last beat is still to be seen, and how dark the edge is drawn. */
+  private pulse = 0; private dim = 0;
   private rings: Rolling[] = [];
-  private streaks: { x: number; y: number; born: number }[] = [];
+  private streaks: { x: number; y: number; born: number; gold?: boolean }[] = [];
+  /** Those a bite has shaken out, on their way from the number back to where they are in the sea. */
+  private lost: { x: number; y: number; born: number; gold?: boolean }[] = [];
+  /** Seconds the number still is red and shakes, after a bite has taken some of it. */
+  private hurts = 0; private robbed: { x: number; y: number } | null = null;
   private jawsWere = 0; private snap = 0;
-  /** How big the bubbles on the hunter's food are, 0 to 1: they swell as it gets room for one. */
-  private lure = 0;
   private now!: Now;
   private readonly root = el('round');
+  private readonly edge = el('edge'); private readonly hurt = el('hurt');
   private readonly field = el('field'); private readonly veil = el('dark'); private readonly news = el('news');
   private readonly jawCanvas = cover('jaw'); private readonly jaw = new Jaw(this.jawCanvas);
   /** The jaws between two screens, over everything, and what is to be done behind them. */
@@ -375,13 +351,16 @@ export class RoundUi {
   private readonly pop = el('pop');
   private readonly cancel = el('cancel');
   private readonly learnedCancel = new Set<string>();
-  private aimingFor = 0;
+  /** Whose button has done just what its picture shows, as which animal. They aren't shown it again. */
+  private readonly learned = new Set<string>();
   /** Pressed on the page: again, back or on. */
   onpick: (what: Pick) => void = () => {};
+  /** Another second of the last ones has gone, or half of one. */
+  onbeat: (beat: Tick) => void = () => {};
 
   constructor(parent: HTMLElement) {
     this.field.append(this.pop, this.cancel);
-    this.root.append(this.field, this.veil, this.jawCanvas, this.news, this.speak, this.gulpCanvas);
+    this.root.append(this.edge, this.hurt, this.field, this.veil, this.jawCanvas, this.news, this.speak, this.gulpCanvas);
     // A clicked button would keep the focus, and the players' own keys would press it.
     this.root.addEventListener('mousedown', e => e.preventDefault());
     parent.append(this.root);
@@ -443,15 +422,17 @@ export class RoundUi {
 
   /** Everything off the page. */
   clear(): void {
-    this.cancel.hidden = true; this.aimingFor = 0;
+    this.cancel.hidden = true;
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
-    this.seats = []; this.later = []; this.rings = []; this.streaks = [];
+    this.seats = []; this.later = []; this.rings = []; this.streaks = []; this.lost = [];
     this.phase = 'none'; this.size = null;
     this.root.classList.remove('stopped', 'calm');
     this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = true;
     this.news.className = 'news'; this.news.replaceChildren();
     for (const c of this.root.querySelectorAll('.jaw.half, .flying')) c.remove();
-    this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.second = 99; this.jawsWere = this.snap = 0; this.cut = null;
+    this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.clock.reset(); this.pulse = this.jawsWere = this.snap = this.hurts = 0;
+    for (const a of this.hurt.getAnimations()) a.cancel();
+    this.darken(0);
   }
   private after(s: number, what: () => void): void { this.later.push({ at: this.t + s, do: what }); }
 
@@ -460,12 +441,13 @@ export class RoundUi {
    * from the other animal first. `mark` is the count to beat, and whose it was.
    */
   meet(fish: Holder, hunter: Holder, swapped = false, mark: { n: number; of: 1 | 2 } | null = null): void {
-    this.phase = 'meet'; this.met = this.t; this.cut = null;
+    this.phase = 'meet'; this.met = this.t;
     this.mark = mark?.n ?? null; this.markOf = mark?.of ?? 1;
     if (!mark) this.level = 1;
     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
     this.seats = ([['fish', fish], ['hunter', hunter]] as const).map(([side, holder]) => {
-      const s: Seat = { holder, side, token: token(holder), ring: this.ringOf(holder, side), x: 0, y: 0, from: null, met: false };
+      const s: Seat = { holder, side, token: token(holder), ring: this.ringOf(holder, side), x: 0, y: 0, from: null, met: false, tried: false };
+      if (holder.kind === 'bot') { s.met = true; s.token.classList.add('ready'); }
       if (swapped) s.from = { x: NaN, y: NaN };
       this.field.append(s.token, s.ring);
       this.wakes[side].rim = lit(MINE[holder.n]);
@@ -473,27 +455,35 @@ export class RoundUi {
     });
   }
   private ringOf(h: Holder, side: Side): HTMLElement {
-    const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [arrow('Up'), arrow('Left'), arrow('Down'), arrow('Right')];
+    if (h.kind === 'bot') return el('ring gone');
+    const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [arrow('up'), arrow('left'), arrow('down'), arrow('right')];
     const go = el('go', goOf(h), side === 'fish' ? el('bubble') : bite());
     const keys = el(`ring ${h.kind === 'pad' ? 'stick' : 'caps'} ${side}`, ...ways, go);
     keys.role = 'img'; keys.ariaLabel = `Player ${h.n} steers the ${side === 'fish' ? 'orange fish' : 'hammerhead'}`;
     return keys;
   }
-  /** That player has moved: they have found themselves, so their keys go. */
+  /** That player has moved: they have found themselves, so the keys for that go. The one that is shown to do something stays until it has. */
   answered(side: Side): void {
     const s = this.seats.find(s => s.side === side);
     if (!s || s.met) return;
     s.met = true;
-    s.ring.classList.add('gone'); s.token.classList.add('ready');
+    s.ring.classList.add('moved'); s.token.classList.add('ready');
     const b = this.now[side];
     this.ripple(b.x, b.y, lit(MINE[s.holder.n]), 70, b.length + 26, 2);
   }
+  /** That player's button has done something. `worked`: just what its picture shows. */
+  used(side: Side, worked: boolean): void {
+    const s = this.seats.find(s => s.side === side)!;
+    s.tried = true;
+    if (worked) this.learned.add(`${side} ${cancelKey(s.holder)}`);
+  }
+  private knows(s: Seat): boolean { return this.learned.has(`${s.side} ${cancelKey(s.holder)}`); }
   get allMet(): boolean { return this.seats.every(s => s.met); }
   /** Both have. The sun begins to set. */
   go(): void {
     this.phase = 'play';
     this.root.classList.add('calm');
-    for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('gone'); this.wakes[s.side].wake(); }
+    for (const s of this.seats) { s.token.classList.add('dive'); s.ring.classList.add('moved'); this.wakes[s.side].wake(); }
     this.ripple(SUN.x, SUN.y, sign(P.gold[4]), 260, 520, 2);
   }
 
@@ -506,30 +496,64 @@ export class RoundUi {
     this.cancel.hidden = true;
   }
 
-  eat(x: number, y: number, count: number): void {
-    this.streaks.push({ x, y, born: this.t });
-    this.pop.textContent = String(count);
+  /** `n` at once, as a gold fish counts for, swim to the number one behind the other, gold. */
+  eat(x: number, y: number, count: number, n = 1): void {
+    for (let i = 0; i < n; i++) this.streaks.push({ x, y, born: this.t + i * TRAILS, gold: n > 1 });
+    if (n > 1) this.ripple(x, y, lit(P.gold[4]), 130, 60, 2);
+    this.say(count);
+  }
+  /** The gold fish swims in here: a ring at the edge of the sea says where to look. */
+  gold(x: number, y: number): void {
+    this.ripple(x, y, lit(P.gold[4]), 120, 90, 3);
+    this.ripple(x, y, lit(P.gold[2]), 80, 60, 2);
+  }
+  /** The jaws have hit, and `lost` came out: the edges flash red, and the more it was the further the blow goes out. */
+  bitten(x: number, y: number, lost = 0): void {
+    const hard = clamp(lost / 5);
+    this.ripple(x, y, lit(RED), 200 + 120 * hard, 90 + 170 * hard, 2 + Math.round(2 * hard));
+    if (lost) this.ripple(x, y, lit(P.foam[2]), 170, 120, 2);
+    for (const a of this.hurt.getAnimations()) a.cancel();
+    this.hurt.animate({ opacity: [lerp(.35, 1, hard) * (still.matches ? .5 : 1), 0] }, { duration: lerp(350, 900, hard), easing: 'ease-out' });
+  }
+  /** These are out of its belly again: they leave the number for where they are now, and it falls to `count`. */
+  spilt(out: readonly { x: number; y: number }[], count: number): void {
+    // Whatever was still on its way to the number is in the sea again too.
+    this.streaks = [];
+    // One by one, each with its note (`bitten` in sound.ts).
+    out.forEach((o, i) => this.lost.push({ ...o, born: this.t + .1 + i * LOSES }));
+    this.count = count + out.length; this.hurts = .9 + out.length * LOSES;
+    this.robbed = { x: this.now.fish.x, y: this.now.fish.y - 34 };
+    this.say(-out.length);
+    this.ripple(COUNT.x, COUNT.y, sign(RED), 200, 160, 3);
+  }
+  /** What the fish at (x, y) ate has gone down: a ring from it, and one from the number that has them for good. */
+  settled(x: number, y: number): void {
+    this.ripple(x, y, lit(P.foam[2]), 60, 34, 2);
+    this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 110, 90, 1);
+  }
+  /** A count over the fish, for a moment, or how many it has lost: that is red, big, and shakes first. */
+  private say(count: number): void {
+    const loss = count < 0;
+    // A bite of its own right after doesn't wipe that away.
+    if (!loss && this.hurts > .4) return;
+    if (!loss) this.robbed = null;
+    this.pop.textContent = loss ? `\u2212${-count}` : String(count);
+    this.pop.classList.toggle('loss', loss);
     this.pop.hidden = false;
     for (const a of this.pop.getAnimations()) a.cancel();
-    this.pop.animate({ translate: ['0 0', `0 ${still.matches ? 0 : -12 * this.page.u}px`] }, { duration: 1000, easing: 'steps(12)', fill: 'forwards' });
-    this.pop.animate({ opacity: [1, 1, 0], offset: [0, .75, 1] }, { duration: 1000, fill: 'forwards' });
+    const duration = loss ? 1500 : 1000;
+    this.pop.animate({ translate: ['0 0', `0 ${still.matches ? 0 : -12 * this.page.u}px`] }, { duration, easing: 'steps(12)', fill: 'forwards' });
+    this.pop.animate({ opacity: [1, 1, 0], offset: [0, .75, 1] }, { duration, fill: 'forwards' });
+    if (loss && !still.matches) this.pop.animate({ scale: [2, .9, 1], rotate: ['-8deg', '6deg', '0deg'] }, { duration: 260, easing: 'ease-out' });
   }
-  /** The hunter has eaten at (x, y): its jaws snap, and the bubble is its own. Called before the next `tick`, so `now` is from before the meal. */
-  meal(x: number, y: number): void { this.snap = .3; this.wakes.hunter.fetch(x, y, this.now.hunter.air); }
   tired(side: Side): void { this.wakes[side].shake(); }
 
   private ripple(x: number, y: number, c: Color, fast: number, reach: number, thick = 1): void { if (!still.matches) this.rings.push({ x, y, born: this.t, c, fast, reach, thick }); }
 
-  /** Behind the shut jaws: they have bitten the sun down to `left`. As they part, what is left of it drops to the water. */
-  bitten(left: number): void {
-    // The count off the last fish would jump to where the next one opens.
-    this.pop.hidden = true;
-    this.cut = { at: SUN.r - (1 - left / TURN) * SUN.r * 2, t: this.t };
-    this.after(DROPS + FALLS, () => this.ripple(SUN.x, SUN.y + SUN.r, sign(DUSK[1]), 200, 200, 2));
-  }
   /** The turn is over: the jaws shut on the page, or the moon comes up, and either holds the count. A win is seen in the sea first. */
   end(how: Ending, of: 1 | 2, count: number): void {
     this.phase = 'over';
+    for (const s of this.seats) s.ring.classList.add('gone');
     if (how === 'won') this.after(SETS, () => this.tell(how, of, count)); else this.tell(how, of, count);
   }
   private tell(how: Ending, of: 1 | 2, count: number): void {
@@ -544,7 +568,7 @@ export class RoundUi {
     const tall = night && count > 9 ? SNUG : BIG, n = won ? numeral(count, tall, P.gold[4], P.gold[2]) : night ? numeral(count, tall, P.sea[7], P.sea[6], P.birch[4]) : numeral(count, tall);
     // Whose it is stands clear of it, however wide it is.
     this.news.style.setProperty('--half', String(Math.max(38, n.width / 2)));
-    this.news.replaceChildren(tag(of), won ? el('sum', n, el('crown', crown())) : n);
+    this.news.replaceChildren(tag(of, this.isBot(of)), won ? el('sum', n, el('crown', crown())) : n);
     if (!night) { this.jawCanvas.hidden = false; this.jaw.bite(); return; }
     this.news.prepend(el('moon', moon()));
     if (still.matches) return;
@@ -590,13 +614,14 @@ export class RoundUi {
     // Lines of ten under each other, so that a big catch can be compared at a glance too.
     const per = Math.max(10, Math.ceil(most / 5)), pitch = Math.min(17, Math.floor(123 / (clamp(most, 2, per) - 1))), step = Math.min(.16, 1.8 / Math.max(1, most));
     const rows = ([1, 2] as const).map(n => {
-      const c = counts[n], gold = won === n ? least : c, lines = Array.from({ length: Math.ceil(c / per) }, (_, i) => el('fry', row(Math.min(per, c - i * per), pitch, MINE[n], gold - i * per))), number = el('sum', numeral(0, 30)), line = el('line', tag(n), el('catch', ...lines), number);
+      const c = counts[n], gold = won === n ? least : c, lines = Array.from({ length: Math.ceil(c / per) }, (_, i) => el('fry', row(Math.min(per, c - i * per), pitch, MINE[n], gold - i * per))), number = el('sum', numeral(0, 30)), line = el('line', tag(n, holders.some(h => h.n === n && h.kind === 'bot')), el('catch', ...lines), number);
       for (let k = 0; k <= c; k++) this.after(.15 + k * step, () => { if (k) lines[Math.floor((k - 1) / per)].style.width = `calc(${(k - 1) % per * pitch + 15} * var(--u))`; number.replaceChildren(numeral(k, 30, won === n && k > least ? P.gold[4] : undefined, won === n && k > least ? P.gold[2] : undefined)); });
       if (won === n) this.after(.35 + most * step, () => { number.append(el('crown', crown())); line.classList.add('won'); });
       else if (won) this.after(.35 + most * step, () => line.classList.add('lost'));
       return line;
     });
-    const last = el('picks', this.pick('again', plain(AGAIN, ''), holders.map(goOf)), this.pick('back', prompt('back'), holders.map(backOf)));
+    const people = holders.filter(h => h.kind !== 'bot');
+    const last = el('picks', this.pick('again', plain(AGAIN, ''), people.map(goOf)), this.pick('back', prompt('back'), people.map(backOf)));
     this.news.className = `news result ${won ? '' : 'draw'}`;
     this.grow(228, 150);
     this.news.replaceChildren(rows[0], ...(won ? [] : [el('same', mapped(['############', '############', '............', '............', '############', '############'], 'A draw', () => P.foam[2]))]), rows[1], last);
@@ -621,7 +646,7 @@ export class RoundUi {
 
   /** Paused: a ring lies round each animal again. With `lost`, a player's controller is gone, and any of `free` could take its place. */
   pause(holders: Readonly<Record<Side, Holder>>, lost?: Holder, free: readonly Holder[] = []): void {
-    this.cancel.hidden = true; this.aimingFor = 0;
+    this.cancel.hidden = true;
     this.root.classList.add('stopped'); this.root.classList.remove('calm');
     this.veil.hidden = this.news.hidden = false;
     this.veil.className = 'dark';
@@ -637,10 +662,11 @@ export class RoundUi {
     }
     const bars = lettering('ll');
     bars.role = 'img'; bars.ariaLabel = 'Paused'; bars.ariaHidden = 'false';
-    const on = new Map((['fish', 'hunter'] as const).map(s => (holders[s].kind === 'pad' ? ['pad', prompt('start', holders[s].brand)] : ['keys', cap('KeyP', 'P')]) as [string, HTMLElement]));
+    const people = [holders.fish, holders.hunter].filter(h => h.kind !== 'bot');
+    const on = new Map(people.map(h => (h.kind === 'pad' ? ['pad', prompt('start', h.brand)] : ['keys', cap('KeyP', 'P')]) as [string, HTMLElement]));
     this.touch.replaceChildren(el('shakes'), ...pads.map(b => prompt('north', b)));
     this.felt();
-    this.news.replaceChildren(bars, el('picks', this.pick('on', plain(ON, ''), [...on.values()]), ...(pads.length ? [this.touch] : []), this.pick('back', prompt('back'), [holders.hunter, holders.fish].sort((a, b) => a.n - b.n).map(backOf))));
+    this.news.replaceChildren(bars, el('picks', this.pick('on', plain(ON, ''), [...on.values()]), ...(pads.length ? [this.touch] : []), this.pick('back', prompt('back'), people.sort((a, b) => a.n - b.n).map(backOf))));
   }
 
   /** On again, from where it was. */
@@ -650,6 +676,9 @@ export class RoundUi {
     this.size = null;
     this.root.classList.toggle('calm', this.phase === 'play');
   }
+
+  /** Nothing takes the lead from it any more, or there is none to take. */
+  private get ahead(): boolean { return this.mark === null || this.count - (this.now.loose ?? 0) > this.mark; }
 
   tick(dt: number, now: Now): void {
     this.now = now; this.t += dt;
@@ -662,36 +691,55 @@ export class RoundUi {
     for (const s of this.streaks.filter(s => t - s.born > .55)) {
       this.streaks.splice(this.streaks.indexOf(s), 1);
       this.count++; this.bump = 1;
-      if (this.mark !== null && this.count === this.mark + 1) { this.beatAt = t; this.ripple(COUNT.x, COUNT.y, sign(P.gold[4]), 240, 460, 3); this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 180, 300, 2); }
     }
-    if (!this.streaks.length) this.count = now.eaten;
+    this.lost = this.lost.filter(s => t - s.born < .55);
+    // What a bite took goes from it one at a time.
+    if (!this.streaks.length) this.count = now.eaten + this.lost.filter(s => s.born > t).length;
+    this.hurts = Math.max(0, this.hurts - dt);
+    // Full to the brim is not won yet: what is loose can still be shaken out.
+    if (this.mark !== null && this.ahead && this.beatAt < 0) { this.beatAt = t; this.ripple(COUNT.x, COUNT.y, sign(P.gold[4]), 240, 460, 3); this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 180, 300, 2); }
     this.bump = Math.max(0, this.bump - dt * 4);
     const full = this.mark === null || this.count > this.mark ? 1 : this.mark ? this.count / this.mark : 1;
     this.level += clamp(full - this.level, -dt * 1.6, dt * 1.6);
     // The last seconds go out over the whole sea, so nobody has to look away from their animal.
-    const second = Math.ceil(now.left);
-    if (this.phase === 'play' && second < this.second && second < LAST && now.left > 0) this.ripple(SUN.x, SUN.y, sign(second <= 5 ? P.red[4] : P.gold[4]), 330, 480, second <= 5 ? 3 : 1);
-    this.second = second;
+    const beat = this.clock.tick(now.left), counts = this.phase === 'play' && now.left > 0 && now.left <= LAST;
+    this.pulse = Math.max(0, this.pulse - dt * 2.6);
+    if (beat && counts) {
+      const { n, whole } = beat;
+      this.pulse = whole ? 1 : .6;
+      if (whole) this.ripple(SUN.x, SUN.y, sign(n <= FINAL ? P.red[4] : P.gold[4]), 330, 480, n <= FINAL ? 3 : 1);
+      // The big numbers take a moment to draw, so each is made ready before it is needed.
+      if (n > FINAL) glyph(n - FINAL, FINALE.tall);
+      this.onbeat(beat);
+    }
+    this.edge.classList.toggle('final', now.left <= FINAL);
+    this.darken(counts ? lerp(.3, 1, 1 - now.left / LAST) * (still.matches ? .7 : .45 + .55 * this.pulse) : 0);
     this.snap = this.jawsWere > .5 && now.jaws < .5 ? .3 : Math.max(0, this.snap - dt);
     this.jawsWere = now.jaws;
-    this.lure = now.food.length ? clamp(this.lure + (still.matches ? 1 : dt * 5)) : 0;
     this.place(dt);
+  }
+
+  /** Show both choices on the first aim. Stack them beside a vertical lane or lay them across a horizontal one. */
+  private aimKeys(s: Seat, holder: Holder, x: number, y: number): void {
+    const { u, w, h, scale } = this.page, { hunter } = this.now;
+    const cancel = !this.learnedCancel.has(cancelKey(holder)), attack = !this.knows(s);
+    if (cancel && this.cancel.hidden) this.cancel.replaceChildren(cancelButton(holder), cancelMark());
+    this.cancel.hidden = !cancel;
+    const vertical = Math.abs(Math.sin(hunter.heading)) > .72, gap = hunter.length * .5 * scale;
+    const a = attack ? 36 * u : 0, c = cancel ? 23 * u : 0;
+    const wide = vertical ? Math.max(a, c) : a + c, tall = (vertical && attack && cancel ? 28 : 14) * u;
+    const cx = vertical ? x + (x < gap + 2 * wide ? 1 : -1) * (gap + wide) : clamp(x, wide, w - wide);
+    const cy = vertical ? clamp(y, tall, h - tall) : y + (y < gap + 2 * tall ? 1 : -1) * (gap + tall);
+    const move = (dx: number, dy: number) => `translate(${Math.round(cx + dx)}px, ${Math.round(cy + dy)}px)`;
+    if (cancel) this.cancel.style.transform = vertical ? move(0, attack ? -14 * u : 0) : move(-a, 0);
+    if (attack) s.ring.style.transform = vertical ? move(0, cancel ? 14 * u : 0) : move(c, 0);
   }
 
   private place(dt: number): void {
     const { page: { at, u, w, h, scale }, now, t } = this, since = t - this.met;
-    // Skip taps. Show the hunter's own button until they have cancelled once.
-    const holder = now.aiming;
-    this.aimingFor = holder && this.phase === 'play' && !this.learnedCancel.has(cancelKey(holder)) ? this.aimingFor + dt : 0;
-    if (holder && this.aimingFor >= .25) {
-      if (this.cancel.hidden) {
-        this.cancel.replaceChildren(cancelButton(holder), cancelMark());
-        this.cancel.hidden = false;
-      }
-      const [x, y] = at(now.hunter.x, now.hunter.y), gap = now.hunter.length * .5 * scale + 12 * u;
-      const below = y < gap + 10 * u || (y + gap + 10 * u < h && Math.sin(now.hunter.heading) < -.5);
-      this.cancel.style.transform = `translate(${Math.round(clamp(x, 20 * u, w - 20 * u))}px, ${Math.round(y + (below ? gap : -gap))}px)`;
-    } else this.cancel.hidden = true;
+    if (!now.aiming || this.phase !== 'play') this.cancel.hidden = true;
+    // While one is hit or out of its wits, both keys make way for the sight of it.
+    const busy = this.hurts > 0 || !!now.fish.lost || !!now.hunter.lost;
     for (const s of this.seats) {
       const b = now[s.side], o = now[s.side === 'fish' ? 'hunter' : 'fish'];
       let x = b.x, y = b.y;
@@ -703,9 +751,21 @@ export class RoundUi {
         if (k >= 1) { s.from = null; this.ripple(b.x, b.y, lit(MINE[s.holder.n]), 80, b.length + 26, 2); }
       }
       s.ring.classList.toggle('away', !!s.from);
+      if (this.phase === 'play' && s.holder.kind !== 'bot') {
+        // Only a button that would do something is shown, and one they have tried only when it is of use. The hunter sees theirs held, and when to let go.
+        const held = s.side === 'hunter' && !!now.aiming, near = Math.hypot(o.x - b.x, o.y - b.y) < TELLS;
+        s.ring.classList.toggle('gone', busy || this.knows(s) || !(held || (b.air >= 1 && (near || !s.tried))));
+        s.ring.classList.toggle('held', held);
+        s.ring.classList.toggle('now', held && now.sighted);
+        if (held && now.aiming) {
+          s.ring.classList.remove('beside', 'left');
+          this.aimKeys(s, now.aiming, ...at(x, y));
+          continue;
+        }
+      }
       const [px, py] = at(x, y), [bx, by] = at(b.x, b.y), snap = (v: number) => Math.round(v / u) * u;
       // The keys lie round the animal. With an edge of the page too near for that they lie together beside it, as they do on the keyboard.
-      const out = b.length * .5 * scale + 10.5 * u, off = b.length * .25 * scale + 9 * u, pad = s.holder.kind === 'pad', key = (pad ? 38 : 19) * u, tall = pad ? 0 : off + 19 * u;
+      const out = b.length * .5 * scale + 10.5 * u, off = (b.half ?? b.length * .25) * scale + 9 * u, pad = s.holder.kind === 'pad', key = (pad ? 38 : 19) * u, tall = pad ? 0 : off + 19 * u;
       const beside = bx < out + key || bx > w - out - key || by < tall || by > h - tall, left = bx > w / 2;
       s.ring.classList.toggle('beside', beside); s.ring.classList.toggle('left', beside && left);
       s.ring.style.setProperty('--out', `${snap(out)}px`); s.ring.style.setProperty('--off', `${snap(off)}px`);
@@ -715,8 +775,15 @@ export class RoundUi {
       s.token.style.setProperty('--dive', `${snap(px - tx)}px ${snap(py - ty)}px`);
       s.ring.style.transform = beside ? `translate(${snap(bx + (left ? -out : out))}px, ${snap(clamp(by, 30 * u, h - 30 * u))}px)` : `translate(${snap(bx)}px, ${snap(by)}px)`;
     }
-    const [x, y] = at(now.fish.x, now.fish.y - 24);
+    // What it has lost is said where it lost it.
+    const spot = this.robbed && this.hurts ? this.robbed : { x: now.fish.x, y: now.fish.y - 18.5 - (now.fish.half ?? 5.5) }, [x, y] = at(spot.x, spot.y);
     this.pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+
+  /** The edge of the page, `by` of it from 0 to 1: the middle, where they swim, stays clear. */
+  private darken(by: number): void {
+    const dim = Math.round(by * 24) / 24;
+    if (dim !== this.dim) { this.dim = dim; this.edge.style.opacity = String(dim); }
   }
 
   /** In the water, before anything that swims. */
@@ -725,9 +792,18 @@ export class RoundUi {
     for (const r of this.rings) this.wave(sea, r);
     const stopped = this.root.classList.contains('stopped');
     if (this.phase === 'meet' || stopped) for (const s of this.seats) if (stopped || (!s.met && !s.from)) this.circle(sea, now[s.side], MINE[s.holder.n]);
-    const { cut } = this, fallen = !cut || still.matches ? 1 : clamp((t - cut.t - DROPS) / FALLS) ** 2;
-    drawSun(sea, now.left, t, beat, cut && { at: cut.at, up: (1 - fallen) * BITE / TURN * SUN.r * 2 });
+    if (this.phase === 'play' && now.left > 0 && now.left <= FINAL) this.finale(sea);
+    drawSun(sea, now.left, t, beat);
     if (this.shown) this.number(sea);
+  }
+  /** The second that is left, faint and huge. It breaks up as it goes by. */
+  private finale(sea: Sea): void {
+    const n = Math.ceil(this.now.left), gone = clamp((n - this.now.left - .45) / .55), { w, h, px } = glyph(n, FINALE.tall), x0 = FINALE.x - (w >> 1), y0 = FINALE.y - (h >> 1), rim = sign(P.red[4]), fill = sign(P.red[3]);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const p = px[j * w + i];
+      if (p < Ink.Rim || (p === Ink.In && (i + j & 1 || j & 1)) || hash(i >> 2, j >> 2) < gone) continue;
+      sea.under(x0 + i, y0 + j, p === Ink.Rim ? rim : fill, 6);
+    }
   }
   /** Dashes of a player's colour turning round the animal that is theirs. */
   private circle(sea: Sea, b: Body, c: Color): void {
@@ -746,23 +822,27 @@ export class RoundUi {
       sea.under(r.x + Math.cos(a) * (age - w), r.y + Math.sin(a) * (age - w) * .86, r.c, 5);
     }
   }
+  private isBot(n: 1 | 2): boolean { return this.seats.some(s => s.holder.n === n && s.holder.kind === 'bot'); }
+
   /** The count. While there is one to beat, that is the number, hollow, and it fills. */
   private number(sea: Sea): void {
-    const { t, mark, count, bump } = this, ahead = mark === null || count > mark, first = mark === null;
-    const { w, h, px } = glyph(ahead ? count : mark, COUNT.tall), x0 = COUNT.x - (w >> 1), y0 = COUNT.y - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
+    const { t, mark, count, bump, ahead, hurts } = this, first = mark === null, sore = hurts > 0, sway = sore && !still.matches ? Math.round(Math.sin(t * 60) * Math.min(1, hurts) * 4) : 0;
+    const { w, h, px } = glyph(mark === null || ahead ? count : mark, COUNT.tall), x0 = COUNT.x - (w >> 1) + sway, y0 = COUNT.y - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
     const rim = MINE[this.markOf];
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const p = px[j * w + i];
       if (!p) continue;
       const surf = top + Math.sin(i * .22 + t * 3) * 1.6, wet = ahead || j >= surf;
-      const c = p === Ink.Line ? LINE : wet ? (!ahead && j < surf + 2 ? P.foam[2] : gold ? (p === Ink.Rim ? P.gold[4] : GOLD) : p === Ink.Rim ? P.foam[2] : ahead ? P.foam[2] : P.foam[1]) : p === Ink.Rim ? rim : P.sea[7];
+      const c = p === Ink.Line ? LINE : sore && (wet || p === Ink.Rim) ? (p === Ink.Rim ? SORE : RED) : wet ? (!ahead && j < surf + 2 ? P.foam[2] : gold ? (p === Ink.Rim ? P.gold[4] : GOLD) : p === Ink.Rim ? P.foam[2] : ahead ? P.foam[2] : P.foam[1]) : p === Ink.Rim ? rim : P.sea[7];
       sea.under(x0 + i, y0 + j, p === Ink.Line || (!wet && p === Ink.In) ? c : sign(c), 6);
     }
-    if (!ahead) for (let j = -1; j <= 18; j++) for (let i = -1; i <= 26; i++) {
-      const on = (a: number, b: number) => (a < 0 || b < 0 ? false : (a < 14 ? LETTER_P : this.markOf === 1 ? ONE_ : TWO_)[b >> 1]?.[a < 14 ? a >> 1 : a - 14 >> 1] === '#');
-      // Whose it was.
-      if (on(i, j)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, sign(rim), 6);
-      else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, LINE, 6);
+    if (!ahead) {
+      const mark = MARKS[this.isBot(this.markOf) ? 'bot' : this.markOf];
+      const on = (a: number, b: number) => mark[b >> 1]?.[a >> 1] === '#';
+      for (let j = -1; j <= 18; j++) for (let i = -1; i <= 26; i++) {
+        if (on(i, j)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, sign(rim), 6);
+        else if (on(i - 1, j) || on(i + 1, j) || on(i, j - 1) || on(i, j + 1)) sea.under(COUNT.x - 13 + i, y0 - 19 + j, LINE, 6);
+      }
     }
     if (!gold) return;
     // Ahead: it wears the crown, dropped on it as it passes.
@@ -775,18 +855,18 @@ export class RoundUi {
   /** On top of it all. */
   over(sea: Sea): void {
     const { now, t } = this;
-    for (const s of this.streaks) {
-      const k = (t - s.born) / .55, e = k * k * (2 - k), x = lerp(s.x, COUNT.x, e), y = lerp(s.y, COUNT.y, e) - Math.sin(e * Math.PI) * 26, face = COUNT.x < s.x ? -1 : 1;
+    for (const s of [...this.streaks, ...this.lost]) {
+      // Not out of the number yet.
+      if (s.born > t) continue;
+      const out = this.lost.includes(s), k = clamp((t - s.born) / .55), u = out ? 1 - k : k, e = u * u * (2 - u), x = lerp(s.x, COUNT.x, e), y = lerp(s.y, COUNT.y, e) - Math.sin(e * Math.PI) * 26, face = COUNT.x < s.x !== out ? -1 : 1;
       for (let j = -1; j <= 7; j++) for (let i = -1; i <= 13; i++) {
         const on = (a: number, b: number) => FRY[b]?.[a] === '#';
-        if (on(i, j)) sea.over(x + (i - 6) * face, y + j - 3, lit(i === 9 && j === 2 ? LINE : P.foam[2]));
+        if (on(i, j)) sea.over(x + (i - 6) * face, y + j - 3, lit(i === 9 && j === 2 ? LINE : out ? RED : s.gold ? P.gold[4] : P.foam[2]));
         else if (on(i + 1, j) || on(i - 1, j) || on(i, j + 1) || on(i, j - 1)) sea.over(x + (i - 6) * face, y + j - 3, EDGE);
       }
     }
-    if (this.phase !== 'play') return;
-    // The hunter's own bubbles, on whatever would give it one.
-    if (this.lure) for (const { x, y } of now.food) bubble(sea, x, y, Math.round(3 * this.lure), this.wakes.hunter.rim);
-    this.wakes.fish.draw(sea, now.fish); this.wakes.hunter.draw(sea, now.hunter);
+    if (this.phase !== 'play' && this.phase !== 'meet') return;
+    if (this.phase === 'play') { this.wakes.fish.draw(sea, now.fish, this.page); this.wakes.hunter.draw(sea, now.hunter, this.page); }
     drawJaws(sea, now.hunter, now.jaws, now.jaws > .9 && !still.matches ? Math.sin(t * 60) * .04 : 0);
     if (this.snap > 0) { const b = now.hunter, d = b.length * .5 + 10; ring(sea, b.x + Math.cos(b.heading) * d, b.y + Math.sin(b.heading) * d, 4 + (.3 - this.snap) * 30, 5, RIM); }
   }

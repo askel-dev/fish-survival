@@ -1,16 +1,27 @@
 import assert from 'node:assert/strict';
 
 export async function testLobby(load) {
-  const { Joining } = await load('lobby');
+  const { COLOURS, Joining } = await load('lobby');
+  const { LIGHTS } = await load('dualsense');
+  const { orangeFish } = await load('cast');
   const { Seats } = await load('seats');
   const seat = id => ({ id, kind: id.startsWith('pad') ? 'pad' : id, brand: 'xbox' });
   const all = ['left', 'right', 'pad0', 'pad1'].map(seat);
   let j;
   /** Who is where, as `left:-1*` for a ready hunter on the left half. */
-  const now = () => j.players.map(p => `${p.n}${p.seat}:${p.alone ? 'alone' : p.side}${p.ready ? '*' : ''}`).join(' ');
+  const now = () => j.players.map(p => `${p.n}${p.seat}:${p.side}${p.ready ? '*' : ''}`).join(' ');
   /** One frame with these pressed, written `seat what`. */
   const frame = (presses = [], seats = all) => j.read({ all: seats, pressed: (id, what) => presses.includes(`${id} ${what}`) }).map(d => `${d.n} ${d.what}`);
   const after = (...presses) => { j = new Joining(); for (const p of presses) frame([p].flat()); return now(); };
+
+  // Each of them is the orange fish once, so neither player's colour may look like it, nor like the other's. On a controller too.
+  const hue = ([r, g, b]) => (Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180 / Math.PI + 360) % 360, apart = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+  const fish = hue([0, 8, 16].map(shift => [...orangeFish(22).tones].reduce((sum, c) => sum + (c >>> 24 ? c >>> shift & 255 : 0), 0)));
+  assert.ok(fish > 10 && fish < 45, `the orange fish is ${fish.toFixed(0)} degrees`);
+  for (const [what, mine] of Object.entries({ screen: n => [1, 3, 5].map(i => parseInt(COLOURS[n].slice(i, i + 2), 16)), controller: n => LIGHTS[n] })) {
+    for (const n of [1, 2]) assert.ok(apart(hue(mine(n)), fish) > 30, `player ${n} is ${apart(hue(mine(n)), fish).toFixed(0)} degrees from the orange fish on the ${what}`);
+    assert.ok(apart(hue(mine(1)), hue(mine(2))) > 90, `the players look alike on the ${what}`);
+  }
 
   // Coming in.
   assert.equal(after(), '');
@@ -47,19 +58,20 @@ export async function testLobby(load) {
   assert.equal(after('left go', 'left left', 'left go', 'left go'), '1left:-1', 'go did not take ready back');
   assert.equal(after('left go', ['left left', 'left go']), '1left:-1*');
 
-  // Alone: down there, and ready. Company calls it off, until then.
-  assert.equal(after('left go', 'left down'), '1left:alone'); assert.equal(j.solo, null, 'went off before they were ready');
-  assert.deepEqual(frame(['left go']), ['1 ready']); assert.equal(j.solo, 'left'); assert.equal(j.start, null);
-  assert.deepEqual(frame(['left back', 'right go']), [], 'a press after going off alone called it off'); assert.equal(j.solo, 'left');
-  j.again(); frame(); assert.equal(j.solo, null, 'off alone again right after coming back'); assert.equal(now(), '1left:alone');
-  assert.equal(after('left go', 'left down', 'left up'), '1left:0');
-  assert.equal(after('left go', 'left down', 'left left'), '1left:-1');
-  assert.equal(after('left go', 'left right', 'left down', 'left right'), '1left:1');
-  assert.equal(after('left go', 'left down', 'left back'), '1left:0');
-  assert.equal(after('left go', 'left down', 'left back', 'left back'), '');
-  assert.equal(after('left go', ['left left', 'left down']), '1left:-1', 'a stick pushed askew went down');
-  assert.equal(after('left go', 'left down', 'right go'), '1left:0 2right:0', 'still alone with company');
-  assert.equal(after('left go', 'right go', 'left down'), '1left:0 2right:0', 'alone with somebody there');
+  assert.equal(after('left go', 'left down', 'left go'), '1left:0', 'down started another game');
+  assert.equal(after('left go', 'left right', 'left down'), '1left:1', 'down lost the chosen side');
+
+  // Up after choosing an animal fills only the vacant side, including while waiting ready.
+  assert.equal(after('left go', 'left right', 'left up'), '1left:1* 2bot:-1*');
+  assert.deepEqual(j.start, { fish: 'left', hunter: 'bot' });
+  assert.deepEqual(frame(['right go']), []); assert.ok(j.start, 'bot vanished for lack of a controller');
+  j.again(); frame(); assert.equal(now(), '1left:1', 'bot kept a place in the lobby');
+  frame(['right go', 'right left']); frame(['left up']); assert.equal(now(), '1left:1 2right:0');
+  assert.equal(after('right go', 'right left', 'right go', 'right up'), '1right:-1* 2bot:1*');
+  assert.deepEqual(j.start, { fish: 'bot', hunter: 'right' });
+  after('left go', 'pad1 go', 'left back', 'pad1 right', 'pad1 up');
+  assert.equal(now(), '2pad1:1* 1bot:-1*');
+  frame([], all.filter(s => s.id !== 'pad1')); assert.equal(now(), '', 'bot left behind without a player');
 
   // Off they go: only with both there, both ready.
   after('left go', 'left left', 'left go'); assert.equal(j.start, null, 'started alone');
@@ -90,16 +102,15 @@ export async function testLobby(load) {
   // Whatever they press, no two share a side or a number, and nobody is ready in the middle.
   let seed = 7;
   const pick = list => list[(seed = Math.imul(seed, 1103515245) + 12345 >>> 0) % 65536 % list.length];
-  let starts = 0, solos = 0;
+  let starts = 0;
   j = new Joining();
   for (let i = 0; i < 20000; i++) {
     frame([1, 2].map(() => `${pick(all).id} ${pick(['left', 'right', 'down', 'go', 'go', 'back'])}`), pick([all, all, all, all, all, all, without]));
     const [a, b] = j.players;
-    assert.ok(j.players.length <= 2 && j.players.every(p => (p.side || p.alone || !p.ready) && !(p.alone && (p.side || b))) && (!b || (a.n !== b.n && a.seat !== b.seat && (!a.side || a.side !== b.side))), now());
+    assert.ok(j.players.length <= 2 && j.players.every(p => (p.side || !p.ready)) && (!b || (a.n !== b.n && a.seat !== b.seat && (!a.side || a.side !== b.side))), now());
     if (j.start) { starts++; j.again(); }
-    if (j.solo) { solos++; j.again(); }
   }
-  assert.ok(starts > 50 && solos > 50, `only ${starts} starts and ${solos} alone`);
+  assert.ok(starts > 50, `only ${starts} starts`);
 
   // With the real controls: two on one keyboard, and a controller taking over from one of them.
   const page = new EventTarget(), seats = new Seats(page);
@@ -131,5 +142,5 @@ export async function testLobby(load) {
   } finally {
     if (real) Object.defineProperty(navigator, 'getGamepads', real); else delete navigator.getGamepads;
   }
-  console.log('Passed joining, sides, playing alone, getting ready and lost controllers.');
+  console.log('Passed joining, sides, getting ready and lost controllers.');
 }

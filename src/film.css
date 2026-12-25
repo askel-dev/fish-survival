@@ -1,0 +1,14 @@
+/* The opening film (film.ts): over the sea, under the jaws. */
+.film { position: fixed; inset: 0; display: grid; place-items: center; background: #05060f; overflow: hidden; }
+.film > canvas { width: 100%; height: auto; image-rendering: auto; }
+/* Whose animal it is that has just come into the picture. */
+.film .who { position: absolute; bottom: calc(50% - var(--tall) * .4); color: var(--mine); font-size: calc(34 * var(--u)); line-height: calc(34 * var(--u)); opacity: 0; --from: -1; }
+.film .who.shark { left: 7%; }
+.film .who.fish { right: 7%; --from: 1; }
+.film .who.on { opacity: 1; animation: film-slam .22s cubic-bezier(.1, .9, .2, 1); }
+@keyframes film-slam { from { opacity: 0; translate: calc(var(--from) * 60vw) 0; scale: 2.4; } }
+/* The key that is held, filling up until it lets the film go. */
+.film .skip { position: absolute; right: calc(9 * var(--u)); bottom: calc(9 * var(--u)); display: flex; align-items: center; gap: calc(5 * var(--u)); opacity: 0; transition: opacity .5s .8s; }
+.film .skip.on { opacity: 1; transition: none; }
+.film .skip .bar { width: calc(34 * var(--u)); height: calc(5 * var(--u)); box-sizing: border-box; border: var(--u) solid var(--deep); background: linear-gradient(var(--foam) 0 0) 0 0 / calc(100% * var(--held, 0)) 100% no-repeat #142a4c99; }
+@media (prefers-reduced-motion: reduce) { .film .who.on { animation: none; } }

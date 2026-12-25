@@ -35,6 +35,27 @@ async function draws(hour, w, h) {
 return { colours: new Set(whole).size, solid: whole.every(c => c >>> 24 === 255), near, dull: seen[0].filter(Boolean).length, shining: seen[1].filter(Boolean).length, error: gl.getError() };
 }
 
+/** Runs in the page. Draws both players' animals in water that is stirred up, and again with foam laid over all of it, or thrown up over it. */
+async function clears(hour) {
+  const load = name => import('/src/' + name + '.ts');
+  const [{ Screen }, { ink, lit }, { envAt }, { drawOrange, drawHammerhead, orangeFish }, { Gaze }] = await Promise.all(['screen', 'kit', 'light', 'cast', 'gaze'].map(load));
+  const w = 220, h = 140, canvas = document.createElement('canvas'), view = new Screen(canvas).fit(w, h, 1, 1), gl = canvas.getContext('webgl2'), art = orangeFish(22), gaze = new Gaze(), foam = lit(ink('#ff00ff')), X = 1090, Y = 1120;
+  const picture = (beasts, over, high, deep = 9, glows = [{ x: X + 70, y: Y + 70, r: 60, k: 1 }]) => {
+    view.paint({
+      x: X, y: Y, t: 3, env: envAt(hour), glows,
+      under(v) { if (!beasts) return; const s = { x: X + 70, y: Y + 70, h: 0, beat: 1, bend: 0, deep, charge: .35 }; drawHammerhead(v, s); gaze.draw(v, s); drawOrange(v, { x: X + 160, y: Y + 70, heading: 0, deep: 5, phase: 0, bend: 0, effort: 0 }, art, deep > 40 ? deep : 5); },
+      surface(v) { if (over) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) v.foam(X + x, Y + y, foam, high); }, over() {},
+    });
+    const px = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px); return new Uint32Array(px.buffer);
+  };
+  // What foam leaves as it is, but for land and the like, where there is none anyway: that has to be them, nearly all of what they change.
+  const sea = picture(false), foamy = picture(false, true), kept = (a, b) => [...a.keys()].filter(k => a[k] === b[k] && sea[k] !== foamy[k]), beasts = picture(true), shown = kept(beasts, picture(true, true)), calm = picture(true, false, false, 9, []);
+  return {
+    shown: shown.length, changed: beasts.filter((c, k) => c !== sea[k]).length, stirred: shown.filter(k => calm[k] !== beasts[k]).length,
+    high: kept(beasts, picture(true, true, true)).length, low: kept(picture(true, false, false, 90), picture(true, true, false, 90)).length, error: gl.getError(),
+  };
+}
+
 const NO_CARD = `const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...how) { return kind === 'webgl2' ? null : get.call(this, kind, ...how); };`;
 const NO_SHADERS = `WebGL2RenderingContext.prototype.getProgramParameter = () => false;`;
 
@@ -47,6 +68,48 @@ export async function testPicture() {
     await vite.listen();
     const home = `http://127.0.0.1:${vite.httpServer.address().port}/`;
     browser = await openBrowser();
+    // Both choices appear on the first frame of aiming. Cancelling teaches just that player and device.
+    const hints = await browser.page(home + 'blank');
+    const keys = await hints.run(async () => {
+      await import('/src/hud.css');
+      const { RoundUi } = await import('/src/round.ts');
+      document.documentElement.style.setProperty('--u', '2px');
+      await document.fonts.load('20px "Nibblet Line"');
+      const ui = new RoundUi(document.body), seen = [];
+      ui.fit({ at: (x, y) => [x * 2, y * 2], scale: 2, u: 2, w: 960, h: 540 });
+      const fish = { x: 300, y: 120, heading: 0, length: 22, air: 4, most: 4 };
+      const hunter = { x: 45, y: 225, heading: 0, length: 58, air: 1, most: 1 };
+      const now = { fish, hunter, sighted: true, jaws: 0, left: 60, eaten: 0 };
+      for (const [kind, brand] of [['left', 'xbox'], ['right', 'xbox'], ['pad', 'xbox'], ['pad', 'playstation'], ['pad', 'nintendo']]) {
+        const aiming = { n: 1, kind, brand };
+        ui.clear(); ui.tick(0, now); ui.meet({ n: 2, kind: 'right', brand }, aiming); ui.go();
+        const cancel = document.querySelector('.cancel'), go = document.querySelector('.hunter .go');
+        for (const heading of [0, -Math.PI / 2]) {
+          hunter.heading = heading;
+          ui.tick(1 / 60, { ...now, aiming });
+          const a = cancel.getBoundingClientRect(), b = go.getBoundingClientRect();
+          if (!a.width || a.left < 0 || a.bottom > 540 || !(a.right <= b.left || a.bottom <= b.top)) throw Error('aim prompts overlap or clip: ' + JSON.stringify({ kind, brand, heading, a, b }));
+        }
+        seen.push(cancel.querySelector('kbd')?.dataset.key ?? cancel.textContent);
+        ui.cancelled(); ui.tick(1 / 60, now); ui.tick(1 / 60, { ...now, aiming });
+        if (!cancel.hidden) throw Error('showed a learned cancel key');
+      }
+      // Only a human needs to move to start a turn, and only their controls should be shown.
+      const human = { n: 1, kind: 'left', brand: 'xbox' }, bot = { n: 2, kind: 'bot' };
+      for (const first of [true, false]) {
+        ui.clear(); ui.tick(0, now); ui.meet(first ? human : bot, first ? bot : human);
+        if (ui.allMet) throw Error('started before the human moved');
+        ui.answered(first ? 'fish' : 'hunter');
+        if (!ui.allMet) throw Error('waiting for the bot to move');
+        ui.go(); ui.tick(1 / 60, { ...now, aiming: first ? bot : undefined });
+        if (document.querySelector('.cancel:not([hidden]), .ring [data-key="Enter"]')) throw Error('asked for bot controls');
+      }
+      ui.result({ 1: 5, 2: 8 }, [human, bot]);
+      if (document.querySelector('.result [data-key="Enter"], .result [data-key="Backspace"]')) throw Error('asked the bot for a rematch');
+      return seen;
+    });
+    assert.deepEqual(keys, ['KeyQ', 'Backspace', 'LT', 'L2', 'ZL']);
+    await hints.close();
     await Promise.all([
       ...[[13, 440, 248], [22, 200, 320]].map(async ([hour, w, h]) => {
         const page = await browser.page(home + 'blank');
@@ -57,7 +120,17 @@ export async function testPicture() {
         assert.ok(near > 40, `no player at ${hour}`);
         if (hour === 22) assert.ok(shining >= 10 && dull <= 2, `at night ${shining} of 12 warnings shine, and ${dull} of 12 that shouldn't`);
       }),
-      ...['index.html', 'one.html'].flatMap(name => [['', false], [NO_CARD, true], [NO_SHADERS, true]].map(async ([first, unfit]) => {
+      ...[13, 22].map(async hour => {
+        const page = await browser.page(home + 'blank'), { shown, changed, stirred, high, low, error } = await page.run(clears, hour);
+        assert.deepEqual(page.errors, []);
+        assert.equal(error, 0);
+        // After dark they light up what is round them, so more than them changes.
+        assert.ok(shown > 1000 && (hour === 22 || shown > changed * .85), `at ${hour} foam lies over the players’ animals: ${shown} pixels show of ${changed}`);
+        assert.equal(stirred, 0, `at ${hour} stirred water shines over them`);
+        assert.equal(high, 0, `at ${hour} what is thrown up goes under them`);
+        assert.equal(low, 0, `at ${hour} foam gives way to what is deep down`);
+      }),
+      ...['index.html', 'one.html', 'bench.html'].flatMap(name => [['', false], [NO_CARD, true], [NO_SHADERS, true]].map(async ([first, unfit]) => {
         const page = await browser.page(home + name, first);
         const { shown, alone, words } = await page.run(async () => {
           await new Promise(r => setTimeout(r, 1500));
@@ -193,6 +266,31 @@ export async function testPicture() {
     assert.equal(reduced.still, true, 'win celebration canvas moved under reduced motion');
     assert.deepEqual(page.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
     await page.close();
+
+    // 4. Benchmark page completes automatically, shows average FPS, and restarts on Again.
+    const bench = await browser.page(home + 'bench.html');
+    const ran = await bench.run(async () => {
+      const progress = document.querySelector('#progress');
+      const result = document.querySelector('#result');
+      const fpsEl = document.querySelector('#fps');
+      const again = document.querySelector('#again');
+      const news = document.querySelector('#news');
+      for (let i = 0; i < 400 && result.hidden; i++) await new Promise(r => setTimeout(r, 50));
+      const shown = !result.hidden, progressHidden = progress.hidden;
+      const text = fpsEl.textContent.trim(), focused = document.activeElement === again, status = news.textContent.trim();
+      again.click();
+      await new Promise(r => setTimeout(r, 50));
+      return { shown, progressHidden, text, focused, status, restarted: result.hidden && !progress.hidden };
+    });
+    assert.equal(ran.shown, true, 'benchmark did not finish');
+    assert.equal(ran.progressHidden, true, 'progress bar still shown after benchmark');
+    assert.match(ran.text, /^\d+(\.\d)?$/, `unexpected FPS readout: ${ran.text}`);
+    assert.ok(Number(ran.text) > 0, `FPS readout not positive: ${ran.text}`);
+    assert.equal(ran.focused, true, 'Again button not focused after benchmark');
+    assert.ok(ran.status.includes(ran.text), `status announcement missing FPS: ${ran.status}`);
+    assert.equal(ran.restarted, true, 'Again did not restart benchmark');
+    assert.deepEqual(bench.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
+    await bench.close();
   } finally {
     await browser?.close();
     await vite.close();

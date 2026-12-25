@@ -1,0 +1,725 @@
+diff -ruN a/src/duel.ts b/src/duel.ts
+--- a/src/duel.ts	2026-12-23 23:23:35
++++ b/src/duel.ts	2026-12-23 23:23:35
+@@ -1,7 +1,7 @@
+ import { bites } from './hunt';
+ import { covers, laneOf, placeIn, pull, type Lane } from './lane';
+ import type { Steering } from './player';
+-import { Shoals } from './shoal';
++import { Shoals, type Fish } from './shoal';
+ import { KINDS, Swimmer, type Bounds } from './swimmer';
+ 
+ /** The still view of the home reef a turn is played in, unless the page asks for one of its own size about the same middle. */
+@@ -12,9 +12,8 @@
+ const GULP = .08;
+ /** Seconds a patch of water stays empty after its last fish is eaten, before a new school swims in. */
+ const BARREN = 4;
+-/** Seconds of sun a bite takes, and the least it may leave: with less than that the turn is over. */
+-export const BITE = 20;
+-const SPARE = 3;
++/** Seconds the hunter chews after a bite, as slow as after a miss. */
++const CHEWS = 1.2;
+ /** How near the hunter has to be to come to the fish's depth. */
+ const NEAR = 140;
+ /** Steps the sea runs before a turn, so the schools are there when it opens. */
+@@ -34,13 +33,18 @@
+   | { kind: 'warn' | 'lunge' | 'miss'; x: number; y: number }
+   /** Outside a turn the hunter's button only has its jaws snap. */
+   | { kind: 'snap'; x: number; y: number }
+-  /** The jaws shut on the fish with sun to spare: that is what they take. */
++  /** The jaws shut on the fish. */
+   | { kind: 'bitten'; x: number; y: number }
++  /** Everything loose in its belly is out again, off to all sides, and counts no more. */
++  | { kind: 'spilt'; x: number; y: number; out: readonly { x: number; y: number }[] }
++  /** It has not eaten for a while, and the `n` in its belly have gone down: nothing takes those from it now. */
++  | { kind: 'settled'; x: number; y: number; n: number }
+   /** How a turn ends. `won`: the second fish has beaten the first one's count. */
+-  | { kind: 'caught'; x: number; y: number } | { kind: 'dusk' } | { kind: 'won' };
++  | { kind: 'caught' } | { kind: 'dusk' } | { kind: 'won' };
++/** Nothing ends a turn by `caught` since a bite only empties the fish. It is left for what still draws that (round.ts, two.ts). */
+ export type Ending = 'caught' | 'dusk' | 'won';
+ 
+-/** One turn: the fish eats what it can until dusk, until it has won, or until the hunter's jaws have eaten all the sun. */
++/** One turn: the fish eats what it can until dusk, or until it has won. What it ate is safe once it has gone down. Until then a bite shakes out all of it. */
+ export class Duel {
+   fish!: Swimmer;
+   hunter!: Swimmer;
+@@ -53,7 +57,8 @@
+   private elapsed = 0;
+   private ended: '' | Ending = '';
+   private lastBite = -1;
+-  private gulped = false;
++  /** What is in the fish's belly, the first it ate first. */
++  private pile: Fish[] = [];
+   /** The sea's own clock, which starts before the turn does. */
+   private t = 0;
+ 
+@@ -79,8 +84,8 @@
+   /** Seconds left before dusk. */
+   get left(): number { return Math.max(0, TURN - this.elapsed); }
+   get over(): '' | Ending { return this.ended; }
+-  /** The fish is between the jaws, and the turn waits for `resume`. */
+-  get bitten(): boolean { return this.gulped; }
++  /** How many of them a bite would take. */
++  get loose(): number { return this.pile.length; }
+   /** The fish is where the lunge would go, let go of now or just before. */
+   get sighted(): boolean { return !!this.lane && covers(this.lane, this.fish); }
+ 
+@@ -91,11 +96,12 @@
+ 
+   tick(dt: number, fish: Steering, hunter: Steering): void {
+     this.happened = [];
+-    if (this.ended || this.gulped) return;
++    if (this.ended) return;
+     this.elapsed += dt;
+     const { fish: f, hunter: h } = this, could = { fish: f.ready, hunter: h.ready };
+     this.move(dt, fish, hunter);
+     this.pass(dt);
++    if (this.fish.settled && this.pile.length) this.happened.push({ kind: 'settled', x: this.fish.x, y: this.fish.y, n: this.pile.splice(0).length });
+     this.eat();
+     for (const who of ['fish', 'hunter'] as const) {
+       const { x, y, ready, knock: { k, side, scrapes } } = this[who];
+@@ -103,29 +109,37 @@
+       if (scrapes) this.happened.push({ kind: 'scrape', who, x, y, side });
+       if (ready && !could[who]) this.happened.push({ kind: 'air', who, x, y });
+     }
+-    // Nothing takes a win away, not even a bite in the same moment.
+-    if (this.count > this.mark) this.end('won');
++    // Only what has gone down wins, so a bite can still turn it round. Nothing takes that away, not even a bite in the same moment.
++    if (this.count - this.loose > this.mark) this.end('won');
+     else if (h.bursting && bites(h.x, h.y, h.heading, h.length, f.x, f.y, f.heading, f.length)) this.bite();
+     else if (this.elapsed > TURN - 1e-6) { this.elapsed = TURN; this.end('dusk'); }
+   }
+ 
++  /** The turn goes on. */
+   private bite(): void {
+-    if (this.left < BITE + SPARE) { this.end('caught'); return; }
+-    this.gulped = true;
+     this.happened.push({ kind: 'bitten', x: this.fish.x, y: this.fish.y });
++    this.spill();
++    this.hunter.chew(CHEWS);
+   }
+-  /** After a bite: later in the day, with both back in their places. The count stands and the sea is as it was. `drift` before the next `tick`, or a button still down is a press. */
+-  resume(): void {
+-    if (!this.gulped) return;
+-    this.gulped = false;
+-    this.elapsed += BITE;
+-    this.place();
++  /** All that is loose gets out of the fish's belly again, and no longer counts. */
++  private spill(): void {
++    const { fish: f, shoals } = this, loose = this.pile.splice(0), n = loose.length;
++    if (!n) return;
++    const out = loose.map((meal, i) => {
++      // All round, and back the way it came if there are few.
++      const way = f.heading + Math.PI + (i - (n - 1) / 2) * Math.min(.9, 5 / n), x = f.x + Math.cos(way) * 10, y = f.y + Math.sin(way) * 10, at = f.fits(x, y) ? { x, y } : { x: f.x, y: f.y };
++      shoals.release(meal, at.x, at.y, way);
++      return at;
++    });
++    this.count -= n;
++    f.emptied();
++    this.happened.push({ kind: 'spilt', x: f.x, y: f.y, out });
+   }
+ 
+   /** Time outside the turn: the sea goes on, and each animal nudges the way its player steers. Nothing counts. */
+   drift(dt: number, fish: Steering, hunter: Steering): void {
+     this.happened = [];
+-    if (this.ended !== 'caught' && !this.gulped) this.fish.drift(dt, fish);
++    this.fish.drift(dt, fish);
+     if (this.hunter.drift(dt, hunter)) this.happened.push({ kind: 'snap', x: this.hunter.x, y: this.hunter.y });
+     this.lane = null;
+     this.pass(dt);
+@@ -133,7 +147,7 @@
+ 
+   private end(how: Ending): void {
+     this.ended = how;
+-    this.happened.push(how === 'caught' ? { kind: how, x: this.fish.x, y: this.fish.y } : { kind: how });
++    this.happened.push({ kind: how });
+   }
+ 
+   private move(dt: number, fish: Steering, hunter: Steering): void {
+@@ -175,6 +189,7 @@
+     const meal = this.shoals.bite(this.fish);
+     if (!meal) return;
+     this.count++;
++    this.pile.push(meal);
+     this.fish.fill();
+     this.lastBite = this.elapsed;
+     this.happened.push({ kind: 'eat', x: meal.x, y: meal.y, size: meal.above.len });
+diff -ruN a/src/round.ts b/src/round.ts
+--- a/src/round.ts	2026-12-23 23:23:35
++++ b/src/round.ts	2026-12-23 23:23:35
+@@ -1,6 +1,6 @@
+ import './round.css';
+ import { controller, keyboard, tick as done } from './devices';
+-import { BITE, TURN, type Ending } from './duel';
++import { TURN, type Ending } from './duel';
+ import { shining } from './glow';
+ import { clamp, hash, lerp, smooth, TAU } from './grid';
+ import { Jaw } from './jaw';
+@@ -27,8 +27,8 @@
+ export interface Holder { readonly n: 1 | 2; readonly kind: 'left' | 'right' | 'pad'; readonly brand: Brand }
+ /** `air`: its bubbles, with parts of one, out of `most`. */
+ export interface Body { x: number; y: number; heading: number; length: number; air: number; most: number }
+-/** `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. */
+-export interface Now { fish: Body; hunter: Body; aiming?: Holder; sighted: boolean; jaws: number; left: number; eaten: number }
++/** `sighted`: the fish is where the lunge would go. `jaws`: how far they are open, 0 to 1. `left`: seconds of `TURN`. `loose`: how many of those eaten a bite would still take. */
++export interface Now { fish: Body; hunter: Body; aiming?: Holder; sighted: boolean; jaws: number; left: number; eaten: number; loose?: number }
+ /** How a sign gets into the picture, a pixel at a time: in the water under whatever swims, or on top of it all. */
+ export interface Sea { under(x: number, y: number, c: Color, deep: number): void; over(x: number, y: number, c: Color): void }
+ /** Where a spot of the sea is on the page, and how many of the page's pixels an art pixel of the sea is. */
+@@ -280,23 +280,17 @@
+ const DAY = [P.gold[5], P.gold[4], ink('#ffc95c')] as const, DUSK = [ink('#ffb066'), ink('#ff8a50'), ink('#f56a4c')] as const;
+ const mix = (a: Color, b: Color, t: number): Color => [0, 8, 16].reduce((out, s) => out | Math.round(lerp(a >> s & 255, b >> s & 255, t)) << s, 255 << 24) >>> 0;
+ 
+-/** The teeth marks in a bitten sun: how wide each is and how deep. And when what is left of it falls to the water, in seconds after the bite: once the jaws are out of its way and it has been seen to hang. */
+-const NICK = { wide: 11, deep: 8 }, DROPS = .95, FALLS = .3;
+-/** Where the jaws went through the sun, in pixels under its middle, and how far what is left has still to fall. */
+-interface Cut { at: number; up: number }
+ /** Time: the sun on the water, set by dusk. Where it has been stays as a dotted line, so what is left of it can be told. The line is whole in the last seconds. */
+-function drawSun(sea: Sea, left: number, t: number, beat: number, cut: Cut | null): void {
++function drawSun(sea: Sea, left: number, t: number, beat: number): void {
+   const { x, y, r } = SUN, gone = 1 - clamp(left / TURN), foot = y + r, low = smooth((gone - .55) / .35), last = left < LAST && left > 0, big = r + (beat > 0 ? Math.round(beat * 2) : 0);
+   for (let k = 0; k < 240; k++) if (last || k % 12 < 6) for (const o of [0, 1]) sea.under(x + Math.round(Math.cos(k / 240 * TAU) * (r - o)), y + Math.round(Math.sin(k / 240 * TAU) * (r - o)), sign(last ? DUSK[1] : P.sea[1]), 6);
+   for (let j = -big; j <= big; j++) {
+-    const at = y + j + gone * r * 2 - (cut?.up ?? 0), half = Math.sqrt(big * big - j * j), py = Math.round(at);
++    const at = y + j + gone * r * 2, half = Math.sqrt(big * big - j * j), py = Math.round(at);
+     if (at > foot) break;
+     // Broken by the waves in its lower half, as a low sun is.
+     const down = (py - y) / r, gap = down > -.1 && (py + Math.floor(t * 2.5)) % 6 === 0, sway = Math.round(Math.sin(py * .8 + t * 2.4) * (1 + down));
+     for (let i = -Math.round(half); i <= half; i++) {
+       if (gap && Math.abs(i) > half * .25) continue;
+-      // The marks sink with it.
+-      if (cut && j > cut.at - NICK.deep * (1 - Math.abs((i + sway + 99) / NICK.wide % 1 - .5) * 2)) continue;
+       const tone = clamp(Math.floor((j / big + 1) * 1.5), 0, 2);
+       sea.under(x + i + sway, py, sign(mix(DAY[tone], DUSK[tone], low)), 6);
+     }
+@@ -345,11 +339,11 @@
+   /** How full the number is, 0 to 1, going to where it should be. */
+   private level = 1; private bump = 0; private shown = true;
+   private mark: number | null = null; private markOf: 1 | 2 = 1;
+-  /** Where the last bite went through the sun, and when. */
+-  private cut: { at: number; t: number } | null = null;
+   private beatAt = -9; private second = 99; private count = 0;
+   private rings: Rolling[] = [];
+   private streaks: { x: number; y: number; born: number }[] = [];
++  /** Those a bite has shaken out, on their way from the number back to where they are in the sea. */
++  private lost: { x: number; y: number; born: number }[] = [];
+   private jawsWere = 0; private snap = 0;
+   private now!: Now;
+   private readonly root = el('round');
+@@ -438,13 +432,13 @@
+   clear(): void {
+     this.cancel.hidden = true; this.aimingFor = 0;
+     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
+-    this.seats = []; this.later = []; this.rings = []; this.streaks = [];
++    this.seats = []; this.later = []; this.rings = []; this.streaks = []; this.lost = [];
+     this.phase = 'none'; this.size = null;
+     this.root.classList.remove('stopped', 'calm');
+     this.veil.hidden = this.jawCanvas.hidden = this.news.hidden = this.pop.hidden = true;
+     this.news.className = 'news'; this.news.replaceChildren();
+     for (const c of this.root.querySelectorAll('.jaw.half, .flying')) c.remove();
+-    this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.second = 99; this.jawsWere = this.snap = 0; this.cut = null;
++    this.level = 1; this.bump = 0; this.shown = true; this.mark = null; this.beatAt = -9; this.second = 99; this.jawsWere = this.snap = 0;
+   }
+   private after(s: number, what: () => void): void { this.later.push({ at: this.t + s, do: what }); }
+ 
+@@ -453,7 +447,7 @@
+    * from the other animal first. `mark` is the count to beat, and whose it was.
+    */
+   meet(fish: Holder, hunter: Holder, swapped = false, mark: { n: number; of: 1 | 2 } | null = null): void {
+-    this.phase = 'meet'; this.met = this.t; this.cut = null;
++    this.phase = 'meet'; this.met = this.t;
+     this.mark = mark?.n ?? null; this.markOf = mark?.of ?? 1;
+     if (!mark) this.level = 1;
+     this.seats.forEach(s => { s.token.remove(); s.ring.remove(); });
+@@ -508,6 +502,23 @@
+ 
+   eat(x: number, y: number, count: number): void {
+     this.streaks.push({ x, y, born: this.t });
++    this.say(count);
++  }
++  bitten(x: number, y: number): void { this.ripple(x, y, lit(P.red[4]), 200, 90, 2); }
++  /** These are out of its belly again: they leave the number for where they are now, and it falls to `count`. */
++  spilt(out: readonly { x: number; y: number }[], count: number): void {
++    // Whatever was still on its way to the number is in the sea again too.
++    this.streaks = [];
++    out.forEach((o, i) => this.lost.push({ ...o, born: this.t + i * .03 }));
++    this.say(count);
++  }
++  /** What the fish at (x, y) ate has gone down: a ring from it, and one from the number that has them for good. */
++  settled(x: number, y: number): void {
++    this.ripple(x, y, lit(P.foam[2]), 60, 34, 2);
++    this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 110, 90, 1);
++  }
++  /** A count over the fish, for a moment. */
++  private say(count: number): void {
+     this.pop.textContent = String(count);
+     this.pop.hidden = false;
+     for (const a of this.pop.getAnimations()) a.cancel();
+@@ -518,13 +529,6 @@
+ 
+   private ripple(x: number, y: number, c: Color, fast: number, reach: number, thick = 1): void { if (!still.matches) this.rings.push({ x, y, born: this.t, c, fast, reach, thick }); }
+ 
+-  /** Behind the shut jaws: they have bitten the sun down to `left`. As they part, what is left of it drops to the water. */
+-  bitten(left: number): void {
+-    // The count off the last fish would jump to where the next one opens.
+-    this.pop.hidden = true;
+-    this.cut = { at: SUN.r - (1 - left / TURN) * SUN.r * 2, t: this.t };
+-    this.after(DROPS + FALLS, () => this.ripple(SUN.x, SUN.y + SUN.r, sign(DUSK[1]), 200, 200, 2));
+-  }
+   /** The turn is over: the jaws shut on the page, or the moon comes up, and either holds the count. A win is seen in the sea first. */
+   end(how: Ending, of: 1 | 2, count: number): void {
+     this.phase = 'over';
+@@ -650,6 +654,9 @@
+     this.root.classList.toggle('calm', this.phase === 'play');
+   }
+ 
++  /** Nothing takes the lead from it any more, or there is none to take. */
++  private get ahead(): boolean { return this.mark === null || this.count - (this.now.loose ?? 0) > this.mark; }
++
+   tick(dt: number, now: Now): void {
+     this.now = now; this.t += dt;
+     const { t } = this;
+@@ -661,9 +668,11 @@
+     for (const s of this.streaks.filter(s => t - s.born > .55)) {
+       this.streaks.splice(this.streaks.indexOf(s), 1);
+       this.count++; this.bump = 1;
+-      if (this.mark !== null && this.count === this.mark + 1) { this.beatAt = t; this.ripple(COUNT.x, COUNT.y, sign(P.gold[4]), 240, 460, 3); this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 180, 300, 2); }
+     }
++    this.lost = this.lost.filter(s => t - s.born < .55);
+     if (!this.streaks.length) this.count = now.eaten;
++    // Full to the brim is not won yet: what is loose can still be shaken out.
++    if (this.mark !== null && this.ahead && this.beatAt < 0) { this.beatAt = t; this.ripple(COUNT.x, COUNT.y, sign(P.gold[4]), 240, 460, 3); this.ripple(COUNT.x, COUNT.y, sign(P.foam[2]), 180, 300, 2); }
+     this.bump = Math.max(0, this.bump - dt * 4);
+     const full = this.mark === null || this.count > this.mark ? 1 : this.mark ? this.count / this.mark : 1;
+     this.level += clamp(full - this.level, -dt * 1.6, dt * 1.6);
+@@ -730,8 +739,7 @@
+     for (const r of this.rings) this.wave(sea, r);
+     const stopped = this.root.classList.contains('stopped');
+     if (this.phase === 'meet' || stopped) for (const s of this.seats) if (stopped || (!s.met && !s.from)) this.circle(sea, now[s.side], MINE[s.holder.n]);
+-    const { cut } = this, fallen = !cut || still.matches ? 1 : clamp((t - cut.t - DROPS) / FALLS) ** 2;
+-    drawSun(sea, now.left, t, beat, cut && { at: cut.at, up: (1 - fallen) * BITE / TURN * SUN.r * 2 });
++    drawSun(sea, now.left, t, beat);
+     if (this.shown) this.number(sea);
+   }
+   /** Dashes of a player's colour turning round the animal that is theirs. */
+@@ -753,8 +761,8 @@
+   }
+   /** The count. While there is one to beat, that is the number, hollow, and it fills. */
+   private number(sea: Sea): void {
+-    const { t, mark, count, bump } = this, ahead = mark === null || count > mark, first = mark === null;
+-    const { w, h, px } = glyph(ahead ? count : mark, COUNT.tall), x0 = COUNT.x - (w >> 1), y0 = COUNT.y - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
++    const { t, mark, count, bump, ahead } = this, first = mark === null;
++    const { w, h, px } = glyph(mark === null || ahead ? count : mark, COUNT.tall), x0 = COUNT.x - (w >> 1), y0 = COUNT.y - (h >> 1) - Math.round(bump * 3), top = lerp(h - 4, 3, this.level), gold = !first && ahead;
+     const rim = MINE[this.markOf];
+     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+       const p = px[j * w + i];
+@@ -780,8 +788,8 @@
+   /** On top of it all. */
+   over(sea: Sea): void {
+     const { now, t } = this;
+-    for (const s of this.streaks) {
+-      const k = (t - s.born) / .55, e = k * k * (2 - k), x = lerp(s.x, COUNT.x, e), y = lerp(s.y, COUNT.y, e) - Math.sin(e * Math.PI) * 26, face = COUNT.x < s.x ? -1 : 1;
++    for (const s of [...this.streaks, ...this.lost]) {
++      const out = this.lost.includes(s), k = clamp((t - s.born) / .55), u = out ? 1 - k : k, e = u * u * (2 - u), x = lerp(s.x, COUNT.x, e), y = lerp(s.y, COUNT.y, e) - Math.sin(e * Math.PI) * 26, face = COUNT.x < s.x !== out ? -1 : 1;
+       for (let j = -1; j <= 7; j++) for (let i = -1; i <= 13; i++) {
+         const on = (a: number, b: number) => FRY[b]?.[a] === '#';
+         if (on(i, j)) sea.over(x + (i - 6) * face, y + j - 3, lit(i === 9 && j === 2 ? LINE : P.foam[2]));
+diff -ruN a/src/swimmer.ts b/src/swimmer.ts
+--- a/src/swimmer.ts	2026-12-23 23:23:35
++++ b/src/swimmer.ts	2026-12-23 23:23:35
+@@ -49,7 +49,7 @@
+   },
+   hammerhead: {
+     length: 58, cruise: 62, glide: .14, turn: [3.2, 1.9], nimble: 7, gather: 3, coast: 1.7, grip: 6,
+-    burst: { speed: 250, lasts: .55, turn: .15 }, warns: .45, aims: .5, spent: .5, bubbles: 1, refill: 12,
++    burst: { speed: 250, lasts: .55, turn: .15 }, warns: .45, aims: .5, spent: .5, bubbles: 1, refill: 8,
+     least: 22, room: 16, margin: 18, keeps: 18, tail: [2, 6],
+   },
+ } as const satisfies Record<string, Kind>;
+@@ -64,8 +64,8 @@
+ const BRAKES = 9;
+ /** Outside a turn: the share of its cruise it answers with, and about how far that takes it. */
+ const NUDGE = .45, TETHER = 24;
+-/** Seconds it takes to digest one fish, how many make it as full as it gets, and the share of its cruise it has lost by then. */
+-const DIGESTS = 1.5, FULL = 10, HEAVY = .5;
++/** Seconds after its last meal before all it ate goes down, and how long that takes to show. How many make it as full as it gets, and the share of its cruise it has lost by then. */
++const SETTLES = 2.5, SLIMS = .3, FULL = 10, HEAVY = .5;
+ /** Seconds the jaws take to open and to shut. */
+ const OPENS = .12, SHUTS = .16;
+ 
+@@ -85,8 +85,10 @@
+   effort = 0;
+   /** How far its jaws are open, 0 to 1. */
+   jaws = 0;
+-  /** How many fish it has yet to digest. They slow its cruise, never its burst: greed makes it easy to catch, and a dash still gets it away. */
++  /** How many fish are in its belly, as far as it shows. They slow its cruise, never its burst, and stay there for as long as it goes on eating. */
+   belly = 0;
++  /** Seconds since its last meal. */
++  private fasted = 0;
+   readonly knock = new Knock();
+   private now: Stage = 'swim';
+   /** Seconds left of what it is busy with. */
+@@ -120,7 +122,13 @@
+   /** How full it is, 0 to 1. */
+   get full(): number { return clamp(this.belly / FULL); }
+   /** One more eaten. It gets no fuller than it can look. */
+-  fill(): void { this.belly = Math.min(FULL, this.belly + 1); }
++  fill(): void { this.belly = Math.min(FULL, this.belly + 1); this.fasted = 0; }
++  /** Whether what it ate has gone down. */
++  get settled(): boolean { return this.fasted > SETTLES; }
++  /** All of it got out again. */
++  emptied(): void { this.belly = 0; }
++  /** Its jaws have shut on something: it is as slow as after a miss, for `secs`. */
++  chew(secs: number): void { this.begin('spent', secs); }
+ 
+   /** Whether its middle can be at a spot. */
+   fits(x: number, y: number): boolean {
+@@ -131,7 +139,8 @@
+ 
+   tick(dt: number, input: Steering): Act {
+     const did = this.act(dt, input.fast);
+-    this.belly = Math.max(0, this.belly - dt / DIGESTS);
++    this.fasted += dt;
++    if (this.settled) this.belly = Math.max(0, this.belly - dt * FULL / SLIMS);
+     this.moored = null;
+     this.swim(dt, input);
+     return did;
+diff -ruN a/src/two.ts b/src/two.ts
+--- a/src/two.ts	2026-12-23 23:23:35
++++ b/src/two.ts	2026-12-23 23:23:35
+@@ -26,8 +26,8 @@
+  * The rules are in duel.ts, what the players are shown is in lobby.ts and round.ts; this holds them together.
+  */
+ 
+-/** Where a match is: the film before it, both finding their animal, a turn, the moment the jaws are shut on it, the news of how it ended, and of who won. */
+-type Phase = 'lobby' | 'film' | 'meet' | 'play' | 'bitten' | 'over' | 'result';
++/** Where a match is: the film before it, both finding their animal, a turn, the news of how it ended, and of who won. */
++type Phase = 'lobby' | 'film' | 'meet' | 'play' | 'over' | 'result';
+ interface Hands extends Holder { readonly seat: SeatId }
+ /** Seconds the news of a turn stays, by how it ended, and after how many a player may have it go. */
+ const NEWS = { caught: 2.3, dusk: 2.8, won: SETS + 2.3 } as const, READ = 1.5, CALM = .6;
+@@ -37,8 +37,6 @@
+ const SEEN = .9, SWAP = 2;
+ /** Seconds after a bite at which nothing shows between the jaws (jaw.ts), and those the animals take to sink out of sight at dusk, and to rise. */
+ const HIDDEN = .36, SINK = .7;
+-/** Seconds from behind the shut jaws until the turn goes on: they are about to part. */
+-const GASP = .5;
+ /** The least of the reef that is in view, and the most of it that is played in. */
+ const LEAST = { w: 545, h: 300 }, MOST = { w: 700, h: 380 };
+ const MIDDLE = { x: (ARENA.x0 + ARENA.x1) / 2, y: (ARENA.y0 + ARENA.y1) / 2 };
+@@ -67,7 +65,7 @@
+ let met = 0, off = 0;
+ 
+ const go = (to: Phase): void => { phase = to; since = 0; };
+-const swimming = (): boolean => phase === 'meet' || phase === 'play' || phase === 'bitten';
++const swimming = (): boolean => phase === 'meet' || phase === 'play';
+ /** One of the two pressed it, or anybody if neither has anything to press with. */
+ const either = (what: 'go' | 'back' | 'north'): boolean => {
+   const all = seats.all, theirs = all.filter(s => hands.some(h => h.seat === s.id));
+@@ -217,8 +215,6 @@
+ const free = (): Hands[] => seats.all.filter(s => s.id !== hands[missing === 0 ? 1 : 0].seat).map(({ id, kind, brand }) => ({ n: hands[missing!].n, seat: id, kind, brand }));
+ /** Whether the match waits: somebody paused it, or has nothing to steer with. */
+ function waits(): boolean {
+-  // Asked for while the jaws are shut, it comes as soon as they part.
+-  if (busy && phase === 'bitten' && seats.paused) away = true;
+   if (busy || !swimming()) return paused;
+   if (missing === null) {
+     const here = seats.all, gone = hands.findIndex(h => !here.some(s => s.id === h.seat));
+@@ -258,10 +254,10 @@
+ /** Seconds of light left in a turn that is over. One that is won takes the sun down with it. */
+ const remains = (): number => { const { how, left } = ended!; return how !== 'won' ? left : calmer.matches ? 0 : left * (1 - clamp(since / SETS) ** 2); };
+ function nowOf(): Now {
+-  const { fish, hunter, sighted, left, eaten } = match!.duel;
++  const { fish, hunter, sighted, left, eaten, loose } = match!.duel;
+   const body = (s: Swimmer) => ({ x: s.x, y: s.y, heading: s.heading, length: s.length, air: s.bubbles * s.kind.bubbles, most: s.kind.bubbles });
+   const aiming = hunter.stage === 'aim' ? hands[match!.hunter] : undefined;
+-  return { fish: body(fish), hunter: body(hunter), aiming, sighted, jaws: hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten };
++  return { fish: body(fish), hunter: body(hunter), aiming, sighted, jaws: hunter.jaws, left: !ended ? left : phase === 'meet' ? lerp(ended.left, TURN, clamp(since / NIGHT)) : remains(), eaten, loose };
+ }
+ /** The hour it looks like. Between two turns a night goes by. */
+ const hour = (): number => (!ended ? hourAt(match!.duel.left) : phase === 'meet' ? nextDay(hourAt(ended.left), clamp(since / NIGHT)) : hourAt(remains()));
+@@ -277,18 +273,16 @@
+     return;
+   }
+   if (e.kind === 'bitten') {
+-    go('bitten');
++    // The sea goes on: the jaws clap to, and its belly bursts out of them.
+     bite();
+-    turnTo(() => {
+-      duel.resume();
+-      // Nothing from before the bite is still there, a dash held down included.
+-      tear.clear(); foam = []; gulp = 0;
+-      seats.settle();
+-      ui.bitten(duel.left);
+-      since = 0;
+-    });
++    gulp = 0;
++    sound.eat(duel.hunter.length, duel.hunter.length, clamp((e.x - MIDDLE.x) / ((arena.x1 - arena.x0) / 2), -1, 1));
++    for (let i = 0; i < 8; i++) foam.push({ x: e.x + Math.cos(i * Math.PI / 4) * 9, y: e.y + Math.sin(i * Math.PI / 4) * 9, age: 0, turn: i * 2.4 });
++    ui.bitten(e.x, e.y);
+     return;
+   }
++  if (e.kind === 'spilt') { ui.spilt(e.out, duel.eaten); return; }
++  if (e.kind === 'settled') { ui.settled(e.x, e.y); return; }
+   if (e.kind === 'bump') { feel(e.who, 'bump', e.k, e.side); return; }
+   if (e.kind === 'scrape') { feel(e.who, 'scrape', 1, e.side); return; }
+   if (e.kind === 'air') { feel(e.who, 'air'); return; }
+@@ -353,7 +347,7 @@
+     return;
+   }
+   // Both may move about a little, which is how they find out who they are.
+-  const free = phase === 'bitten' ? !m.duel.bitten : phase === 'meet' && since > (ended ? SWAP : SEEN), how = { fish: free ? mine[m.fish] : STILL, hunter: free ? mine[m.hunter] : STILL };
++  const free = phase === 'meet' && since > (ended ? SWAP : SEEN), how = { fish: free ? mine[m.fish] : STILL, hunter: free ? mine[m.hunter] : STILL };
+   m.duel.drift(dt, how.fish, how.hunter);
+   stir(dt);
+   const leaving = phase === 'over' && ended!.how === 'dusk' && !m.done && m.duel.over;
+@@ -367,8 +361,6 @@
+     heart.rest();
+     go('play');
+     ended = null;
+-  } else if (phase === 'bitten') {
+-    if (free && since > GASP) { heart.rest(); go('play'); }
+   } else if (phase === 'over') {
+     // They go back to their places while nobody sees it: behind the jaws, or down in the dark.
+     if (!m.done && m.duel.over && (ended!.how === 'caught' ? since > HIDDEN : sunk === 1)) m.next();
+@@ -413,7 +405,7 @@
+       if (sunk < 1) {
+         drawHammerhead(v, shark);
+         hammerheadRim(v, shark, env.night * (1 - sunk));
+-        if (duel.over !== 'caught' && !duel.bitten) drawOrange(v, f, orange, Math.round(lerp(5, 90, sunk)));
++        if (duel.over !== 'caught') drawOrange(v, f, orange, Math.round(lerp(5, 90, sunk)));
+       }
+     },
+     surface(v) {
+diff -ruN a/tests/duel.mjs b/tests/duel.mjs
+--- a/tests/duel.mjs	2026-12-23 23:23:35
++++ b/tests/duel.mjs	2026-12-23 23:23:35
+@@ -1,7 +1,7 @@
+ import assert from 'node:assert/strict';
+ 
+ export async function testDuel(load) {
+-  const { Duel, Match, ARENA, BITE, TURN } = await load('duel');
++  const { Duel, Match, ARENA, TURN } = await load('duel');
+   const { KINDS, Swimmer } = await load('swimmer');
+   const { laneOf, placeIn } = await load('lane');
+   const { depthOf } = await load('ground');
+@@ -44,7 +44,7 @@
+   const airs = run(d, hammerhead.refill + 2, idle, i => (i > 240 && i < 300 ? { ...idle, fast: i % 2 === 0 } : idle)).filter(e => e.kind === 'air' || e.who === 'hunter');
+   assert.deepEqual([...new Set(airs.map(e => `${e.who} ${e.kind}`))], ['fish air', 'hunter tired', 'hunter air'], 'a press in vain was not answered');
+   assert.equal(airs.filter(e => e.kind === 'air').length, 2);
+-  near(airs[0].at, orange.refill / 2, 'air for the fish'); near(airs.at(-1).at, 12, 'the bubble of the hunter');
++  near(airs[0].at, orange.refill / 2, 'air for the fish'); near(airs.at(-1).at, hammerhead.refill, 'the bubble of the hunter');
+   assert.deepEqual([d.hunter.bubbles, hammerhead.bubbles], [1, 1], 'it has room for one');
+ 
+   // Straight at the edge it knocks once. Along it, it scrapes on.
+@@ -92,65 +92,18 @@
+   d = new Duel();
+   put(d.hunter, 1100, 1110); put(d.fish, 1124, 1110);
+   assert.ok(!run(d, 2, idle, idle).some(e => e.kind === 'caught' || e.kind === 'bitten'), 'bitten without a lunge');
+-  // Late in the day, so that it is the end.
+-  d.elapsed = TURN - BITE;
+-  const bite = run(d, 1, idle, i => i === 1 ? go : idle);
+-  assert.deepEqual(bite.filter(e => e.kind !== 'eat').map(e => e.kind), ['warn', 'lunge', 'caught']);
+-  near(bite.find(e => e.kind === 'caught').at - bite[0].at, hammerhead.warns, 'warning before a bite');
+-  assert.equal(d.over, 'caught');
+-  const { left } = d;
+-  d.tick(dt, go, go);
+-  assert.ok(d.left === left && !d.events.length, 'the turn went on after the bite');
+-  d.drift(dt, idle, idle);
+-  assert.ok(d.over === 'caught' && d.left === left && !d.events.length);
++  const noon = d.left, bite = run(d, 1, idle, i => i === 1 ? go : idle);
++  assert.deepEqual(bite.filter(e => e.kind !== 'eat' && e.kind !== 'spilt' && e.kind !== 'settled').map(e => e.kind), ['warn', 'lunge', 'bitten']);
++  near(bite.find(e => e.kind === 'bitten').at - bite[0].at, hammerhead.warns, 'warning before a bite');
++  // It costs no time and the turn goes on, with both where they are. What else it takes is in spill.mjs.
++  assert.equal(d.over, '');
++  near(noon - d.left, 1, 'sun a bite takes');
++  assert.ok(Math.hypot(d.hunter.x - d.fish.x, d.hunter.y - d.fish.y) < 60, 'a bite put them back at their starts');
++  // The hunter chews, slow, and its bubble is as long in coming back as after a miss.
++  assert.ok(d.hunter.stage === 'spent' && d.hunter.bubbles < .1, 'the hunter did not chew');
++  const wait = run(d, hammerhead.refill, idle, idle).find(e => e.kind === 'air' && e.who === 'hunter');
++  near(wait.at + 1 - bite.find(e => e.kind === 'bitten').at, hammerhead.refill, 'the bubble after a bite');
+ 
+-  // With sun to spare a bite takes that, and the turn waits behind the jaws. Then all is as it opened, but for the count and the sea.
+-  const bitten = (left, eaten = 0) => {
+-    const d = new Duel();
+-    put(d.hunter, 1100, 1110); put(d.fish, 1124, 1110);
+-    d.count = eaten;
+-    d.hunter.begin('burst', .5);
+-    // The clock runs on by a step before the jaws are looked at.
+-    d.elapsed = TURN - left - dt;
+-    d.tick(dt, idle, idle);
+-    return d;
+-  };
+-  const opened = new Duel(), places = d => [d.fish.x, d.fish.y, d.fish.heading, d.fish.speed, d.fish.bubbles, d.hunter.x, d.hunter.y, d.hunter.heading, d.hunter.speed, d.hunter.stage, d.hunter.jaws];
+-  d = bitten(50, 9);
+-  assert.deepEqual([kinds(d).at(-1), d.bitten, d.over], ['bitten', true, '']);
+-  const [held, count, sea] = [d.left, d.eaten, d.shoals.schools.map(s => s.fish.length)];
+-  d.tick(dt, go, go);
+-  assert.ok(d.left === held && !d.events.length, 'the turn went on inside the jaws');
+-  d.resume();
+-  near(held - d.left, BITE, 'sun a bite takes');
+-  assert.ok(count >= 9 && d.eaten === count, `${d.eaten} left of ${count} eaten`);
+-  assert.deepEqual(d.shoals.schools.map(s => s.fish.length), sea, 'a bite changed the sea');
+-  assert.deepEqual(places(d), places(opened), 'not back where a turn opens');
+-  const { left: after } = d;
+-  d.resume();
+-  assert.equal(d.left, after, 'one bite took the sun twice');
+-  // A button held all the way through is not a press, and it has its bubble for the first one that is.
+-  for (let i = 0; i < 30; i++) d.drift(dt, go, go);
+-  assert.equal(d.left, after);
+-  assert.ok(!run(d, .5, go, go).some(e => e.kind !== 'eat'), 'a button held through a bite was a press');
+-  assert.deepEqual([d.hunter.bubbles, d.hunter.ready], [1, true], 'the hunter did not get its bubble back after a bite');
+-  d.tick(dt, idle, idle);
+-  const again = run(d, 1, idle, i => (i === 1 ? go : idle)).find(e => e.kind === 'warn');
+-  near(again?.at, 2 * dt, 'the first lunge after a bite');
+-  // One that would leave next to nothing is the end, and so is the third.
+-  assert.deepEqual([BITE, BITE + 2.99, BITE + 3.01].map(left => { const d = bitten(left); return [d.over, d.bitten]; }), [['caught', false], ['caught', false], ['', true]]);
+-  d = bitten(TURN - 1);
+-  for (let n = 2; n < 4; n++) {
+-    d.resume();
+-    assert.ok(!d.over && !d.bitten);
+-    put(d.hunter, 1100, 1110); put(d.fish, 1124, 1110);
+-    d.hunter.begin('burst', .5);
+-    d.tick(dt, idle, idle);
+-    assert.deepEqual([d.over, d.bitten], n < 3 ? ['', true] : ['caught', false], `bite ${n}`);
+-  }
+-  // At dusk it is the jaws that end it.
+-  assert.equal(bitten(0).over, 'caught');
+-
+   // The lane shown before a lunge is where the lunge goes, whichever way that is, and from the moment the jaws begin to open.
+   let bent = 0;
+   for (const [x, y] of [[1170, 1180], [1200, 1290]]) for (let way = -3; way < 3.2; way += .3) {
+@@ -316,16 +269,13 @@
+   d.tick(dt, idle, idle);
+   assert.deepEqual([kinds(d), d.eaten], [['eat'], 1]);
+ 
+-  // What it ate fills it, and is digested one at a time. Only while the turn goes on.
++  // What it ate fills it, and goes down only while the turn goes on. When is in spill.mjs.
+   assert.equal(d.fish.belly, 1);
+   d.shoals.schools.length = 0;
+-  d.drift(dt, idle, idle);
+-  assert.equal(d.fish.belly, 1, 'digested outside the turn');
+-  d.fish.belly = 2;
+-  run(d, 1.5, idle, idle);
+-  assert.ok(Math.abs(d.fish.belly - 1) < .02, `${d.fish.belly.toFixed(2)} left of two after 1.5 s`);
+-  run(d, 1.6, idle, idle);
+-  assert.equal(d.fish.belly, 0, 'never empty again');
++  for (let i = 0; i < 240; i++) d.drift(dt, idle, idle);
++  assert.deepEqual([d.fish.belly, d.loose], [1, 1], 'it went down outside the turn');
++  run(d, 3, idle, idle);
++  assert.deepEqual([d.fish.belly, d.loose, d.eaten], [0, 0, 1], 'never empty again');
+   // It gets no fuller than it can look.
+   for (let i = 0; i < 25; i++) d.fish.fill();
+   assert.deepEqual([d.fish.belly, d.fish.full], [10, 1]);
+@@ -442,7 +392,7 @@
+     h.begin('burst', .5);
+     w.duel.count++;
+     w.tick(dt, [idle, idle]);
+-    assert.deepEqual([w.duel.over, w.duel.bitten, w.winner], ['won', false, 1]);
++    assert.deepEqual([w.duel.over, kinds(w.duel).includes('bitten'), w.winner], ['won', false, 1]);
+   }
+   console.log('Passed two-player turns, lunges, bites, bubbles, thin water, returning schools and matches.');
+ }
+diff -ruN a/tests/spill.mjs b/tests/spill.mjs
+--- a/tests/spill.mjs	1970-01-01 01:00:00
++++ b/tests/spill.mjs	2026-12-23 23:23:35
+@@ -0,0 +1,79 @@
++import assert from 'node:assert/strict';
++
++/** What a fish has eaten is safe once it has gone down, and a bite shakes out the rest. */
++export async function testSpill(load) {
++  const { Duel, Match, TURN } = await load('duel');
++  const { KINDS } = await load('swimmer');
++  const dt = 1 / 60, idle = { x: 0, y: 0, fast: false };
++  const put = (s, x, y, heading = 0) => Object.assign(s, { x, y, heading, vx: 0, vy: 0 });
++  const run = (d, secs) => { const seen = []; for (let i = 1; i <= Math.round(secs / dt); i++) { d.tick(dt, idle, idle); for (const e of d.events) seen.push({ ...e, at: i * dt }); } return seen; };
++  const all = d => d.shoals.schools.flatMap(s => s.fish);
++  /** The fish eats `n`, one after the other, brought to its nose. */
++  const fed = (n, d = new Duel()) => {
++    put(d.fish, 1200, 1110); put(d.hunter, 950, 1280);
++    for (let k = 0; k < n; k++) {
++      const meal = all(d).find(f => f.above.len < KINDS.orange.length);
++      const before = d.eaten;
++      // At its nose, and at the same depth.
++      for (let i = 0; i < 12 && d.eaten === before; i++) { Object.assign(meal, { x: d.fish.x + 9, y: d.fish.y }); d.fish.deep = meal.deep; d.tick(dt, idle, idle); }
++      assert.equal(d.eaten, before + 1);
++    }
++    // Nothing else comes near.
++    for (const f of all(d)) if (Math.hypot(f.x - d.fish.x, f.y - d.fish.y) < 60) f.school.fish.splice(f.school.fish.indexOf(f), 1);
++    return d;
++  };
++  const bite = d => { put(d.hunter, d.fish.x - 24, d.fish.y); d.hunter.begin('burst', .5); d.tick(dt, idle, idle); assert.ok(d.events.some(e => e.kind === 'bitten')); return d.events.find(e => e.kind === 'spilt')?.out.length ?? 0; };
++
++  // Bitten with five in its belly it loses those, and they are in the sea again, each in a place where fish can be. The turn goes on.
++  let d = fed(5);
++  assert.deepEqual([d.eaten, d.loose, Math.round(d.fish.belly)], [5, 5, 5]);
++  const sea = all(d).length, { left } = d, hit = bite(d);
++  assert.deepEqual([hit, d.eaten, d.loose, d.fish.belly, d.over], [5, 0, 0, 0, '']);
++  assert.equal(all(d).length, sea + 5, 'not all of them got away');
++  assert.ok(all(d).every(f => d.shoals.schools.includes(f.school)));
++  assert.ok(left - d.left < dt * 1.5, 'a bite took the sun');
++  assert.ok(d.hunter.stage === 'spent', 'the hunter did not chew');
++  assert.ok(!run(d, 1).some(e => e.kind === 'bitten'), 'bitten twice by one lunge');
++
++  // Left alone it all goes down at once, and then a bite takes nothing.
++  d = fed(5);
++  const down = run(d, 3).filter(e => e.kind === 'settled' || e.kind === 'eat');
++  assert.deepEqual(down.map(e => [e.kind, e.n]), [['settled', 5]]);
++  assert.ok(Math.abs(down[0].at - 2.5) < .3, `it went down after ${down[0].at.toFixed(2)} s`);
++  assert.deepEqual([d.fish.belly, d.loose], [0, 0]);
++  assert.deepEqual([bite(d), d.eaten], [0, 5]);
++
++  // One more meal in time, and none of it has.
++  d = fed(3);
++  run(d, 2);
++  fed(1, d);
++  assert.ok(!run(d, 2).some(e => e.kind === 'settled'));
++  assert.equal(d.loose, 4);
++  assert.equal(bite(d), 4);
++
++  // A dash costs nothing but its bubble.
++  d = fed(5);
++  d.tick(dt, { x: 1, y: 0, fast: true }, idle);
++  assert.deepEqual([d.events.map(e => e.kind), d.eaten, d.loose], [['dash'], 5, 5]);
++
++  // Past the mark with it loose is not a win yet, and a bite takes it back. Gone down, it is.
++  d = fed(3, new Duel(31, undefined, 2));
++  assert.deepEqual([d.over, d.eaten], ['', 3]);
++  bite(d);
++  assert.deepEqual([d.over, d.eaten], ['', 0]);
++  d = fed(3, new Duel(31, undefined, 2));
++  assert.deepEqual(run(d, 3).filter(e => e.kind !== 'eat').map(e => e.kind), ['settled', 'won']);
++  // Dusk keeps whatever is in it, loose or not, in either turn.
++  d = fed(3, new Duel(31, undefined, 2));
++  d.elapsed = TURN; d.tick(dt, idle, idle);
++  assert.deepEqual([d.over, d.eaten], ['dusk', 3]);
++
++  // Only the clock or a win ends a turn, however often it is bitten.
++  d = fed(1);
++  for (let i = 0; i < 5; i++) { bite(d); run(d, 1); }
++  assert.equal(d.over, '');
++  const m = new Match();
++  m.duel.elapsed = TURN; m.tick(dt, [idle, idle]);
++  assert.equal(m.duel.over, 'dusk');
++  console.log('Passed bites that shake out what has not gone down.');
++}
+diff -ruN a/tests/swim.mjs b/tests/swim.mjs
+--- a/tests/swim.mjs	2026-12-23 23:23:35
++++ b/tests/swim.mjs	2026-12-23 23:23:35
+@@ -13,6 +13,7 @@
+ import { testScreen } from './screen.mjs';
+ import { testSeats } from './seats.mjs';
+ import { testSound } from './sound.mjs';
++import { testSpill } from './spill.mjs';
+ import { testSurvival } from './survival.mjs';
+ import { testUi } from './ui.mjs';
+ import assert from 'node:assert/strict';
+@@ -39,6 +40,7 @@
+   await testRumble(load);
+   await testLobby(load);
+   await testDuel(load);
++  await testSpill(load);
+   await testSound(load);
+   await testPicture();
+   await testFilm(load);

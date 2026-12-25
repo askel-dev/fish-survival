@@ -1,0 +1,92 @@
+import { clamp } from './grid';
+import { quip } from './quip';
+
+const calls = {
+  miss: ['Just missed it.', 'Too slow!', 'All water.', 'Airball.', 'So close.', 'Nice dodge!', 'By a fin!', 'Slippery!'],
+  bonk: ['That’s a wall.', 'Nailed it.', 'Head first.', 'Solid hit.', 'Use your head.', 'Ouch.', 'Wall wins.', 'Still there.'],
+  spree: ['Relax.', 'Save some.', 'Feeding frenzy!', 'Still hungry?', 'No crumbs.', 'Pace yourself.', 'Chew first.', 'Family size!'],
+  gulp: ['Payday!', 'Solid gold.', 'Jackpot!', 'Fancy.', 'Big spender.', 'Worth it.', 'Rich taste.', 'Cha-ching!'],
+  spill: ['Refund.', 'Catch and release.', 'Lunch is cancelled.', 'Spill the beans.', 'Free samples!', 'Check, please.', 'To go!', 'Party platter!'],
+  tiny: ['Real brave.', 'Bite size.', 'Poor guy.', 'Big bully.', 'Tiny snack.', 'Was that necessary?', 'A whole crumb!', 'Picking on plankton?'],
+};
+type Moment = keyof typeof calls;
+type Point = { x: number; y: number };
+/** Art pixels a line may be wide before it breaks in two, and those kept clear beside it. */
+const ROOM = 145, ASIDE = 14;
+const chance = { miss: .28, bonk: .45, spree: .8, gulp: .75, spill: .65, tiny: .05 };
+
+/** Keep the decks across lives and role swaps. Only time spent playing counts. */
+export class Commentary {
+  private decks = new Map<Moment, string[]>();
+  private last = '';
+  private wait = 3;
+  private now = 0;
+  private bites: number[] = [];
+
+  constructor(private random = Math.random) {}
+
+  reset(): void {
+    this.wait = Math.max(3, this.wait);
+    this.bites.length = 0;
+  }
+
+  tick(dt: number): void {
+    this.wait -= dt;
+    this.now += dt;
+  }
+
+  meal(size: number, length: number): Moment | undefined {
+    this.bites = this.bites.filter(t => this.now - t <= 3);
+    this.bites.push(this.now);
+    if (this.bites.length === 5) { this.bites.length = 0; return 'spree'; }
+    if (size < length * .35 && this.bites.length === 1) return 'tiny';
+  }
+
+  pick(kind: Moment): string | undefined {
+    if (this.wait > 0 || this.random() >= chance[kind]) return;
+    let deck = this.decks.get(kind);
+    if (!deck?.length) {
+      deck = [...calls[kind]];
+      this.decks.set(kind, deck);
+      // Keep the last line out of the first draw when refilling.
+      const i = deck.indexOf(this.last);
+      if (i >= 0) deck.push(...deck.splice(i, 1));
+    }
+    const n = deck.length - Number(deck.at(-1) === this.last);
+    this.last = deck.splice(Math.floor(this.random() * n), 1)[0];
+    this.wait = 13 + this.random() * 7;
+    return this.last;
+  }
+}
+
+export class Announcer extends Commentary {
+  private tag = document.createElement('div');
+  constructor(private speak: (line: string) => void) {
+    super();
+    this.tag.className = 'callout';
+    this.tag.setAttribute('role', 'status');
+    document.body.append(this.tag);
+    // Its letters have animations of their own, which end sooner.
+    this.tag.onanimationend = e => { if (e.target === this.tag) this.clear(); };
+  }
+
+  clear(): void { this.tag.replaceChildren(); }
+  override reset(): void { super.reset(); this.clear(); }
+
+  react(kind: Moment | undefined, at: Point, camera: Point & { w: number; h: number }): void {
+    if (!kind) return;
+    const line = this.pick(kind);
+    if (!line) return;
+    const x = (at.x - camera.x) / camera.w, y = (at.y - camera.y) / camera.h;
+    const gap = Math.min(.25, 55 / camera.h);
+    const { tag } = this, u = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u')) || 2;
+    tag.dataset.kind = kind;
+    tag.replaceChildren(...quip(line, kind, Math.min(ROOM, innerWidth / u - 2 * ASIDE)));
+    // On whole screen pixels, or its own would come out uneven. What flies off it has room at the sides.
+    const w = tag.offsetWidth, h = tag.offsetHeight, fine = devicePixelRatio || 1, snap = (v: number) => `${Math.round(v * fine) / fine}px`;
+    const side = Math.min(ASIDE * u, Math.max(0, (innerWidth - w) / 2));
+    tag.style.left = snap(Math.max(side, Math.min(innerWidth - side - w, x * innerWidth - w / 2)));
+    tag.style.top = snap(clamp(y < .2 + gap ? y + gap : y - gap, .2, .84) * innerHeight - h / 2);
+    this.speak(line);
+  }
+}

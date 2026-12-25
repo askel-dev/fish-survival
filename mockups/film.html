@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/fish.svg">
+  <title>Sorry I Ate You: opening film</title>
+  <link rel="stylesheet" href="/src/hud.css">
+  <style>
+    :root { --u: 2px; }
+    nav { position: fixed; z-index: 1; inset: auto 0 0; display: flex; align-items: center; gap: calc(6 * var(--u)); padding: calc(6 * var(--u)); }
+    nav button { min-height: calc(20 * var(--u)); min-width: calc(34 * var(--u)); padding: 0 calc(6 * var(--u)) calc(2 * var(--u)); }
+    #reel { position: relative; flex: 1; height: calc(8 * var(--u)); background: var(--deep); cursor: pointer; }
+    #reel i { position: absolute; top: 0; bottom: 0; width: var(--u); background: var(--pale); opacity: .5; }
+    #reel b { position: absolute; top: calc(-2 * var(--u)); bottom: calc(-2 * var(--u)); width: calc(2 * var(--u)); background: var(--key); }
+    #at { min-width: calc(30 * var(--u)); text-align: right; }
+  </style>
+</head>
+<body>
+  <nav aria-label="The film"><button id="play" type="button">Play</button><div id="reel" role="slider" aria-label="Seconds into the film" tabindex="0"><b></b></div><span id="at"></span></nav>
+  <script type="module" src="./film.ts"></script>
+</body>
+</html>

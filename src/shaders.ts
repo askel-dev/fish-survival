@@ -16,6 +16,8 @@ import { GUST, LATE } from './wind';
 export const RANK = { swim: 16384, skin: 24576, laid: 24577, land: 32768, over: 60000 } as const;
 /** In a pixel's flags: it stands and keeps the light it was given; it lies on the water, over any shadow on the bed; it lies over everything, the shadows of what stands too. */
 export const FLAG = { raised: 32, laid: 64, over: 128 } as const;
+/** In the flags of a pixel in the water: a player's animal. As long as it is no deeper than `TOP`, nothing on the water's skin lies over it: no glint, no foam. */
+export const CLEAR = 32, TOP = 40;
 /** Glows and lamps to a frame at most. */
 export const GLOWS = 160, LAMPS = 4;
 
@@ -31,7 +33,7 @@ export const FRAME = {
   sun: 'vec4',
   /** Glows, lamps, whether there is mist, and whether the pond is near. */
   many: 'ivec4',
-  /** `Env`: night, dark, lamp, mist; then bend, grey. */
+  /** `Env`: night, dark, lamp, mist; then bend, grey, fade of the reef. */
   hour: 'vec4', eyes: 'vec4',
   /** What black and white become (light.ts, `Inks`). */
   lo: 'vec4', hi: 'vec4', inkShade: 'vec4', inkSea: 'vec4', inkSpot: 'vec4',

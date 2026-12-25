@@ -491,7 +491,12 @@ export function depthOf(x: number, y: number): number {
   last = tileAt(x, y);
   return last.depth[inTile(x, y)];
 }
-/** The same, evened out over a few steps each way: for what hangs over the bed, like a fish's shadow, which must not jump at every stone. */
+/** Shallow because of a submerged reef, including its lip and sides. */
+export function overReef(x: number, y: number): boolean {
+  const m = tileAt(x, y).material[inTile(x, y)];
+  return m === M.Table || m === M.TableRim || m === M.Side;
+}
+/** Depth evened out over a few steps each way for shadows that must not jump at every stone. */
 export function bedOf(x: number, y: number): number {
   let all = 0;
   for (let j = -6; j <= 6; j += 3) for (let i = -6; i <= 6; i += 3) all += depthOf(x + i, y + j);

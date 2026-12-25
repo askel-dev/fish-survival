@@ -1,0 +1,59 @@
+#modes {
+  --u: min(0.295vw, 0.48vh);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(33 * var(--u));
+  background: #07194066;
+  font: calc(10 * var(--u))/1.1 "Nibblet Line", monospace;
+}
+#modes button {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  border: none;
+  padding: 0;
+  margin-bottom: calc(12 * var(--u));
+  transition: transform .18s ease-out;
+}
+#modes button > span:first-of-type {
+  position: relative;
+  width: calc(132 * var(--u));
+  margin-top: calc(-12 * var(--u));
+  padding: calc(6 * var(--u)) 0 calc(9 * var(--u));
+  border-image: url(./pill.svg) 8 fill / calc(8 * var(--u)) stretch;
+  font-size: calc(16 * var(--u));
+}
+#modes button.selected { transform: translateY(calc(-4 * var(--u))); outline: none; }
+#modes button:not(.selected) { transform: scale(.9); }
+#modes .confirm { display: none; position: absolute; top: calc(100% + 5 * var(--u)); }
+#modes button.selected .confirm { display: flex; }
+#menu-back { position: fixed; top: var(--edge); left: var(--edge); z-index: 2; padding-inline: calc(7 * var(--u)); }
+#menu-back.undo > :last-child { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #modes { animation: modes-in .28s ease-out; }
+  @keyframes modes-in { from { opacity: 0; } }
+}
+@media (prefers-reduced-motion: reduce) { #modes button { transition: none; } }
+
+/* A stationary highlight remains even when motion is turned off. */
+#modes button.selected::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 3 * var(--u));
+  width: calc(23 * var(--u));
+  height: calc(15 * var(--u));
+  background: url(./mode-pointer.svg) center / contain no-repeat;
+}
+#modes button.selected > span:first-of-type {
+  color: var(--deep);
+  border-image-source: url(./mode-gold.svg);
+}
+#modes button:not(.selected) { filter: brightness(.83); }
+@media (prefers-reduced-motion: no-preference) {
+  #modes button.selected::before { animation: point .58s steps(4) infinite alternate; }
+  @keyframes point { to { translate: 0 calc(-4 * var(--u)); } }
+}

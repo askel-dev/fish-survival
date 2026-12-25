@@ -1,5 +1,6 @@
 import { clamp, smooth } from './grid';
 import { ink, type Color } from './kit';
+import { P } from './palette';
 
 /** The hammerhead from above. Half its length, how far round its middle it can reach, and how much shorter it is drawn up the page than across. */
 export const SHARK = { long: 29, reach: 43, squash: .86 } as const;
@@ -8,6 +9,8 @@ const HALF = SHARK.long;
 export const BACK = [ink('#0c1424'), ink('#1c2a3a'), ink('#30434e'), ink('#5c7478')], EDGE: Color = ink('#b4cbbd'), EYE: Color = ink('#e8f2d8');
 /** The same hammerhead in gold, once the solo fish has outgrown it. */
 export const GOLD_BACK = [ink('#9a4e16'), ink('#d98824'), ink('#f8be3a'), ink('#ffe878')], GOLD_EDGE: Color = ink('#fff8cc'), GOLD_EYE: Color = ink('#1c2434');
+/** The line round it: its own dark, but pale where the light hits it. One that a player steers shines after dark, all the way round, and its charge lights it up and its side fins. */
+export const RIM = { dark: BACK[0], gold: ink('#5c2f1c'), lit: ink('#8fc7c4'), night: ink('#7fd4e6'), charged: ink('#f0fff9'), fins: ink('#28f9ef') } as const;
 /** Half its width `u` along it: broad behind the head, and thin to nothing at the tail. */
 const girth = (u: number): number => (u > .34 ? 7.4 - (u - .34) * 5.4 : 7.4 - 5.6 * smooth(clamp((.34 - u) / 1.2)));
 
@@ -42,4 +45,15 @@ export function hammerhead(a: number, c: number, sun: number): Color {
   const last = (-.98 * HALF - a) / 12;
   if (last >= 0 && last < 1 && side < 1.7 + Math.sin(last * 3.1) * 1.3 - last) return c * sun > .4 ? BACK[3] : BACK[1];
   return 0;
+}
+
+/** One of its jaws as it opens over its head: how long it is, and its colour `p` along it from the hinge and `q` out from it. */
+export const JAW = 25;
+export function jawAt(p: number, q: number): Color {
+  if (p < 0 || p > JAW) return 0;
+  const u = p / JAW, mid = 4.5 * Math.sin(Math.PI * Math.min(1, u * 1.05)), half = 3 * (1 - u * .55);
+  if (Math.abs(q - mid) <= half) return q > mid + half - 1.6 ? P.pink[1] : P.pink[2];
+  // Teeth stand on the inner side.
+  const inner = mid - half, tooth = p / 5, deep = 5.5 * (1 - Math.abs(tooth - Math.floor(tooth) - .5) * 2);
+  return p > 3 && q < inner && q > inner - deep ? P.birch[4] : 0;
 }

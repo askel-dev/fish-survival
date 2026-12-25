@@ -9,7 +9,7 @@ import { envAt } from '../src/light';
 import type { Glow, Hammerhead, Painter } from '../src/painter';
 import { P } from '../src/palette';
 import { picture, pressPrompts } from '../src/prompts';
-import { RoundUi, hammerheadRim, hourAt, nextDay, type Body, type Holder, type Page, type Side } from '../src/round';
+import { RoundUi, hourAt, nextDay, type Body, type Holder, type Page, type Side } from '../src/round';
 import { Screen } from '../src/screen';
 import { Shoals } from '../src/shoal';
 import { species } from '../src/species';
@@ -48,10 +48,10 @@ function resize(): void {
 /* ------------------------------------------------------------------ two animals on strings */
 
 interface Beast extends Body { v: number; turn: number; phase: number; bend: number }
-const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most, most, ripe: 1, v: 0, turn: 0, phase: 0, bend: 0 });
-/** Where a turn opens (duel.ts). The hunter waits for its first bubble. */
-const opening = () => ({ fish: beast(arena.x1 - 110, arena.y0 + 95, Math.PI, 22, 4), hunter: { ...beast(arena.x0 + 45, arena.y1 - 45, 0, 58, 2), air: -.6 } });
-const now = { ...opening(), jaws: 0, left: TURN, eaten: 0, food: [] };
+const beast = (x: number, y: number, heading: number, length: number, most: number): Beast => ({ x, y, heading, length, air: most, most, v: 0, turn: 0, phase: 0, bend: 0 });
+/** Where a turn opens (duel.ts). */
+const opening = () => ({ fish: beast(arena.x1 - 110, arena.y0 + 95, Math.PI, 22, 4), hunter: beast(arena.x0 + 45, arena.y1 - 45, 0, 58, 1) });
+const now = { ...opening(), sighted: false, jaws: 0, left: TURN, eaten: 0 };
 const fry = aboveOf(species.find(s => s.id === 'reef-0')!, 13), orange = orangeFish(22);
 /** A small fish that meets the orange one's mouth when `at` comes. */
 let meals: number[] = [];
@@ -69,7 +69,7 @@ function swim(b: Beast, to: { x: number; y: number }, fast: number, turn: number
 function draw(): void {
   const env = envAt(hour), glows: Glow[] = [], { fish: f, hunter: h } = now;
   document.documentElement.classList.toggle('night', env.night > .5);
-  const shark: Hammerhead = { x: h.x, y: h.y, h: h.heading, beat: h.phase * .8, bend: clamp(h.turn, -.6, .6), deep: 9 };
+  const shark: Hammerhead = { x: h.x, y: h.y, h: h.heading, beat: h.phase * .8, bend: clamp(h.turn, -.6, .6), deep: 9, charge: 0 };
   const pose: Pose = { x: f.x, y: f.y, heading: f.heading, deep: 5, phase: f.phase, bend: f.bend, effort: .2 + f.v / 130 };
   shoals.glows(glows, t);
   hammerheadGlows(glows, shark);
@@ -83,7 +83,6 @@ function draw(): void {
         v.fish({ art: fry, x: f.x + Math.cos(f.heading) * d, y: f.y + Math.sin(f.heading) * d, h: f.heading + Math.sin(t * 9) * .3, phase: t * 16, bend: 0, stroke: .9, down: 8, deep: 6 });
       }
       drawHammerhead(v, shark);
-      hammerheadRim(v, shark, env.night);
       if (!gone) drawOrange(v, pose, orange);
     },
     surface(v) { bubbles(v, t, true); },
@@ -104,7 +103,7 @@ function set(left: number, eaten: number, turn: 1 | 2, begun = true): void {
   ui.clear();
   Object.assign(now, { left, eaten, jaws: 0, ...opening() });
   began = left; hour = hourAt(left);
-  if (begun) { const a = loop(.5), b = loop(.6); now.fish.x = a.x; now.fish.y = a.y; now.fish.heading = Math.atan2(b.y - a.y, b.x - a.x); now.fish.v = 60; now.hunter.x = 1060; now.hunter.y = 1190; now.hunter.v = 40; now.hunter.air = 2; }
+  if (begun) { const a = loop(.5), b = loop(.6); now.fish.x = a.x; now.fish.y = a.y; now.fish.heading = Math.atan2(b.y - a.y, b.x - a.x); now.fish.v = 60; now.hunter.x = 1060; now.hunter.y = 1190; now.hunter.v = 40; }
   ui.tick(0, now);
   if (turn === 1) ui.meet(ONE, TWO); else ui.meet(TWO, ONE, !begun, { n: 7, of: 1 });
   if (!begun) return;
@@ -115,13 +114,13 @@ function set(left: number, eaten: number, turn: 1 | 2, begun = true): void {
 function lunge(k: number, was: number, caught = false): void {
   const { fish: f, hunter: h } = now, on = (x: number) => was < x && k >= x;
   if (k < 0) return;
-  if (on(0) || (was < 0 && k >= 0)) h.air -= 1;
+  if (on(0) || (was < 0 && k >= 0)) { h.air = 0; ui.used('hunter', true); }
   now.jaws = k < .95 ? clamp(k / .12) : clamp(1 - (k - .95) / .1);
   pace.hunter = k < .45 ? 26 : k < .95 ? 250 : k < 1.45 ? 14 : 52;
   if (k < .45) chase = { x: f.x, y: f.y };
   else if (k < .95) chase = { x: h.x + Math.cos(h.heading) * 60, y: h.y + Math.sin(h.heading) * 60 };
   if (caught) return;
-  if (on(.4)) f.air -= 1;
+  if (on(.4)) { f.air -= 1; ui.used('fish', true); }
   if (k > .4 && k < .7) { const a = h.heading - 1.3; target = { x: f.x + Math.cos(a) * 60, y: f.y + Math.sin(a) * 60 }; }
   pace.fish = k > .4 && k < .66 ? 210 : 70;
 }
@@ -181,7 +180,7 @@ const MOMENTS: readonly Moment[] = [
       hour = nextDay(dusk, k); now.left = k < 1 ? lerp(24, TURN, k) : TURN;
       meeting({ hunter: open + 3.9, fish: open + 4.7 }, open + 5.2, was);
     } },
-  { name: 'The count to beat', lasts: 13, face: () => icon(['##...###...##', '###.#####.###', '#############', '#############', '#############'], P.gold[3]), enter: () => { set(50, 2, 2); meals = [...(playing ? [.3, .6] : []), 1, 2, 3.2, 4.4, 5.6, 7.6, 9.6]; now.hunter.air = 1.2; },
+  { name: 'The count to beat', lasts: 13, face: () => icon(['##...###...##', '###.#####.###', '#############', '#############', '#############'], P.gold[3]), enter: () => { set(50, 2, 2); meals = [...(playing ? [.3, .6] : []), 1, 2, 3.2, 4.4, 5.6, 7.6, 9.6]; },
     tick: (_, was) => { pass(11, 13); roam(s + 3); lunge(s - 2.4, was - 2.4); if (at(4.6, was)) ui.tired('hunter'); } },
   { name: 'The last seconds', lasts: 10, face: () => icon(['...#####...', '..#######..', '.#########.', '###########', '...........', '..#######..', '...........', '....###....'], P.gold[3]), enter: () => { set(10.4, 9, 2); },
     tick: (_, was) => { now.left = Math.max(.6, began - s); hour = hourAt(now.left); roam(s + 6); lunge(s - 5, was - 5); } },
@@ -239,7 +238,7 @@ function step(dt: number): void {
   m.tick?.(s, was);
   if (!frozen) {
     swim(now.fish, target, pace.fish, 4.5, dt); swim(now.hunter, chase, pace.hunter, now.jaws && pace.hunter > 100 ? .8 : 2.4, dt);
-    for (const b of [now.fish, now.hunter]) b.air = Math.min(b.most, b.air + dt / (b === now.fish ? 2 : 6));
+    for (const b of [now.fish, now.hunter]) b.air = Math.min(b.most, b.air + dt / (b === now.fish ? 2 : 12));
     prey = Math.min(9, ...meals.map(a => a - s).filter(a => a > 0));
     if (meals.some(a => was < a && s >= a)) { const f = now.fish; now.eaten++; ui.eat(f.x + Math.cos(f.heading) * 10, f.y + Math.sin(f.heading) * 10, now.eaten); }
     shoals.tick(dt, t, MIDDLE.x, MIDDLE.y, view.w, view.h, envAt(hour).night > .5);

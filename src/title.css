@@ -1,0 +1,29 @@
+/* The big button of the title (title.ts), in art pixels like the rest (hud.css). The name over it is part of the sea. */
+.title { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.title[hidden] { display: none; }
+.title button { position: absolute; display: none; min-height: 0; padding: 0; border: 0; border-image: none; pointer-events: auto; }
+.title canvas { display: block; }
+.title .top { position: absolute; top: 0; left: 0; }
+.title button:hover { filter: none; }
+.title button:hover .top { filter: brightness(1.08); }
+.title button:focus-visible .top { filter: brightness(1.16); }
+.title button:active { translate: none; }
+/* It is thrown up out of the water by the bang. How it goes down is shown by the fish, that pushes it with its nose. */
+.title.asks button { display: block; animation: title-lands .5s backwards; }
+.title .top.bopped { animation: title-bop .42s; }
+.title.goes .top, .title button:active .top { animation: none; transform: translateY(calc(5 * var(--u))); }
+.title.goes button { display: block; animation: title-goes .28s .07s cubic-bezier(.5, -.4, 1, .6) forwards; pointer-events: none; }
+@keyframes title-lands {
+  from { transform: translateY(calc(70 * var(--u))); animation-timing-function: cubic-bezier(.1, .7, .4, 1); }
+  60% { transform: translateY(calc(-6 * var(--u))); animation-timing-function: ease-in-out; }
+  82% { transform: translateY(calc(2 * var(--u))); }
+}
+@keyframes title-bop {
+  0% { transform: none; animation-timing-function: steps(3); }
+  12%, 34% { transform: translateY(calc(5 * var(--u))); animation-timing-function: steps(4); }
+  58% { transform: translateY(calc(-2 * var(--u))); animation-timing-function: steps(2); }
+  78% { transform: translateY(calc(1 * var(--u))); animation-timing-function: steps(1); }
+}
+@keyframes title-goes { to { transform: translateY(calc(90 * var(--u))); } }
+
+@media (prefers-reduced-motion: reduce) { .title.asks button, .title .top.bopped { animation: none; } }

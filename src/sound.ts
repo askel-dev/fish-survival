@@ -4,9 +4,10 @@ import { clamp, lerp } from './grid';
  * Everything there is to hear, from public/sounds: recordings, and Nibblet's sounds, which tools/sounds/nibblet.mjs plays on
  * its engine and saves. Where each one is from is in CREDITS.md there.
  *
+ *   announcer + a touch of room → effects
  *   effects ─┐
  *   sea ─────┴ hush ─┐
- *   growl, clack ────┤
+ *   growl, clack ────┤    (and the score of the film)
  *   music ─ far ─ dip┴ water ─ limiter ─ ceiling ─ master ─ out
  *
  * `hush` makes room for the growl, the one warning the fish gets, and for the clack of the jaws, and `dip` does so more
@@ -14,13 +15,15 @@ import { clamp, lerp } from './grid';
  * edge off everything, so that recordings made in different places share a sea. Times are in seconds.
  */
 
-export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready';
+export type Heard = 'sea' | 'eat' | 'gulp' | 'spit' | 'dash' | 'tired' | 'warn' | 'lunge' | 'miss' | 'jaw' | 'dusk' | 'join' | 'ready' | 'tick' | 'drum' | 'hit' | 'lost' | 'pop' | 'whizz' | 'pfft' | 'burp' | 'bonk' | 'splat' | 'boing' | 'dizzy';
 /** One recording to choose, or a few of the same thing to take turns. `from` is who made it and its licence. `gain` is only for one that still seems loud or quiet. */
 export interface Take { readonly name: string; readonly files: readonly string[]; readonly from: string; readonly gain?: number }
 
 const USC = 'USC film library, CC0', PARKS = 'US Park Service, public domain', NOAA = 'NOAA, CC0';
 /** The sound of Nibblet, our other fishing game: voices of its synth, some over a recording. */
 const NIBBLET = 'Nibblet', KENNEY = 'Nibblet; Kenney, CC0', PELUDO = 'Nibblet; Peludo, CC0';
+/** Made from nothing by tools/sounds/clock.mjs, bite.mjs, balloon.mjs and bonk.mjs. */
+const OURS = 'Sorry I Ate You';
 const BITE = 'unfa, RoofDog, calebrankin, CC0', DASH = 'florianreichelt, calebrankin, CC0; ConnorM94, CC BY 3.0';
 /**
  * What there is to choose from. The first of each is what the game plays.
@@ -117,6 +120,20 @@ export const TAKES: Readonly<Record<Heard, readonly Take[]>> = {
     { name: 'chime', files: ['ready-chime.mp3'], from: USC },
     { name: 'wood', files: ['ready-wood.mp3'], from: USC },
   ],
+  // The two take turns, as a clock's do.
+  tick: [{ name: 'clock', files: ['clock-tick.mp3', 'clock-tock.mp3'], from: OURS }],
+  drum: [{ name: 'drum', files: ['clock-drum.mp3'], from: OURS }],
+  hit: [{ name: 'blow', files: ['bite-hit.mp3'], from: OURS }],
+  lost: [{ name: 'glass', files: ['bite-lost.mp3'], from: OURS }],
+  // The fish as a balloon: it bursts, whizzes off with a long raspberry or a short one, or keeps it all and burps.
+  pop: [{ name: 'balloon', files: ['balloon-pop.mp3'], from: OURS }],
+  whizz: [{ name: 'raspberry', files: ['balloon-long.mp3'], from: OURS }],
+  pfft: [{ name: 'raspberry', files: ['balloon-short.mp3'], from: OURS }],
+  burp: [{ name: 'burp', files: ['balloon-burp.mp3'], from: OURS }],
+  bonk: [{ name: 'coconut', files: ['bonk-reef.mp3'], from: OURS }],
+  splat: [{ name: 'pane', files: ['bonk-glass.mp3'], from: OURS }],
+  boing: [{ name: 'spring', files: ['bonk-boing.mp3'], from: OURS }],
+  dizzy: [{ name: 'birds', files: ['bonk-dizzy.mp3'], from: OURS }],
 };
 
 export type Tune = 'join' | 'first' | 'second' | 'third' | 'last' | 'result';
@@ -124,25 +141,46 @@ export type Tune = 'join' | 'first' | 'second' | 'third' | 'last' | 'result';
 export const TUNES: Readonly<Record<Tune, string>> = {
   join: 'music-stage-select.ogg', first: 'music-stage-1.ogg', second: 'music-underwater-arena.ogg', third: 'music-stage-2.ogg', last: 'music-boss-fight.ogg', result: 'music-riverside-ride.ogg',
 };
-/** How loud the music is, on average. It stays under the bites. */
-const MUSIC = .05;
+/** What the opening film sounds like, from tools/sounds/film.mjs: music and noises in one, since both are cut to the picture. */
+export const SCORE = 'music-film.mp3';
+/** How loud the music is, on average, where it stays under the bites, and how much of the score is heard, which is all there is while it plays. */
+const MUSIC = .05, FILM = .62;
+/** Per-tune level adjustments where a bright piece still sits louder than the rest once RMS-evened. */
+const TUNE_GAIN: Readonly<Partial<Record<Tune, number>>> = { join: .45 };
 /** Seconds a piece takes to go, and the next to come. It waits a moment for the other, so that two tempos hardly meet. */
 const GO = .9, COME = 1.6, WAIT = .4;
 /** Music from deep down: how much of it is left, and up to what pitch. */
 const DEEP = { loud: .5, clear: 450 }, CLEAR = 12000;
+/** While a game is on, the music lies low as long as nothing is near, and comes out loud and clear as danger does. */
+const CALM = { loud: .8, clear: 2200 }, TENSE = { loud: 1.35, clear: CLEAR };
+/** How tense each step that time runs out makes it, however far off danger is, and how many times quicker, which is half a tone higher too. */
+const PRESSES = .3, QUICKER = 2 ** (1 / 12);
+/** Seconds nothing is heard once time is up, before the night comes. */
+const HUSH = .3;
+/** A bite that hits stops the music like a tape somebody holds: seconds it takes to run down, with nothing lost and with a lot, and seconds of nothing after. */
+const HELD = [.3, .55] as const, GAP = .2;
+/** Each fish lost sounds this many half tones under the first, and seconds after it. More than these are not told apart. */
+const FALLS = [0, 2, 3, 5, 7, 8, 10, 12] as const;
+export const LOSES = .075;
+/** Seconds after a lunge into a wall at which whoever made it springs back, later off the glass, and at which the birds sing. The first moment of it goes by slowly (two.ts). */
+const SPRINGS = { reef: .59, glass: .89 }, SINGS = .45;
 
 /** How loud each is beside the others, once all are evened out. Bites and dashes come often, so they stay soft. */
 const LEVEL: Readonly<Record<Heard, number>> = {
-  sea: .042, eat: .42, gulp: .52, spit: .48, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4,
+  sea: .042, eat: .42, gulp: .52, spit: .48, dash: .42, tired: .2, warn: 1, lunge: .75, miss: .5, jaw: 1, dusk: .5, join: .4, ready: .4, tick: .34, drum: .62, hit: 1, lost: .4, pop: .8, whizz: .8, pfft: .7, burp: .42, bonk: 1, splat: 1, boing: .62, dizzy: .2,
 };
 
 /** `even` brings it to the loudness all of them share. */
 interface Clip { readonly buffer: AudioBuffer; readonly from: number; readonly long: number; readonly even: number }
 interface Voice { readonly source: AudioBufferSourceNode; readonly gain: GainNode; readonly nodes: readonly AudioNode[]; end: number }
+/** What goes on in a game: how near danger is, 0 to 1, and how many steps time has run out (countdown.ts). */
+export interface Mood { readonly danger: number; readonly hurry?: number }
 interface How { pan?: number; rate?: number; loud?: number; after?: number; most?: number; front?: boolean }
 
 const KEY = 'fish-survival-muted';
 /** Works wherever the game is put, also in a folder of a site. */
+// Optional dry takes, e.g. src/voice/just-missed-it.mp3. Missing lines stay text-only.
+const lines = import.meta.glob<string>('./voice/*.mp3', { eager: true, query: '?url', import: 'default' });
 const HOME = `${import.meta.env?.BASE_URL ?? './'}sounds/`;
 /** A sound that waited longer than this for the browser to allow it is old news. */
 const FRESH = .4;
@@ -152,6 +190,8 @@ const WARNING = .45;
 /** When the jaws in jaw.ts meet, after they start to shut. Without motion they are simply there. */
 const SHUT = .3;
 const FADE = .1;
+/** How loud the announcer comes out of his own compressor, and how much of him the room gives back. */
+const SPOKEN = .82, ROOM = .13;
 /** The browser's limiter takes a moment to settle when it is first switched on, and is much too quiet until then. */
 const WARM = .08;
 /** How far under full the limiter steps in, in dB, and what undoes the loudness the browser adds of its own accord for that. */
@@ -169,6 +209,8 @@ export class Sound {
   private water: { clip: Clip; ears: { source: AudioBufferSourceNode; gain: GainNode }[] } | null = null;
   /** The music there should be, and what is playing. */
   private tune: Tune | null = null; private deep = false;
+  /** How tense the music is, 0 to 1, or null where there is nothing to fear, and how fast it plays. */
+  private tense: number | null = null; private pace = 1;
   /** When the next piece may come in: a moment after the last one began to go, however long it took to load. */
   private free = 0;
   private band: { tune: Tune; voice: Voice } | null = null;
@@ -180,6 +222,8 @@ export class Sound {
   private voices: Voice[] = [];
   private fading: Voice[] = [];
   private charge: Voice | null = null;
+  /** The score of the film, and when its first second would have been. */
+  private reel: { voice: Voice; began: number } | null = null;
   private asked = false; private silent = false; private hushed: boolean;
   private late: { at: number; play: () => void } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -214,6 +258,7 @@ export class Sound {
   silence(on: boolean): void {
     if (this.silent === on) return;
     this.silent = on;
+    if (on && this.spoken && this.speaking) this.attempt(() => this.stop(this.spoken!, .03));
     this.settle();
   }
 
@@ -236,12 +281,16 @@ export class Sound {
     this.attempt(() => this.tide(c, .35));
   }
 
-  /** The music from now on, and whether it is heard from `deep` down. The same again changes nothing, so it may be set on every frame. */
-  music(tune: Tune | null, deep = false): void {
-    const c = this.ctx, other = tune !== this.tune, moved = deep !== this.deep;
-    this.tune = tune; this.deep = deep;
+  /** The music from now on, whether it is heard from `deep` down, and in a game what it has to follow. The same again changes nothing, so it may be set on every frame. */
+  music(tune: Tune | null, deep = false, mood?: Mood): void {
+    const hurry = mood?.hurry ?? 0, pace = QUICKER ** hurry;
+    // In steps too small to hear, so that it isn't set for every bit that danger moves.
+    const tense = mood ? Math.round(clamp(Math.max(mood.danger || 0, hurry * PRESSES)) * 20) / 20 : null;
+    const c = this.ctx, other = tune !== this.tune, moved = deep !== this.deep || tense !== this.tense, eases = deep === this.deep && (tense ?? 0) < (this.tense ?? 0), paced = pace !== this.pace;
+    this.tune = tune; this.deep = deep; this.tense = tense; this.pace = pace;
     if (other && !this.hushed) this.gather();
-    if (c && moved) this.attempt(() => this.place(c));
+    if (c && moved) this.attempt(() => this.place(c, eases));
+    if (c && paced) this.attempt(() => { const rate = this.band?.voice.source.playbackRate; rate?.cancelScheduledValues(c.currentTime); rate?.setTargetAtTime(pace, c.currentTime, .2); });
     if (c && other) this.attempt(() => this.strike(c));
   }
 
@@ -268,6 +317,12 @@ export class Sound {
 
   tired(pan: number): void { this.play('tired', { pan, most: .3 }); }
 
+  /** A rising pair by the hunter, distinct from the single ready note in the lobby. */
+  recharged(pan: number): void {
+    this.play('ready', { pan, rate: .8, loud: .8, most: .14 });
+    this.play('ready', { pan, rate: 1.2, after: .1, most: .32 });
+  }
+
   /** The one sound that has to be heard, so the rest makes way for it. Over by the time the lunge begins. */
   warn(pan: number): void {
     this.play('warn', { pan, front: true, most: WARNING - .02 });
@@ -289,6 +344,46 @@ export class Sound {
     this.play('miss', { pan });
   }
 
+  /** The jaws have hit, and shaken `n` out of the fish: a blow, a falling note for each, and the music runs down, is gone for a moment, and is back. */
+  bitten(n: number, pan: number): void {
+    const { charge, ctx: c, band } = this, hard = clamp(n / 5);
+    if (charge) this.attempt(() => this.stop(charge, .06));
+    this.charge = null;
+    this.play('hit', { pan: pan * .5, front: true, loud: lerp(.6, 1, hard), rate: lerp(1.12, .94, hard) });
+    for (const [i, down] of FALLS.slice(0, n).entries()) this.play('lost', { pan, front: true, rate: 2 ** (-down / 12), after: .1 + i * LOSES });
+    if (c && this.heard) this.attempt(() => {
+      const { gain } = this.dip, now = c.currentTime, held = now + lerp(HELD[0], HELD[1], hard), back = held + GAP;
+      // It comes forward as it slows, or nobody would hear that it does.
+      gain.cancelScheduledValues(now); gain.setTargetAtTime(1.7, now, .02); gain.setTargetAtTime(0, held, .025); gain.setTargetAtTime(1, back, .12);
+      const rate = band?.voice.source.playbackRate;
+      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(.25, now, (held - now) * .4); rate?.setTargetAtTime(this.pace, back - .05, .01);
+    });
+  }
+
+  /** The fish goes off like a balloon let go of, for `secs`, `after` a moment in which the sea stands still: the raspberry is as long as that, so a small one is a squeak. */
+  whizz(secs: number, after: number, pan: number): void {
+    const long = secs > .65;
+    this.play('pop', { pan, front: true, rate: lerp(1.35, .85, clamp((secs - .4) / .9)) });
+    this.play(long ? 'whizz' : 'pfft', { pan, front: true, after, loud: this.speaking ? .48 : 1, rate: (long ? 1.1 : .5) / secs });
+  }
+  /** What it ate has gone down, `n` of them: the more, the deeper and the prouder. */
+  burp(n: number, pan: number): void { this.play('burp', { pan, rate: lerp(1.5, .8, clamp((n - 1) / 11)) * lerp(.95, 1.05, Math.random()), loud: lerp(.6, 1.15, clamp(n / 10)) }); }
+  /** A lunge ends in the reef or on the `glass`: a knock, a stumble in the music while it hangs there, a spring, and birds. */
+  bonk(glass: boolean, pan: number): void {
+    const { charge, ctx: c, band } = this, springs = SPRINGS[glass ? 'glass' : 'reef'];
+    if (charge) this.attempt(() => this.stop(charge, .02));
+    this.charge = null;
+    this.play(glass ? 'splat' : 'bonk', { pan: pan * .6, front: true });
+    this.play('boing', { pan, front: true, after: springs, loud: this.speaking ? .38 : 1 });
+    this.play('dizzy', { pan, after: springs + SINGS });
+    if (c && this.heard) this.attempt(() => {
+      const { gain } = this.dip, now = c.currentTime, back = now + SPRINGS.reef;
+      gain.cancelScheduledValues(now); gain.setTargetAtTime(0, now + .02, .05); gain.setTargetAtTime(1, back, .1);
+      const rate = band?.voice.source.playbackRate;
+      rate?.cancelScheduledValues(now); rate?.setTargetAtTime(.35, now, .06); rate?.setTargetAtTime(this.pace, back - .1, .07);
+    });
+  }
+
   /** Call it as the jaws start to shut on the screen: all else goes quiet at once, and the clack comes as they meet. */
   jaw(): void {
     let shut = SHUT;
@@ -305,10 +400,53 @@ export class Sound {
     this.play('jaw', { front: true, after: shut });
   }
 
-  dusk(): void {
+  /** The day is over. If its time ran `out`, nothing at all is heard first, for a moment. */
+  dusk(out = false): void {
     const c = this.ctx;
-    if (c && this.heard) this.attempt(() => { this.stopAll(.2); this.dive(c, .4, .15, 1.8, .6); });
-    this.play('dusk', { front: true });
+    if (c && this.heard) this.attempt(() => {
+      if (!out) { this.stopAll(.2); this.dive(c, .4, .15, 1.8, .6); return; }
+      const { gain } = this.hush, now = c.currentTime;
+      this.stopAll(.03);
+      gain.cancelScheduledValues(now); gain.setTargetAtTime(0, now, .008); gain.setTargetAtTime(1, now + HUSH, .3);
+      this.dive(c, 0, .008, HUSH + 1.8, .6);
+      this.dip.gain.setTargetAtTime(.4, now + HUSH, .3);
+    });
+    this.play('dusk', { front: true, after: out ? HUSH : 0 });
+  }
+
+  /** The clock of the last seconds, louder the later it is (`k`, 0 to 1), and light between two seconds. The growl still drowns it. */
+  tick(k = 1, whole = true): void { this.play('tick', { loud: lerp(.6, 1, k) * (whole ? 1 : .75) }); }
+  /** The drum under it. */
+  drum(k = 1, whole = true): void { this.play('drum', { loud: lerp(.5, 1, k) * (whole ? 1 : .45), rate: whole ? 1 : 1.12 }); }
+
+  /**
+   * The score of the opening film from `at` seconds into it, or an end to it. Called on every frame: it starts it, sets it
+   * right when it is far off, and says where in it the ear is, so that the picture can keep to it. Null while it can't be heard.
+   */
+  film(at: number | null): number | null {
+    const c = this.ctx, clip = this.clips.get(SCORE);
+    if (at !== null && (!c || !this.heard || !clip || at >= clip.long)) return null;
+    let ear: number | null = null;
+    this.attempt(() => {
+      const { reel } = this, lag = (c as AudioContext).outputLatency || 0;
+      if (reel && (at === null || Math.abs(c!.currentTime - reel.began - lag - at) > .5)) this.stop(reel.voice, at === null ? .12 : .03);
+      if (at === null) return;
+      if (!this.reel) {
+        const source = c!.createBufferSource(), gain = c!.createGain(), start = Math.max(c!.currentTime + .005, WARM);
+        // Some speakers are late, those without a wire most of all. It starts as far on, to come out of them where the film is.
+        const from = Math.min(at + lag, clip!.long);
+        source.buffer = clip!.buffer;
+        gain.gain.value = 0;
+        gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(FILM, start + .01);
+        source.connect(gain).connect(this.front);
+        source.start(start, from);
+        const voice = { source, gain, nodes: [source, gain], end: start + clip!.long - from };
+        this.voices.push(voice);
+        this.reel = { voice, began: start - from };
+      }
+      ear = c!.currentTime - this.reel!.began - lag;
+    });
+    return ear;
   }
 
   join(): void { this.play('join', { front: true }); }
@@ -334,17 +472,24 @@ export class Sound {
       if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, what as Heard));
       else if (what === 'sea') this.attempt(() => this.flood(c));
     }
+    // Give the title and film priority. A turn always opens with a few quiet seconds.
+    if (c && this.tune && this.tune !== 'join' && this.tune !== 'result') for (const file of Object.keys(lines)) {
+      if (!this.bytes.has(file)) this.bytes.set(file, this.fetch(file));
+      if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, 'voice'));
+    }
     // All of the music is fetched as soon as any is wanted, but a piece takes a lot of room unpacked, so that waits for its turn.
     const { tune } = this;
-    if (tune) for (const file of [TUNES[tune], ...Object.values(TUNES)]) if (!this.bytes.has(file)) this.bytes.set(file, this.fetch(file));
-    if (tune && c && !this.decoded.has(TUNES[tune])) this.decoded.set(TUNES[tune], this.unpack(c, TUNES[tune], 'music'));
+    if (tune) for (const file of [TUNES[tune], SCORE, ...Object.values(TUNES)]) if (!this.bytes.has(file)) this.bytes.set(file, this.fetch(file));
+    // The film follows the joining at once, and is cut to its score, which has to be there by then.
+    if (c) for (const file of tune === 'join' ? [TUNES.join, SCORE] : tune ? [TUNES[tune]] : []) if (!this.decoded.has(file)) this.decoded.set(file, this.unpack(c, file, 'music'));
   }
 
   private async fetch(file: string): Promise<ArrayBuffer | null> {
-    try { const r = await fetch(HOME + file); return r.ok ? await r.arrayBuffer() : null; } catch { return null; }
+    // The score keeps its name when the film is cut anew, so an old one that the browser has kept would no longer fit.
+    try { const r = await fetch(lines[file] ?? HOME + file, file === SCORE ? { cache: 'no-cache' } : undefined); return r.ok ? await r.arrayBuffer() : null; } catch { return null; }
   }
 
-  private async unpack(c: BaseAudioContext, file: string, what: Heard | 'music'): Promise<void> {
+  private async unpack(c: BaseAudioContext, file: string, what: Heard | 'music' | 'voice'): Promise<void> {
     try {
       const bytes = await this.bytes.get(file);
       if (!bytes) return;
@@ -383,21 +528,28 @@ export class Sound {
     if (!tune || !clip || this.band) return;
     // It comes and goes by a fader each, so that it can go while it is still coming.
     const source = c.createBufferSource(), rise = c.createGain(), gain = c.createGain(), at = Math.max(now, WARM, this.free);
-    source.buffer = clip.buffer; source.loop = true;
+    source.buffer = clip.buffer; source.loop = true; source.playbackRate.value = this.pace;
     rise.gain.value = 0;
     rise.gain.setValueAtTime(0, at);
+    const full = MUSIC * clip.even * (TUNE_GAIN[tune] ?? 1);
     // An even swell to the ear, where a straight line would jump out of the silence.
-    for (let i = 1; i <= 16; i++) rise.gain.linearRampToValueAtTime(MUSIC * clip.even * (i / 16) ** 2, at + COME * i / 16);
+    for (let i = 1; i <= 16; i++) rise.gain.linearRampToValueAtTime(full * (i / 16) ** 2, at + COME * i / 16);
     source.connect(rise).connect(gain).connect(this.far);
     source.start(at);
     this.band = { tune, voice: { source, gain, nodes: [source, rise, gain], end: Infinity } };
   }
 
-  /** Down into the deep, or up out of it, which is quicker. */
-  private place(c: BaseAudioContext): void {
-    const { deep } = this, now = c.currentTime;
-    this.near.gain.setTargetAtTime(deep ? DEEP.loud : 1, now, deep ? .35 : .15);
-    this.far.frequency.setTargetAtTime(deep ? DEEP.clear : CLEAR, now, deep ? .2 : .4);
+  /** How loud and how clear the music is where it is now. */
+  private get air(): { loud: number; clear: number } {
+    const { deep, tense } = this;
+    // An even way up to the ear, which hears pitch in steps of so many times.
+    return deep ? DEEP : tense === null ? { loud: 1, clear: CLEAR } : { loud: lerp(CALM.loud, TENSE.loud, tense), clear: CALM.clear * (TENSE.clear / CALM.clear) ** tense };
+  }
+  /** Down into the deep, or up out of it, which is quicker. Danger is there at once too, and is got over slowly (`eases`). */
+  private place(c: BaseAudioContext, eases = false): void {
+    const { deep, air } = this, now = c.currentTime;
+    this.near.gain.setTargetAtTime(air.loud, now, eases ? .7 : deep ? .35 : .15);
+    this.far.frequency.setTargetAtTime(air.clear, now, eases ? .7 : deep ? .2 : .4);
   }
 
   /** The music makes way: down to `to`, and up again `after` seconds. `down` and `up` are how gently. */
@@ -427,11 +579,46 @@ export class Sound {
       return null;
     }
     this.last.set(what, file);
+    return this.startClip(c, clip, LEVEL[what] * (take.gain ?? 1), how);
+  }
+
+  private spoken: Voice | null = null;
+  private booth?: BiquadFilterNode;
+
+  /** The announcer, close to the mic: no rumble, clear consonants, every word about as loud. The room is only felt, never heard as an echo. */
+  private announcerBus(c: BaseAudioContext): AudioNode {
+    if (this.booth) return this.booth;
+    const band = (type: BiquadFilterType, f: number, q: number, db = 0) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = db; return b; };
+    const rumble = band('highpass', 95, .7), mud = band('peaking', 280, .9, -2.5), words = band('peaking', 2600, 1, 3.5);
+    const even = c.createDynamicsCompressor(), level = c.createGain(), room = c.createConvolver();
+    even.threshold.value = -24; even.knee.value = 10; even.ratio.value = 3; even.attack.value = .005; even.release.value = .12;
+    level.gain.value = SPOKEN;
+    room.normalize = false; room.buffer = booth(c);
+    rumble.connect(mud).connect(words).connect(even).connect(level).connect(this.effects);
+    level.connect(room).connect(this.effects);
+    return this.booth = rumble;
+  }
+
+  private get speaking(): boolean {
+    return !!this.spoken && !!this.ctx && this.spoken.end > this.ctx.currentTime;
+  }
+
+  announce(line: string): void {
+    const key = line.toLowerCase().replaceAll('’', '').replace(/[^a-z]+/g, '-').replace(/-$/, '');
+    const clip = this.clips.get(`./voice/${key}.mp3`);
+    const c = this.ctx;
+    if (!clip || !c || !this.heard) return;
+    this.attempt(() => {
+      this.spoken = this.startClip(c, clip, .78, { after: .14 }, this.announcerBus(c));
+    });
+  }
+
+  private startClip(c: BaseAudioContext, clip: Clip, level: number, how: How, output: AudioNode = how.front ? this.front : this.effects): Voice | null {
     let made: Voice | null = null;
     this.attempt(() => {
-      const { pan, rate = 1, loud = 1, after = 0, most = Infinity, front } = how;
+      const { pan, rate = 1, loud = 1, after = 0, most = Infinity } = how;
       const source = c.createBufferSource(), gain = c.createGain(), nodes: AudioNode[] = [source, gain];
-      const at = Math.max(c.currentTime + .005, WARM) + after, long = Math.min(most, clip.long / rate), full = LEVEL[what] * clip.even * (take.gain ?? 1) * loud, fade = Math.min(.08, long * .3);
+      const at = Math.max(c.currentTime + .005, WARM) + after, long = Math.min(most, clip.long / rate), full = level * clip.even * loud, fade = Math.min(.08, long * .3);
       this.sweep(c.currentTime);
       while (this.voices.length >= MOST) this.stop(this.voices[0], .02);
       source.buffer = clip.buffer; source.playbackRate.value = rate;
@@ -440,7 +627,7 @@ export class Sound {
       gain.gain.setValueAtTime(full, at + long - fade); gain.gain.linearRampToValueAtTime(0, at + long);
       source.connect(gain);
       // Both players share the speakers, so nothing goes all the way to one side.
-      this.toSide(c, gain, pan === undefined ? undefined : clamp(pan, -1, 1) * .75 || 0, front ? this.front : this.effects, nodes);
+      this.toSide(c, gain, pan === undefined ? undefined : clamp(pan, -1, 1) * .75 || 0, output, nodes);
       source.start(at, clip.from); source.stop(at + long + .01);
       made = { source, gain, nodes, end: at + long + .01 };
       this.voices.push(made);
@@ -470,6 +657,7 @@ export class Sound {
   private stop(v: Voice, over: number): void {
     const now = this.ctx!.currentTime, { gain } = v.gain;
     this.voices = this.voices.filter(o => o !== v);
+    if (this.reel?.voice === v) this.reel = null;
     if (v.end <= now) { this.fading.push(v); return; }
     // From wherever its loudness is: a fader of its own, since a ramp that is under way can't be taken over everywhere.
     if (gain.cancelAndHoldAtTime) gain.cancelAndHoldAtTime(now); else gain.cancelScheduledValues(now);
@@ -481,7 +669,7 @@ export class Sound {
 
   private stopAll(over: number): void {
     if (this.ctx) for (const v of this.voices) this.stop(v, over);
-    this.charge = null;
+    this.charge = this.spoken = null;
   }
 
   /** Lets go of what has finished. */
@@ -521,7 +709,7 @@ export class Sound {
     const low = (f: number) => { const b = c.createBiquadFilter(); b.type = 'lowpass'; b.frequency.value = f; b.Q.value = .5; return b; };
     this.effects = gain(1); this.front = gain(1); this.hush = gain(1); this.master = gain(1); this.wash = gain(0);
     this.veil = low(3200); this.muffle = low(12000);
-    this.far = low(this.deep ? DEEP.clear : CLEAR); this.near = gain(this.deep ? DEEP.loud : 1); this.dip = gain(1);
+    this.far = low(this.air.clear); this.near = gain(this.air.loud); this.dip = gain(1);
     const water = low(9000), limiter = c.createDynamicsCompressor(), back = gain(LIFT), ceiling = c.createWaveShaper();
     // It only works when several sounds meet.
     limiter.threshold.value = -LIMIT; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = .002; limiter.release.value = .12;
@@ -534,6 +722,25 @@ export class Sound {
     water.connect(limiter).connect(back).connect(ceiling).connect(this.master).connect(c.destination);
     this.tide(c, .5);
   }
+}
+
+/** A small room, a little different to each ear: over in a fifth of a second, and far under the voice itself. */
+function booth(c: BaseAudioContext): AudioBuffer {
+  const hz = c.sampleRate, room = c.createBuffer(2, Math.ceil(hz * .2), hz), start = Math.round(.012 * hz);
+  let seed = 41;
+  for (let ear = 0; ear < 2; ear++) {
+    const samples = room.getChannelData(ear);
+    let energy = 0, soft = 0;
+    for (let i = start; i < samples.length; i++) {
+      seed = Math.imul(1664525, seed) + 1013904223 | 0;
+      // Dull, as walls are, so that it adds no hiss to an s.
+      soft += (seed / 2147483648 - soft) * .35;
+      samples[i] = soft * Math.exp(-26 * (i - start) / hz);
+      energy += samples[i] ** 2;
+    }
+    for (let i = start; i < samples.length; i++) samples[i] *= ROOM / Math.sqrt(energy);
+  }
+  return room;
 }
 
 /** Where a recording really starts and ends. Encoders and people both leave silence round it, which would make it late. */

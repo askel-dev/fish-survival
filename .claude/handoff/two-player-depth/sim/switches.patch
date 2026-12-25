@@ -1,0 +1,261 @@
+diff --git a/src/duel.ts b/src/duel.ts
+index 126aa68..dbce429 100644
+--- a/src/duel.ts
++++ b/src/duel.ts
+@@ -2,7 +2,7 @@ import { bites } from './hunt';
+ import { laneOf, placeIn, pull, type Lane } from './lane';
+ import type { Steering } from './player';
+ import { Shoals, type Fish } from './shoal';
+-import { KINDS, Swimmer, type Bounds } from './swimmer';
++import { KINDS, Swimmer, TRY, type Bounds } from './swimmer';
+ 
+ /** The still view of the home reef a turn is played in, unless the page asks for one of its own size about the same middle. */
+ export const ARENA = { x0: 900, y0: 1000, x1: 1500, y1: 1330 } as const;
+@@ -22,6 +22,20 @@ const NEAR = 140;
+ /** Steps the sea runs before a turn, so the schools are there when it opens. */
+ const SETTLE = 90;
+ 
++/** PROTOTYPE switches, for the simulations. */
++export const RULES = {
++  /** What is not digested is spilled by a bite; how many a dash spits out (a share below 1). */
++  spill: false, spit: 0,
++  /** Seconds of sun a bite takes, and whether both go back to their places. */
++  sun: BITE, reset: true,
++  /** After a bite without a reset: how long the jaws can't bite again, and how long the hunter chews. */
++  safe: 0, chews: 1.2,
++  /** Fish this long or longer are gold: what one is worth, and how long it takes to go down. */
++  gold: Infinity, worth: 3, gulp: 1.5,
++  /** The hunter's start: bubbles, seconds without a lunge. */
++  air: 0, opening: OPENING as number, again: AGAIN as number, nofeed: false,
++};
++
+ export type DuelEvent =
+   | { kind: 'eat'; x: number; y: number; size: number }
+   /** The hunter has eaten, which gives it a bubble. */
+@@ -51,6 +65,11 @@ export class Duel {
+   drawn = 0;
+   readonly shoals = new Shoals(BARREN);
+   private happened: DuelEvent[] = [];
++  /** PROTOTYPE: what it has eaten and not digested, the oldest first. */
++  gut: { f: Fish; n: number }[] = [];
++  get risk(): number { return this.gut.reduce((a, g) => a + g.n, 0); }
++  private safe = 0;
++  spilled = 0;
+   private count = 0;
+   private elapsed = 0;
+   private ended: '' | Ending = '';
+@@ -61,7 +80,7 @@ export class Duel {
+ 
+   /** The same `seed` gives both turns of a match the same sea to start from. One more than `mark` wins. */
+   constructor(seed = 31, private readonly arena: Bounds = ARENA, private readonly mark = Infinity) {
+-    this.place(OPENING);
++    this.place(RULES.opening);
+     this.shoals.reseed(seed);
+     for (let i = 0; i < SETTLE; i++) this.sea(1 / 60);
+   }
+@@ -72,7 +91,7 @@ export class Duel {
+     // Far enough apart that both have time to look round first.
+     this.fish = new Swimmer(KINDS.orange, arena, x1 - 110, y0 + 95, Math.PI);
+     this.lane = null;
+-    this.hunter = new Swimmer(KINDS.hammerhead, arena, x0 + 45, y1 - 45, 0, 0);
++    this.hunter = new Swimmer(KINDS.hammerhead, arena, x0 + 45, y1 - 45, 0, RULES.air);
+     this.hunter.rest(wait);
+   }
+ 
+@@ -85,7 +104,7 @@ export class Duel {
+   /** The fish is between the jaws, and the turn waits for `resume`. */
+   get bitten(): boolean { return this.gulped; }
+   /** What the hunter could eat: those too big for the fish, so neither takes the other's. None while it is full. */
+-  get food(): readonly Fish[] { return this.hunter.wants ? this.shoals.over(this.fish.length) : []; }
++  get food(): readonly Fish[] { return this.hunter.wants && !RULES.nofeed ? this.shoals.over(this.fish.length) : []; }
+ 
+   cancelAim(): void {
+     this.hunter.cancelAim();
+@@ -96,9 +115,11 @@ export class Duel {
+     this.happened = [];
+     if (this.ended || this.gulped) return;
+     this.elapsed += dt;
++    this.safe = Math.max(0, this.safe - dt);
+     const { fish: f, hunter: h } = this, could = { fish: f.ready, hunter: h.ready };
+     this.move(dt, fish, hunter);
+     this.pass(dt);
++    if (TRY.pause) { if (this.fish.since > TRY.pause) this.gut.length = 0; } else while (this.gut.length && this.risk - this.gut[0].n >= this.fish.belly) this.gut.shift();
+     this.eat();
+     this.feed();
+     for (const who of ['fish', 'hunter'] as const) {
+@@ -109,21 +130,41 @@ export class Duel {
+     }
+     // Nothing takes a win away, not even a bite in the same moment.
+     if (this.count > this.mark) this.end('won');
+-    else if (h.bursting && bites(h.x, h.y, h.heading, h.length, f.x, f.y, f.heading, f.length)) this.bite();
++    else if (!this.safe && h.bursting && bites(h.x, h.y, h.heading, h.length, f.x, f.y, f.heading, f.length)) this.bite();
+     else if (this.elapsed > TURN - 1e-6) { this.elapsed = TURN; this.end('dusk'); }
+   }
+ 
+   private bite(): void {
+-    if (this.left < BITE + SPARE) { this.end('caught'); return; }
++    if (!RULES.reset) {
++      if (RULES.sun && this.left < RULES.sun + SPARE) { this.end('caught'); return; }
++      this.happened.push({ kind: 'bitten', x: this.fish.x, y: this.fish.y });
++      this.elapsed += RULES.sun;
++      if (RULES.spill) this.lose(this.gut.length);
++      this.safe = RULES.safe;
++      this.hunter.chew(RULES.chews);
++      return;
++    }
++    if (RULES.spill) this.lose(this.gut.length);
++    if (this.left < RULES.sun + SPARE) { this.end('caught'); return; }
+     this.gulped = true;
+     this.happened.push({ kind: 'bitten', x: this.fish.x, y: this.fish.y });
+   }
++  /** PROTOTYPE: the last `n` it ate get out of its mouth again, and off to all sides. The count drops by as many. */
++  private lose(n: number): void {
++    const { fish: f } = this, out = this.gut.splice(Math.max(0, this.gut.length - n));
++    out.forEach((q, i) => {
++      const way = f.heading + Math.PI + (i - (out.length - 1) / 2) * Math.min(.9, 5 / out.length), to = { x: f.x + Math.cos(way) * 10, y: f.y + Math.sin(way) * 10 };
++      this.count -= q.n; this.spilled += q.n;
++      this.shoals.release(q.f, f.fits(to.x, to.y) ? to.x : f.x, f.fits(to.x, to.y) ? to.y : f.y, way);
++    });
++    f.belly = Math.min(f.belly, this.risk);
++  }
+   /** After a bite: later in the day, with both back in their places. The count stands and the sea is as it was. `drift` before the next `tick`, or a button still down is a press. */
+   resume(): void {
+     if (!this.gulped) return;
+     this.gulped = false;
+-    this.elapsed += BITE;
+-    this.place(AGAIN);
++    this.elapsed += RULES.sun;
++    this.place(RULES.again);
+   }
+ 
+   /** Time outside the turn: the sea goes on, and each animal nudges the way its player steers. Nothing counts. */
+@@ -143,6 +184,7 @@ export class Duel {
+   private move(dt: number, fish: Steering, hunter: Steering): void {
+     const { fish: f, hunter: h, shoals } = this;
+     const swam = f.tick(dt, fish), hunted = h.tick(dt, hunter);
++    if (swam === 'burst' && RULES.spit) this.lose(RULES.spit < 1 ? Math.ceil(this.gut.length * RULES.spit) : RULES.spit);
+     if (swam === 'burst' || swam === 'tired') this.happened.push({ kind: swam === 'burst' ? 'dash' : 'tired', who: 'fish', x: f.x, y: f.y });
+     if (hunted === 'tired') this.happened.push({ kind: 'tired', who: 'hunter', x: h.x, y: h.y });
+     else if (hunted) this.happened.push({ kind: hunted === 'done' ? 'miss' : hunted === 'burst' ? 'lunge' : 'warn', x: h.x, y: h.y });
+@@ -178,8 +220,11 @@ export class Duel {
+     if (this.elapsed - this.lastBite < GULP) return;
+     const meal = this.shoals.bite(this.fish);
+     if (!meal) return;
+-    this.count++;
+-    this.fish.fill();
++    const gold = meal.above.len >= RULES.gold;
++    this.count += gold ? RULES.worth : 1;
++    this.fish.fill(gold ? RULES.worth : 1);
++    if (gold) this.fish.gulping = RULES.gulp;
++    if (RULES.spill || RULES.spit) this.gut.push({ f: meal, n: gold ? RULES.worth : 1 });
+     this.lastBite = this.elapsed;
+     this.happened.push({ kind: 'eat', x: meal.x, y: meal.y, size: meal.above.len });
+   }
+diff --git a/src/swimmer.ts b/src/swimmer.ts
+index 74e3846..4327e60 100644
+--- a/src/swimmer.ts
++++ b/src/swimmer.ts
+@@ -69,6 +69,9 @@ const DIGESTS = 1.5, FULL = 10, HEAVY = .5;
+ /** Seconds the jaws take to open and to shut. */
+ const OPENS = .12, SHUTS = .16;
+ 
++/** PROTOTYPE switches, for the simulations. */
++export const TRY = { heavyDash: 0, hook: 0, hookAims: 3, feint: 0, feintCost: 1, digests: DIGESTS, pause: 0, full: FULL, laden: .6 };
++
+ /** A hunter aims while held, then warns on release. */
+ export type Stage = 'swim' | 'aim' | 'warn' | 'burst' | 'spent';
+ /** What a step brought: it began to warn or burst, a burst ran out, or its button was pressed with no bubble left. */
+@@ -87,6 +90,10 @@ export class Swimmer {
+   jaws = 0;
+   /** How many fish it has yet to digest. They slow its cruise, never its burst: greed makes it easy to catch, and a dash still gets it away. */
+   belly = 0;
++  /** PROTOTYPE: seconds a mouthful still takes to go down. */
++  gulping = 0;
++  /** PROTOTYPE: seconds since its last meal. */
++  since = 0;
+   readonly knock = new Knock();
+   private now: Stage = 'swim';
+   /** Seconds left of what it is busy with. */
+@@ -97,6 +104,7 @@ export class Swimmer {
+   private wait = 0;
+   private waits = 0;
+   private turnRate = 0;
++  hooked = false;
+   /** Where it was when it began to drift. */
+   private moored: { x: number; y: number } | null = null;
+ 
+@@ -124,9 +132,11 @@ export class Swimmer {
+   get ripe(): number { return this.waits ? 1 - this.wait / this.waits : 1; }
+ 
+   /** How full it is, 0 to 1. */
+-  get full(): number { return clamp(this.belly / FULL); }
++  get full(): number { return clamp(this.belly / TRY.full); }
+   /** One more eaten. It gets no fuller than it can look. */
+-  fill(): void { this.belly = Math.min(FULL, this.belly + 1); }
++  fill(n = 1): void { this.since = 0; this.belly = Math.min(TRY.full, this.belly + n); }
++  /** PROTOTYPE: the jaws have shut on something: slow for `secs`. */
++  chew(secs: number): void { this.begin('spent', secs); }
+ 
+   /** Whether its middle can be at a spot. */
+   fits(x: number, y: number): boolean {
+@@ -137,7 +147,9 @@ export class Swimmer {
+ 
+   tick(dt: number, input: Steering): Act {
+     const did = this.act(dt, input.fast);
+-    this.belly = Math.max(0, this.belly - dt / DIGESTS);
++    this.since += dt;
++    if (this.since > TRY.pause) this.belly = Math.max(0, this.belly - dt / TRY.digests);
++    this.gulping = Math.max(0, this.gulping - dt);
+     this.moored = null;
+     this.swim(dt, input);
+     return did;
+@@ -146,6 +158,8 @@ export class Swimmer {
+   /** Keep the button held so a cancelled lunge can't start again until a fresh press. */
+   cancelAim(): void {
+     if (this.now === 'aim') this.begin('swim', 0);
++    // PROTOTYPE: called off while the water already ripples.
++    if (TRY.feint && this.now === 'warn' && this.left > TRY.feint) { this.begin('swim', 0); this.air = Math.min(this.kind.bubbles, this.air + 1 - TRY.feintCost); }
+     this.early = 0;
+   }
+ 
+@@ -199,11 +213,13 @@ export class Swimmer {
+     if (this.now === 'swim' || this.now === 'spent') this.air = Math.min(kind.bubbles, this.air + dt / kind.refill);
+     // The hair's breadth is for steps that don't add up to a whole time exactly.
+     if (this.now !== 'swim' && (this.left -= dt) < 1e-6) {
+-      if (this.now === 'warn') { this.begin('burst', kind.burst.lasts); did = 'burst'; }
++      if (this.now === 'warn') { this.hooked = false; this.begin('burst', kind.burst.lasts); did = 'burst'; }
+       else if (this.now === 'burst') { this.begin(kind.spent ? 'spent' : 'swim', kind.spent); did = 'done'; }
+       else this.begin('swim', 0);
+     }
+     if ((this.wait -= dt) < 1e-6) this.wait = 0;
++    // PROTOTYPE: pressed again in the lunge, a second bubble coils it up once more.
++    if (TRY.hook && kind.warns && this.now === 'burst' && pressed && !this.held && this.air >= 1) { this.held = true; this.air--; this.begin('warn', TRY.hook); this.hooked = true; return 'warn'; }
+     this.early = pressed && !this.held ? EARLY : Math.max(0, this.early - dt);
+     this.held = pressed;
+     if (this.now !== 'swim' || !this.early) return did;
+@@ -219,14 +235,14 @@ export class Swimmer {
+     const aim = Math.min(1, Math.hypot(input.x, input.y)), burst = now === 'burst', strength = burst ? 1 : aim;
+     const angle = Math.atan2(input.y, input.x) - this.heading, turn = aim ? Math.atan2(Math.sin(angle), Math.cos(angle)) : 0;
+     // Slow, it can curl round tightly; at speed it carves an arc.
+-    const [still, fast] = kind.turn, limit = burst ? kind.burst.turn : now === 'warn' ? kind.aims : lerp(still, fast, clamp(this.speed / FAST));
++    const [still, fast] = kind.turn, limit = burst ? kind.burst.turn : now === 'warn' ? (this.hooked ? TRY.hookAims : kind.aims) : lerp(still, fast, clamp(this.speed / FAST));
+     this.turnRate = lerp(this.turnRate, clamp(turn * 7, -limit, limit), ease(kind.nimble));
+     this.heading += this.turnRate * dt;
+     this.bend = lerp(this.bend, clamp(this.turnRate / (still * .67) + turn * .16, -1, 1), ease(9));
+ 
+     // A few strokes at cruising pace, then a short glide.
+     const stroke = .5 + .5 * Math.cos(this.phase * .5);
+-    const pace = burst ? kind.burst.speed : kind.cruise * (1 - HEAVY * this.full) * (1 - kind.glide * (1 - stroke)) * (now === 'aim' || now === 'warn' ? AIMING : now === 'spent' ? SLOWED : 1);
++    const pace = burst ? kind.burst.speed * (kind.warns ? 1 : 1 - TRY.heavyDash * this.full) : kind.cruise * (1 - HEAVY * this.full) * (this.gulping ? TRY.laden : 1) * (1 - kind.glide * (1 - stroke)) * (now === 'aim' || now === 'warn' ? AIMING : now === 'spent' ? SLOWED : 1);
+     const target = strength * pace * Math.max(.1, Math.cos(turn));
+     this.effort = lerp(this.effort, strength * (burst ? 1.25 : .35 + .7 * stroke) + .35 * Math.abs(this.bend), ease(8));
+     this.phase += dt * (kind.tail[0] + this.effort * kind.tail[1]);
+@@ -235,7 +251,7 @@ export class Swimmer {
+     const cos = Math.cos(this.heading), sin = Math.sin(this.heading);
+     let forward = this.vx * cos + this.vy * sin;
+     const sideways = (this.vy * cos - this.vx * sin) * Math.exp(-dt * kind.grip);
+-    const response = burst ? 19 : now === 'spent' ? BRAKES : !strength ? kind.coast : Math.abs(turn) > .65 ? kind.gather * 1.7 : forward < target ? kind.gather : kind.gather * .85;
++    const response = burst ? 19 : now === 'spent' || (now === 'warn' && this.hooked) ? BRAKES : !strength ? kind.coast : Math.abs(turn) > .65 ? kind.gather * 1.7 : forward < target ? kind.gather : kind.gather * .85;
+     forward = lerp(forward, target, ease(response));
+     this.vx = cos * forward - sin * sideways;
+     this.vy = sin * forward + cos * sideways;

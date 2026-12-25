@@ -1,4 +1,5 @@
 import { drawOrange, orangeFish } from './cast';
+import { Goggle } from './goggle';
 import { clamp, lerp } from './grid';
 import { depthOf } from './ground';
 import { Knock } from './knock';
@@ -47,6 +48,7 @@ export class Player {
   /** How big the last meal was next to the fish, 0 to 1. */
   ate = 0;
   readonly knock = new Knock();
+  readonly eyes = new Goggle();
   /** How far through its tail's beat, how hard it curves (-1 to 1), and how hard it swims. */
   phase = 0;
   bend = 0;
@@ -68,13 +70,17 @@ export class Player {
   get speed(): number { return Math.hypot(this.vx, this.vy); }
   get length(): number { return this.art.len; }
   get dashing(): boolean { return this.burst > 0; }
+  /** Dashing or sprinting: cuts straight through a hunter's pull. */
+  get fast(): boolean { return this.burst > 0 || this.sprinting; }
 
-  eat(size: number): void {
+  /** `gold`: it was a mouthful when it came into view, and is worth as much still. */
+  eat(size: number, gold = false): void {
     this.eaten++;
+    this.eyes.glad();
     this.ate = clamp(size / this.length);
     // Mouthfuls (70–99% of our length) grow the fish fastest; smaller fish give little. Keep fractional gains.
     const ratio = size / this.length;
-    this.growth += ratio >= BIG
+    this.growth += gold || ratio >= BIG
       ? 2 * ratio * ratio * (START_LENGTH / this.length) ** .7
       : .4 * ratio * ratio * (START_LENGTH / this.length);
     const length = Math.min(MAX_LENGTH, START_LENGTH + Math.floor(this.growth));
@@ -108,11 +114,12 @@ export class Player {
     const strength = fast ? 1 : aim;
     const angle = Math.atan2(input.y, input.x) - this.heading;
     const turn = aim ? Math.atan2(Math.sin(angle), Math.cos(angle)) : 0;
-    // At low speeds the fish can curl round tightly; at speed it carves an arc.
-    const limit = lerp(7.5, 3.2, clamp(this.speed / 122));
-    this.turnRate = lerp(this.turnRate, clamp(turn * 7, -limit, limit), 1 - Math.exp(-dt * 13));
+    // At low speeds the fish can curl round tightly; at speed it carves an arc, and a dash is stiffer still.
+    // Swimming, it turns as the orange fish does in the game for two (swimmer.ts).
+    const [still, atSpeed] = this.dashing ? [7.5, 3.2] : [10, 6], limit = lerp(still, atSpeed, clamp(this.speed / 122));
+    this.turnRate = lerp(this.turnRate, clamp(turn * 9, -limit, limit), 1 - Math.exp(-dt * 18));
     this.heading += this.turnRate * dt;
-    this.bend = lerp(this.bend, clamp(this.turnRate / 5 + turn * .16, -1, 1), 1 - Math.exp(-dt * 9));
+    this.bend = lerp(this.bend, clamp(this.turnRate / 6.7 + turn * .16, -1, 1), 1 - Math.exp(-dt * 9));
 
     // A few strokes at cruising pace, then a short glide. A sprint keeps stroking.
     const stroke = .5 + .5 * Math.cos(this.phase * .5);
@@ -126,7 +133,7 @@ export class Player {
     // velocity carries the fish into a turn or a glide until that drag takes it away.
     const cos = Math.cos(this.heading), sin = Math.sin(this.heading);
     let forward = this.vx * cos + this.vy * sin;
-    const sideways = (this.vy * cos - this.vx * sin) * Math.exp(-dt * 10);
+    const sideways = (this.vy * cos - this.vx * sin) * Math.exp(-dt * 13);
     const response = this.dashing ? 19 : !strength ? 3.5 : Math.abs(turn) > .65 ? 8 : forward < target ? 4.8 : 4;
     forward = lerp(forward, target, 1 - Math.exp(-dt * response));
     this.vx = cos * forward - sin * sideways;
@@ -153,7 +160,8 @@ export class Player {
   }
 
   draw(view: Painter): void {
-    const { x, y, heading, deep, phase, bend, effort } = this;
-    drawOrange(view, { x, y, heading, deep, phase, bend, effort }, this.art, Math.round(lerp(SURFACE, 70, this.sunk)), lerp(1, .4, this.sunk));
+    const { art, sunk } = this, shown = Math.round(lerp(SURFACE, 70, sunk)), shine = lerp(1, .4, sunk);
+    drawOrange(view, this, art, shown, shine);
+    this.eyes.draw(view, this, art, shown, shine);
   }
 }

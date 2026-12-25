@@ -3,10 +3,11 @@ import { bubbles } from './bubbles';
 import { clamp, lerp, TAU } from './grid';
 import { depthOf } from './ground';
 import { ink, lit } from './kit';
+import { Tear } from './lane';
 import { P } from './palette';
 import { envAt, type Env } from './light';
 import { WORLD } from './map';
-import { GULP, LADEN, drawMouthful, isMouthful } from './mouthful';
+import { GULP, LADEN, drawMouthful, isGold } from './mouthful';
 import { Player, type Steering } from './player';
 import { STARTS } from './seen';
 import { SHARK_LENGTH, Shark } from './shark';
@@ -28,6 +29,7 @@ export class Game {
   readonly shoals: Shoals;
   readonly camera = { x: 0, y: 0, w: 0, h: 0 };
   private readonly breath = new Breath();
+  private readonly tear = new Tear();
   private t = 0;
   private env: Env;
   elapsed = 0;
@@ -62,11 +64,22 @@ export class Game {
 
   /** Whoever is after the player most, 0 to 1, and which way it is, from the left (-1) to the right (1). */
   get threat(): { k: number; side: number } {
+    const { x, k } = this.worst;
+    return { k, side: k && clamp((x - this.player.x) / 90, -1, 1) * .8 };
+  }
+  /** Where that one is. */
+  private get worst(): { x: number; y: number; k: number } {
     const { player: p } = this;
     return [this.shark.threat, ...this.shoals.threats].reduce((most, { x, y, k }) => {
       const near = k * (.5 + .5 * clamp(1 - Math.hypot(x - p.x, y - p.y) / 160));
-      return near > most.k ? { k: near, side: clamp((x - p.x) / 90, -1, 1) * .8 } : most;
-    }, { k: 0, side: 0 });
+      return near > most.k ? { x, y, k: near } : most;
+    }, { x: p.x, y: p.y, k: 0 });
+  }
+  /** Its eyes are on what it is about to eat, or has in its jaws, until something is after it or the hammerhead comes near. */
+  private look(dt: number, ahead?: Fish): void {
+    const { player: p, mouth, worst } = this, near = .7 * this.danger, by = worst.k >= near ? worst : this.shark.at;
+    const food = mouth ? { x: p.x + Math.cos(p.heading) * p.length, y: p.y + Math.sin(p.heading) * p.length } : ahead;
+    p.eyes.tick(dt, p, { food, threat: by, fear: Math.max(worst.k, near) }, false, !!calm && calm.matches);
   }
 
   resize(w: number, h: number): void {
@@ -93,7 +106,9 @@ export class Game {
     if (this.elapsed || input.x || input.y || input.fast) this.elapsed += dt;
     this.chew(dt, input.fast);
     p.tick(dt, input);
-    p.dive(dt, this.mouth ? undefined : this.shark.ahead(p) ?? shoals.ahead(p));
+    const ahead = shoals.ahead(p);
+    p.dive(dt, this.mouth ? undefined : this.shark.ahead(p) ?? ahead);
+    this.look(dt, ahead);
     this.breath.tick(dt, p, !this.elapsed);
     this.follow(1 - Math.exp(-dt * 9));
     const target = this.elapsed > 2 ? p : undefined;
@@ -101,6 +116,14 @@ export class Game {
     shoals.loom(p.x, p.y, p.length * .4, null, false, p.length);
     if (p.speed > 95) shoals.scare(p.x, p.y, 25);
     shoals.tick(dt, this.t, c.x + c.w / 2, c.y + c.h / 2, c.w, c.h, this.env.night > .5, target, this.cue);
+    shoals.gild(p.length, c);
+    this.tear.tick(dt);
+    const sharkRush = this.shark.rushing;
+    if (sharkRush) {
+      this.tear.stir(dt, sharkRush.x, sharkRush.y, sharkRush.h, sharkRush.speed, sharkRush.length);
+      shoals.scare(sharkRush.x, sharkRush.y, 40);
+    }
+    for (const r of shoals.rushing) this.tear.stir(dt, r.x, r.y, r.h, r.speed, r.length);
     if (!this.elapsed) return;
     this.effects = this.effects.filter(e => this.t - e.born < .45);
     if (p.dashing) {
@@ -116,7 +139,7 @@ export class Game {
     }
     if (this.over || this.mouth || this.t - this.lastBite < .08) return;
     const meal = shoals.bite(p);
-    if (meal && isMouthful(meal, p.length)) this.mouth = { fish: meal, left: GULP };
+    if (meal && isGold(meal, p.length)) this.mouth = { fish: meal, left: GULP };
     else if (meal) {
       p.eat(meal.above.len);
       this.lastBite = this.t;
@@ -141,7 +164,7 @@ export class Game {
         this.cue('spit', p.x, above.len);
         this.mouth = null;
       } else if (mouth.left <= 0) {
-        p.eat(above.len);
+        p.eat(above.len, true);
         this.lastBite = this.t;
         this.cue('gulp', p.x, above.len);
         this.effects.push({ x: p.x + Math.cos(p.heading) * p.length * .4, y: p.y + Math.sin(p.heading) * p.length * .4, born: this.t, meal: true, big: true });
@@ -152,17 +175,18 @@ export class Game {
   }
 
   draw(view: Painter): void {
-    const { camera, t, player, shoals, shark, breath, env, effects, killedBy, won, mouth } = this;
+    const { camera, t, player, shoals, shark, breath, tear, env, effects, killedBy, won, mouth } = this;
     const glows: Glow[] = [];
     if (env.night > .3) {
-      shoals.glows(glows, t);
-      if (!won) shark.glows(glows);
+      const live = killedBy || won ? undefined : player;
+      shoals.glows(glows, t, live);
+      if (!won) shark.glows(glows, live);
       if (player.speed > 30) glows.push({ x: player.x, y: player.y, r: 12, k: player.speed / 130 });
     }
     view.paint({
       x: camera.x, y: camera.y, t, env, glows,
       under(v) {
-        if (!won) shark.under(v, player.length);
+        if (!won) shark.under(v, player.length, calm && calm.matches);
         shoals.draw(v, player.length);
         bubbles(v, t, false);
         if (!killedBy && mouth) drawMouthful(v, player, mouth.fish, mouth.left);
@@ -170,6 +194,11 @@ export class Game {
       },
       surface(v) {
         bubbles(v, t, true);
+        if (!killedBy && !won) {
+          shoals.warnings(v, player, calm && calm.matches);
+          shark.warning(v, player, calm && calm.matches);
+        }
+        tear.draw(v);
         for (const e of effects) {
           const age = (t - e.born) / .45;
           const n = e.big ? 25 : e.meal ? 9 : 3;
@@ -186,8 +215,8 @@ export class Game {
       over(v) {
         // Nothing left to say once the run is over.
         if (killedBy || won) return;
-        shoals.warnings(v, player, calm && calm.matches);
-        shark.warning(v, player, calm && calm.matches);
+        shoals.jaws(v, calm && calm.matches, t);
+        shark.jaws(v, calm && calm.matches, t);
         breath.draw(v, player.stamina);
       },
     });

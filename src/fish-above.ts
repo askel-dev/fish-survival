@@ -24,6 +24,8 @@ export interface Above {
   early: number;
   /** A line of its darkest tone along the foot, on fish big enough to spare the pixels. */
   edged: boolean;
+  /** The colour of a line round all of it, for a player's: it can be told from the reef, and glints and foam give way to it. */
+  outline?: Color;
   /** How strongly its skin shows, by its size, and whether that is scales or blotches. */
   grain: number;
   bare: boolean;
@@ -152,6 +154,12 @@ export function boxOf(a: Above, q: Pose, reach: number, more: number): void {
 }
 /** The room its lines need round its body. */
 export const roomOf = ({ plan: p }: Above): number => (p.lines.length || p.trail ? p.trail : 0) + 2;
+
+/** Where a spot of a fish is just now, from its middle: `x` from its nose, and `y` to its side. */
+export function spotOf(a: Above, heading: number, phase: number, bend: number, stroke: number, x: number, y: number): readonly [number, number] {
+  const q = poseOf(a, heading, phase, bend, stroke), i = Math.round((x + FORE) * 2), slope = bow(a, q, i + 1) - bow(a, q, i - 1), v = (y / Math.sqrt(1 + slope * slope) + bow(a, q, i)) * q.way, along = a.len / 2 - x;
+  return [along * q.cos - v * q.sin, along * q.sin + v * q.cos];
+}
 
 /** The thin things of a fish, one pixel after another: lines, under the body or `over` it, then dots: eyes, a tooth, a lure's glow, which after `dark` is a small round lamp. `what` is material and tone. */
 export function threads(a: Above, q: Pose, dark: number, put: (x: number, y: number, what: number, over: boolean) => void): void {
