@@ -1,6 +1,6 @@
 import { girthOf, roundOf, spotOn, type Flight } from './balloon';
 import { DAZED, adrift, spins, wallAt, type Wall } from './bonk';
-import { clamp, lerp } from './grid';
+import { clamp, lerp, TAU } from './grid';
 import { depthOf, overReef } from './ground';
 import { Knock } from './knock';
 import { navigable, type Steering } from './player';
@@ -82,6 +82,10 @@ const HURRIES = 2.5;
 export type Stage = 'swim' | 'aim' | 'warn' | 'burst' | 'spent' | 'dazed';
 /** What a step brought: it began to warn or burst, a burst ran out, its button was pressed with no bubble left, or its player tries in vain to wake it. */
 export type Act = '' | 'warn' | 'burst' | 'done' | 'tired' | 'twitch';
+
+/** How far round it feels for a bank it swims into, in pixels, which ways, and how far out from that it may be moved in a step to clear what sticks up. */
+const FEELS = 7, CLEARS = [0, .5, 1, 1.5, 2] as const;
+const ROUND = Array.from({ length: 24 }, (_, k) => [Math.cos(k / 24 * TAU), Math.sin(k / 24 * TAU)] as const);
 
 /** One animal steered by a player. Both sides move by the same rules; `Kind` holds what is different. */
 export class Swimmer {
@@ -360,6 +364,7 @@ export class Swimmer {
   private go(dx: number, dy: number): void {
     const { x, y } = this;
     if (this.fits(x + dx, y + dy)) { this.x += dx; this.y += dy; return; }
+    if (this.now !== 'burst' && this.slide(dx, dy)) return;
     // The bank absorbs the blocked part of the momentum.
     const along = this.fits(x + dx, y), down = this.fits(x, y + dy);
     if (along && (!down || Math.abs(dx) >= Math.abs(dy))) { this.x += dx; this.vy = 0; return; }
@@ -373,6 +378,28 @@ export class Swimmer {
       return;
     }
     this.vx = 0; this.vy = 0;
+  }
+
+  /**
+   * Swimming, it goes on along whatever is in its way, by how that lies on the whole: a rough shore has nothing in it to
+   * catch on. A lunge doesn't: that goes where its outline said.
+   */
+  private slide(dx: number, dy: number): boolean {
+    let nx = 0, ny = 0;
+    for (const [cx, cy] of ROUND) if (!this.fits(this.x + cx * FEELS, this.y + cy * FEELS)) { nx -= cx; ny -= cy; }
+    const n = Math.hypot(nx, ny);
+    if (n < .5) return false;
+    nx /= n; ny /= n;
+    const into = Math.min(0, dx * nx + dy * ny), ax = dx - into * nx, ay = dy - into * ny;
+    // Out round what sticks up in its way.
+    for (const out of CLEARS) {
+      const x = this.x + ax + nx * out, y = this.y + ay + ny * out;
+      if (!this.fits(x, y)) continue;
+      const k = this.speed / (Math.hypot(dx, dy) || 1);
+      this.x = x; this.y = y; this.vx = ax * k; this.vy = ay * k;
+      return true;
+    }
+    return false;
   }
 
   /** Eases to the depth of what it is after, or back to its own, and never into the bed. */
