@@ -113,10 +113,10 @@ export async function testPicture() {
         ui.answered(first ? 'fish' : 'hunter');
         if (!ui.allMet) throw Error('waiting for the bot to move');
         ui.go(); ui.tick(1 / 60, { ...now, aiming: first ? bot : undefined });
-        if (document.querySelector('.cancel:not([hidden]), .ring [data-key="Enter"]')) throw Error('asked for bot controls');
+        if (document.querySelector('.cancel:not([hidden]), .ring [data-key="ShiftRight"]')) throw Error('asked for bot controls');
       }
       ui.result([5, 8], [0, 1], [human, bot]);
-      if (document.querySelector('.result [data-key="Enter"], .result [data-key="Backspace"]')) throw Error('asked the bot for a rematch');
+      if (document.querySelector('.result [data-key="ShiftRight"], .result [data-key="KeyU"]')) throw Error('asked the bot for a rematch');
       ui.tick(9, now);
       ui.vote(1, 'again');
       if (ui.agreed !== 'again') throw Error('waiting for the bot to vote');
@@ -144,13 +144,13 @@ export async function testPicture() {
       if (ui.agreed) throw Error('kept the last vote');
       press('Space');
       if (ui.agreed) throw Error('one vote started a rematch');
-      press('Backspace');
+      press('KeyU');
       if (ui.agreed || document.querySelectorAll('.votes [aria-pressed=true]').length !== 2) throw Error('split vote');
       press('KeyQ');
       if (ui.agreed !== 'back') throw Error('could not switch to lobby');
       press('KeyQ');
       if (ui.agreed) throw Error('could not withdraw a vote');
-      press('Space'); press('Enter');
+      press('Space'); press('ShiftRight');
       if (ui.agreed !== 'again') throw Error('did not agree on rematch');
       // Both see that they agree, and from then on it stands.
       ui.tick(1 / 60, now);
@@ -171,7 +171,7 @@ export async function testPicture() {
       ui.oncue = () => {};
       return seen;
     });
-    assert.deepEqual(keys, ['KeyQ', 'Backspace', 'LT', 'L2', 'ZL']);
+    assert.deepEqual(keys, ['KeyQ', 'KeyU', 'LT', 'L2', 'ZL']);
     await hints.close();
     await Promise.all([
       ...[[13, 440, 248], [22, 200, 320]].map(async ([hour, w, h]) => {

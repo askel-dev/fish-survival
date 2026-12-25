@@ -8,10 +8,10 @@ const LINE = P.sea[8], LIT = ink('#ffbe70'), LIT_LOW = ink('#d9772f'), KEY = P.r
 /** Its keys by row, each a place along the board and a width. `left` and `right` belong to the left and the right player. */
 const KEYS: readonly (readonly [x: number, row: number, wide: number, whose?: 'left' | 'right'])[] = [
   ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 0, 3] as const),
-  ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 1, 3, i === 1 ? 'left' : undefined] as const),
-  ...Array.from({ length: 8 }, (_, i) => [3 + i * 4, 2, 3, i < 3 ? 'left' : undefined] as const), [35, 2, 7, 'right'],
-  [3, 3, 3], [7, 3, 3], [11, 3, 19, 'left'], [31, 3, 3], [35, 3, 7],
-  [49, 2, 3, 'right'], [45, 3, 3, 'right'], [49, 3, 3, 'right'], [53, 3, 3, 'right'],
+  ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 1, 3, i === 1 ? 'left' : i === 7 ? 'right' : undefined] as const),
+  ...Array.from({ length: 10 }, (_, i) => [3 + i * 4, 2, 3, i < 3 ? 'left' : i >= 6 && i <= 8 ? 'right' : undefined] as const),
+  [3, 3, 3], [7, 3, 3], [11, 3, 19, 'left'], [31, 3, 3], [35, 3, 7, 'right'],
+  [49, 2, 3], [45, 3, 3], [49, 3, 3], [53, 3, 3],
 ];
 
 export function keyboard(whose: 'left' | 'right'): HTMLCanvasElement {
@@ -96,19 +96,6 @@ export function robot(): HTMLCanvasElement {
     }
     return y <= 9 ? PALE : y >= 23 || i === 11 ? P.blue[3] : P.blue[5];
   });
-}
-
-/** A keycap with an arrow on it, the way an arrow key has. */
-export function arrow(way: 'left' | 'right' | 'down' | 'up'): HTMLElement {
-  const cap = document.createElement('kbd');
-  cap.dataset.key = { left: 'ArrowLeft', right: 'ArrowRight', down: 'ArrowDown', up: 'ArrowUp' }[way];
-  cap.append(picture(7, 11, way, (x, y) => {
-    const i = way === 'left' ? x : way === 'right' ? 6 - x : way === 'up' ? y - 2 : 8 - y;
-    const j = way === 'down' || way === 'up' ? Math.abs(x - 3) : Math.abs(y - 5);
-    return i < 0 || i > 6 ? 0 : j <= Math.min(i, 3) && i <= 3 || (i > 3 && j <= 1) ? LINE : 0;
-  }));
-  cap.style.lineHeight = '0';
-  return cap;
 }
 
 /** A thumb's push on a stick, one way. */

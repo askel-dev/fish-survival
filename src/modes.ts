@@ -103,6 +103,12 @@ export class Modes {
     this.back.id = 'menu-back';
     this.back.hidden = true;
     root.after(this.back);
+    addEventListener('keydown', e => {
+      if (this.root.hidden || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'ArrowLeft' || e.code === 'ArrowUp') { e.preventDefault(); this.buttons.get('solo')!.focus(); }
+      else if (e.code === 'ArrowRight' || e.code === 'ArrowDown') { e.preventDefault(); this.buttons.get('couch')!.focus(); }
+      else if (e.code === 'Enter' && document.activeElement !== this.back) { e.preventDefault(); this.choice = this.selected; }
+    });
   }
 
   private select(mode: Mode): void {
@@ -140,7 +146,7 @@ export class Modes {
   controls(): void {
     const all = this.seats.all;
     const seat = all.find(s => menuKeys.some(key => this.seats.pressed(s.id, key)))
-      ?? all.find(s => s.id === this.device) ?? all.find(s => s.kind === 'pad') ?? all[1];
+      ?? all.find(s => s.id === this.device) ?? all.find(s => s.kind === 'pad') ?? all[0];
     if (this.device === seat.id) return;
     this.device = seat.id;
     this.hint.replaceChildren(goOn(seat));

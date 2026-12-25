@@ -159,16 +159,16 @@ export async function testFilm(load) {
         // A tab behind another one is given no frames, unless it is told that it is in front.
         await page.say('Emulation.setFocusEmulationEnabled', { enabled: true });
         const until = async (what, why) => { for (let i = 0; i < 200; i++) { if (await page.run(what)) return; await wait(100); } assert.fail(why); };
-        const press = (code, type) => page.say('Input.dispatchKeyEvent', { type, code, key: code, windowsVirtualKeyCode: { Space: 32, Enter: 13, KeyA: 65, ArrowRight: 39 }[code] });
+        const press = (code, type) => page.say('Input.dispatchKeyEvent', { type, code, key: code, windowsVirtualKeyCode: { Space: 32, ShiftRight: 16, KeyA: 65, KeyL: 76 }[code] });
         // Sculpting goes on meanwhile. On a slow machine it takes a while.
         await wait(4000);
-        for (const code of ['Space', 'Space', 'Space', 'Enter', 'KeyA', 'ArrowRight', 'Space', 'Enter']) { await press(code, 'keyDown'); await wait(80); await press(code, 'keyUp'); await wait(350); }
+        for (const code of ['Space', 'Space', 'Space', 'ShiftRight', 'KeyA', 'KeyL', 'Space', 'ShiftRight']) { await press(code, 'keyDown'); await wait(80); await press(code, 'keyUp'); await wait(350); }
         await until(() => !!document.querySelector('.film canvas'), 'the film does not come');
         await wait(900);
-        await press('Enter', 'keyDown'); await wait(120);
-        assert.ok(await page.run(() => !!document.querySelector('.film .skip.on kbd[data-key=Enter]')), 'the key that is held is not shown');
+        await press('ShiftRight', 'keyDown'); await wait(120);
+        assert.ok(await page.run(() => !!document.querySelector('.film .skip.on kbd[data-key=ShiftRight]')), 'the key that is held is not shown');
         await until(() => !document.querySelector('.film'), 'it can’t be skipped');
-        await press('Enter', 'keyUp');
+        await press('ShiftRight', 'keyUp');
         await until(() => !!document.querySelector('.round .token'), 'there is no match after it');
         // Vite's own script misses the live reloading, which a test has no use for.
         assert.deepEqual(page.errors.filter(e => !/vite/i.test(e.split('\n')[0])), []);
@@ -179,10 +179,10 @@ export async function testFilm(load) {
         // A tab behind another one is given no frames, unless it is told that it is in front.
         await page.say('Emulation.setFocusEmulationEnabled', { enabled: true });
         const until = async (what, why) => { for (let i = 0; i < 200; i++) { if (await page.run(what)) return; await wait(100); } assert.fail(why); };
-        const press = (code, type) => page.say('Input.dispatchKeyEvent', { type, code, key: code, windowsVirtualKeyCode: { Space: 32, Enter: 13, KeyA: 65, ArrowRight: 39 }[code] });
+        const press = (code, type) => page.say('Input.dispatchKeyEvent', { type, code, key: code, windowsVirtualKeyCode: { Space: 32, ShiftRight: 16, KeyA: 65, KeyL: 76 }[code] });
         const tap = async code => { await press(code, 'keyDown'); await wait(60); await press(code, 'keyUp'); };
         await wait(4000);
-        for (const code of ['Space', 'Space', 'Space', 'Enter', 'KeyA', 'ArrowRight', 'Space', 'Enter']) { await press(code, 'keyDown'); await wait(80); await press(code, 'keyUp'); await wait(350); }
+        for (const code of ['Space', 'Space', 'Space', 'ShiftRight', 'KeyA', 'KeyL', 'Space', 'ShiftRight']) { await press(code, 'keyDown'); await wait(80); await press(code, 'keyUp'); await wait(350); }
         await until(() => !!document.querySelector('.film canvas'), 'the film does not come');
         await wait(900);
         await tap('Space');

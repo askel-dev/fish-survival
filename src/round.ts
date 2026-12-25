@@ -1,6 +1,5 @@
 import './round.css';
 import { Countdown, FINAL, LAST, glowAt, type Tick } from './countdown';
-import { arrow } from './devices';
 import { TURN, type Ending } from './duel';
 import { BAR, Bar, Edge, barWide } from './dusk';
 import { shining } from './glow';
@@ -346,7 +345,7 @@ export class RoundUi {
   }
   private ringOf(h: Holder, side: Side): HTMLElement {
     if (h.kind === 'bot') return el('ring gone');
-    const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [arrow('up'), arrow('left'), arrow('down'), arrow('right')];
+    const ways = h.kind === 'pad' ? [prompt('stick')] : h.kind === 'left' ? [cap('KeyW', 'W'), cap('KeyA', 'A'), cap('KeyS', 'S'), cap('KeyD', 'D')] : [cap('KeyI', 'I'), cap('KeyJ', 'J'), cap('KeyK', 'K'), cap('KeyL', 'L')];
     const go = side === 'fish' ? el('go', goOf(h), el('bubble')) : el('go', huntOf(h), bite());
     const keys = el(`ring ${h.kind === 'pad' ? 'stick' : 'caps'} ${side}`, ...ways, go);
     keys.role = 'img'; keys.ariaLabel = `Player ${h.n} steers the ${side === 'fish' ? 'orange fish' : 'hammerhead'}`;

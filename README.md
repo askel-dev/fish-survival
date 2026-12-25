@@ -12,7 +12,7 @@ Press anything on the title and choose **Solo** or **Couch VS**. Use the arrows 
 
 In **Couch VS**, press your dash to join, and pick the hammerhead on the left or the orange fish on the right.
 
-- **Bot** — Press W, ↑ or up on your controller, or click the robot on the empty side.
+- **Bot** — Press W, I or up on your controller, or click the robot on the empty side.
 - **Friend** — Each press your dash again when you’re ready.
 
 A short film opens the match. Hold your dash to skip it.
@@ -21,9 +21,9 @@ Then the hammerhead chases the fish round the island, and where they dive is whe
 
 | Action | Left half of the keyboard | Right half | Controller |
 | --- | --- | --- | --- |
-| Swim | WASD | Arrow keys | Left stick or D-pad |
-| Dash or lunge | Space | Enter | A / ✕, right bumper or trigger |
-| Back | Q | Backspace | B / ○ |
+| Swim | WASD | IJKL | Left stick or D-pad |
+| Dash or lunge | Space | Right Shift | A / ✕, right bumper or trigger |
+| Back | Q | U | B / ○ |
 | Pause | P or Escape | P or Escape | Start |
 
 M turns the sound off and on. If a controller comes loose, the game waits until you plug it in or pick up something else.

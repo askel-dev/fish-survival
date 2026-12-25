@@ -107,8 +107,8 @@ export const moon = () => picture(MOON * 2 + 1, MOON * 2 + 1, '', (x, y) => {
 export const el = (className: string, ...inside: (Node | string)[]): HTMLElement => { const e = document.createElement('div'); e.className = className; e.append(...inside); return e; };
 export const cap = (code: string, face: Node | string) => { const k = document.createElement('kbd'); k.dataset.key = code; k.append(face); return k; };
 export const device = (h: Holder) => (h.kind === 'bot' ? robot() : h.kind === 'pad' ? controller(h.brand) : keyboard(h.kind));
-export const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : cap('Enter', 'Enter'));
-export const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('Backspace', '⌫'));
+export const goOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('south', h.brand) : h.kind === 'left' ? cap('Space', 'Space') : Object.assign(cap('ShiftRight', 'Shift'), { ariaLabel: 'Right Shift' }));
+export const backOf = (h: Holder): HTMLElement => (h.kind === 'pad' ? prompt('east', h.brand) : h.kind === 'left' ? cap('KeyQ', 'Q') : cap('KeyU', 'U'));
 export const cancelKey = (h: Holder) => `${h.n}-${h.kind}-${h.brand}`;
 const shoulder = (name: string, label: string): HTMLElement => { const button = el('shoulder', name); button.role = 'img'; button.ariaLabel = label; return button; };
 export const cancelButton = (h: Holder): HTMLElement => (h.kind === 'pad' ? shoulder({ xbox: 'LT', playstation: 'L2', nintendo: 'ZL' }[h.brand], 'Left trigger') : backOf(h));

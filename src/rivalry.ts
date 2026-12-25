@@ -1,4 +1,4 @@
-import { arrow, tick as done } from './devices';
+import { tick as done } from './devices';
 import type { Run, Who } from './duel';
 import { clamp, lerp } from './grid';
 import type { Color } from './kit';
@@ -338,7 +338,7 @@ export class Rivalry {
       const s = this.sides[who], { holder: h } = s;
       if (h.kind === 'bot' || this.learned.has(`${h.n} ${h.kind}`)) continue;
       // The way to the other, on what they steer with.
-      s.tip = el('tip', h.kind === 'pad' ? prompt('stick') : h.kind === 'left' ? who ? cap('KeyA', 'A') : cap('KeyD', 'D') : arrow(who ? 'left' : 'right'));
+      s.tip = el('tip', h.kind === 'pad' ? prompt('stick') : h.kind === 'left' ? who ? cap('KeyA', 'A') : cap('KeyD', 'D') : who ? cap('KeyJ', 'J') : cap('KeyL', 'L'));
       s.tip.style.setProperty('--clear', String(Math.max(Math.ceil(s.wide / 2), s.fire && !s.fire.out ? 30 : 0) + 3));
       s.score.append(s.tip);
     }
